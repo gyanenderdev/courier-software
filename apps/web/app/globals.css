@@ -331,3 +331,8 @@ table.bill tr.total td { font-size: 14px; background: #f3f8fc; }
 .bill-edit label { font-size: 11px; text-transform: uppercase; color: var(--muted, #667); }
 .bill-edit input { height: 26px; }
 table.bill-lines input[type='number'], table.bill-lines input:not([type]) { width: 100%; height: 24px; }
+.vol-high, td.vol-high { color: #b45309; font-weight: 600; }
+.weight-panel .dim-summary { display: flex; flex-wrap: wrap; gap: 14px; margin-bottom: 6px; }
+.chg-hint { font-size: 12px; color: #5b6b7b; margin: 4px 0 8px; }
+.dim-summary span { font-size: 12px; color: #5b6b7b; }
+.dim-summary b { color: #0b3b5c; font-size: 13px; }

@@ -307,6 +307,13 @@ staff with `drs:update` also see "Field app (phone)" in the menu.
 - Reports: **AWB-wise profit** (loss only filter), **Weight difference** (vendor weight vs ours), **Purchase unbilled** (AWBs the vendor has not billed yet, by vendor). MIS and the AWB register use the actual cost when known.
 - After upgrading: `npm run db:seed -- --sync-roles` (new `awb.sales:edit` permission and the charge master).
 
+## Phase 14: weight rules (CFT contracts)
+
+- **Weight rules** (`/weight-rules`) per customer and/or service (and DOX / NDOX): volumetric divisor (0 = no volumetric weight), round-up step, volumetric multiplier, volume weight discount %, half weight (actual + half of the extra volumetric), line-wise rounding (each box rounded, then added) and a minimum (ADD) weight. The most specific active rule wins; without one the service's divisor and rounding apply.
+- Booking: **box count** per row (same-size boxes; pieces = total boxes), **consigner weight** and **ADD weight** (chargeable is never below them), and weights **typed by hand** (`awb.weight:manual`), kept when boxes change and cleared with "weightOverride: null".
+- The AWB shows why it was charged on that weight (actual / volumetric / half weight / consigner / ADD / by hand) and highlights boxes whose volumetric weight is above their actual weight.
+- Logic: `computeWeights` in `apps/api/src/rates/rate-engine.ts` (unit tests beside it).
+
 ## Carriers
 
 Every carrier is one class implementing `CarrierAdapter`
