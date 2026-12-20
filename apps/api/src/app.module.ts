@@ -17,6 +17,7 @@ import { TransfersModule } from './transfers/transfers.module';
 import { AccountsModule } from './accounts/accounts.module';
 import { PurchaseModule } from './accounts/purchase.module';
 import { CrmModule } from './crm/crm.module';
+import { PortalModule } from './portal/portal.module';
 
 @Controller()
 class HealthController {
@@ -28,7 +29,7 @@ class HealthController {
 }
 
 @Module({
-  imports: [PrismaModule, AuthModule, UsersModule, MastersModule, CarriersModule, RatesModule, ShipmentsModule, TrackingModule, ManifestsModule, InvoicesModule, StorageModule, PickupsModule, DrsModule, TransfersModule, AccountsModule, PurchaseModule, CrmModule],
+  imports: [PrismaModule, AuthModule, UsersModule, MastersModule, CarriersModule, RatesModule, ShipmentsModule, TrackingModule, ManifestsModule, InvoicesModule, StorageModule, PickupsModule, DrsModule, TransfersModule, AccountsModule, PurchaseModule, CrmModule, PortalModule],
   controllers: [HealthController],
 })
 export class AppModule {}

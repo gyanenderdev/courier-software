@@ -22,28 +22,31 @@ export const ItemSchema = z.object({
   unitValue: z.coerce.number().min(0).default(0),
 });
 
-export const CreateShipmentSchema = z
-  .object({
-    awbNo: z.string().trim().regex(/^[A-Za-z0-9-]{4,30}$/).optional(), // omit to auto-generate
-    customerId: z.string(),
-    serviceId: z.string(),
-    hubId: z.string().optional(),
-    bookingDate: z.coerce.date().optional(),
-    docType: z.enum(['DOX', 'NDOX']).default('NDOX'),
-    referenceNo: z.string().trim().max(60).optional(),
-    shipper: AddressSchema,
-    consignee: AddressSchema,
-    pieces: z.coerce.number().int().positive().optional(), // defaults to number of boxes
-    actualWeight: z.coerce.number().min(0).optional(),
-    boxes: z.array(BoxSchema).default([]),
-    items: z.array(ItemSchema).default([]),
-    declaredValue: z.coerce.number().min(0).default(0),
-    currency: z.string().length(3).default('INR'),
-    contents: z.string().trim().max(300).optional(),
-    paymentMode: z.enum(['CREDIT', 'CASH', 'TOPAY']).default('CREDIT'),
-    bookWithCarrier: z.boolean().optional(),
-  })
-  .refine((s) => s.boxes.length > 0 || (s.actualWeight ?? 0) > 0, { message: 'Enter weight or at least one box', path: ['actualWeight'] });
+export const ShipmentFields = z.object({
+  awbNo: z.string().trim().regex(/^[A-Za-z0-9-]{4,30}$/).optional(), // omit to auto-generate
+  customerId: z.string(),
+  serviceId: z.string(),
+  hubId: z.string().optional(),
+  bookingDate: z.coerce.date().optional(),
+  docType: z.enum(['DOX', 'NDOX']).default('NDOX'),
+  referenceNo: z.string().trim().max(60).optional(),
+  shipper: AddressSchema,
+  consignee: AddressSchema,
+  pieces: z.coerce.number().int().positive().optional(), // defaults to number of boxes
+  actualWeight: z.coerce.number().min(0).optional(),
+  boxes: z.array(BoxSchema).default([]),
+  items: z.array(ItemSchema).default([]),
+  declaredValue: z.coerce.number().min(0).default(0),
+  currency: z.string().length(3).default('INR'),
+  contents: z.string().trim().max(300).optional(),
+  paymentMode: z.enum(['CREDIT', 'CASH', 'TOPAY']).default('CREDIT'),
+  bookWithCarrier: z.boolean().optional(),
+});
+const hasWeight = (s: { boxes: unknown[]; actualWeight?: number }) => s.boxes.length > 0 || (s.actualWeight ?? 0) > 0;
+const weightMsg = { message: 'Enter weight or at least one box', path: ['actualWeight'] };
+export const CreateShipmentSchema = ShipmentFields.refine(hasWeight, weightMsg);
+/** What a customer can send from the portal: no customer, hub, AWB no., date, carrier push or payment mode. */
+export const PortalBookingSchema = ShipmentFields.omit({ customerId: true, hubId: true, awbNo: true, bookingDate: true, bookWithCarrier: true, paymentMode: true }).refine(hasWeight, weightMsg);
 
 export type CreateShipmentInput = z.infer<typeof CreateShipmentSchema>;
 

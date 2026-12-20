@@ -16,14 +16,14 @@ export default function LoginPage() {
     const r = await run(() => api('/auth/login', { body: { email, password } }));
     if (r) {
       session.set(r.accessToken, r.user);
-      router.replace('/');
+      router.replace(r.user.permissions?.includes('portal:use') ? '/portal' : '/');
     }
   }
 
   return (
     <div style={{ display: 'grid', placeItems: 'center', minHeight: '100vh' }}>
       <form className="panel" onSubmit={submit} style={{ width: 340 }}>
-        <h1>Courier Admin</h1>
+        <h1>Sign in</h1>
         <ErrorBox error={error} />
         <label>Email<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" required autoFocus /></label>
         <div style={{ height: 10 }} />

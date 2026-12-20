@@ -40,6 +40,7 @@ export const SPECIAL_PERMISSIONS = {
   'reports:profitability': 'See profit (sale - purchase) reports',
   'drs:pod_upload': 'Upload proof of delivery and close delivery results',
   'accounts:credit_override': 'Book AWBs for a customer who is over the credit limit',
+  'portal:use': 'Customer portal login (only their own company data)',
 } as const;
 
 export type Module = (typeof MODULES)[number];
@@ -70,7 +71,7 @@ export const DEFAULT_ROLES: Record<string, { description: string; permissions: s
     permissions: [
       'awb:*', 'manifest:*', 'pickup:*', 'drs:*', 'transfer:*', 'invoice:*', 'accounts:*', 'purchase:*', 'crm:*', 'tracking:*', 'contracts:*', 'customers:*', 'vendors:*',
       'services:*', 'zones:*', 'hubs:*', 'companies:*', 'reports:*', 'users:view', 'roles:view',
-      ...Object.keys(SPECIAL_PERMISSIONS),
+      ...Object.keys(SPECIAL_PERMISSIONS).filter((k) => k !== 'portal:use'),
     ],
   },
   Manager: {
@@ -122,5 +123,7 @@ export const DEFAULT_ROLES: Record<string, { description: string; permissions: s
   },
   // Field staff only see the sheets assigned to them (enforced in the services).
   'Pick Up Boy': { description: 'Field pickup', permissions: ['awb:view', 'tracking:create', 'tracking:view', 'pickup:view', 'pickup:update'] },
+  // Customer-portal logins: no staff permissions at all, only the /portal API.
+  Customer: { description: 'Customer portal user', permissions: ['portal:use'] },
   'Delivery Boy': { description: 'Field delivery', permissions: ['awb:view', 'tracking:create', 'tracking:view', 'drs:view', 'drs:update', 'drs:pod_upload'] },
 };

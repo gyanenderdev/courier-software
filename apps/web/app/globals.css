@@ -34,9 +34,9 @@ h2 { font-size: 15px; margin: 0 0 12px; font-weight: 600; }
 
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; margin-bottom: 16px; }
 .row { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
-.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-.grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+.grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.grid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 @media (max-width: 900px) { .grid2, .grid3, .grid4 { grid-template-columns: 1fr; } .shell { grid-template-columns: 1fr; } .side { position: static; height: auto; } }
 
 label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
@@ -147,3 +147,16 @@ a.button:hover { text-decoration: none; background: #f6f9fc; }
 .bars div { display: grid; grid-template-columns: 130px 1fr 30px; gap: 8px; align-items: center; margin-bottom: 6px; font-size: 12px; }
 .bars span.bar { height: 10px; border-radius: 5px; background: linear-gradient(90deg, #18a7a0, #0f5c8c); }
 a.button.on { background: var(--brand); border-color: var(--brand); color: #fff; }
+
+/* customer portal */
+a.btn { display: inline-block; padding: 7px 14px; border-radius: var(--radius); border: 1px solid #cfd4dc; background: #fff; color: var(--text); }
+a.btn.primary { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); }
+a.btn:hover { text-decoration: none; filter: brightness(.97); }
+.portal .side { background: linear-gradient(180deg, #0f3d5c 0%, #12202e 100%); }
+.track { list-style: none; margin: 0; padding: 0 0 0 14px; border-left: 2px solid #cfe3f1; }
+.track li { position: relative; padding: 0 0 14px 12px; }
+.track li::before { content: ''; position: absolute; left: -21px; top: 4px; width: 10px; height: 10px; border-radius: 50%; background: #9cc8e8; border: 2px solid #fff; }
+.track li:first-child::before { background: #18a7a0; }
+.track .when { font-size: 12px; color: var(--muted); }
+.quote-pick { cursor: pointer; }
+.quote-pick.on td { background: #eaf5fb; }

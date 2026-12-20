@@ -330,6 +330,6 @@ export class AccountsController {
   }
 }
 
-@Module({ providers: [AccountsService], controllers: [ReceiptsController, NotesController, AccountsController] })
+@Module({ providers: [AccountsService], controllers: [ReceiptsController, NotesController, AccountsController], exports: [AccountsService] })
 export class AccountsModule {}
 

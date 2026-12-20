@@ -333,7 +333,7 @@ export class ShipmentsService {
 
   async label(id: string, user: AuthUser) {
     const s = await this.prisma.shipment.findFirst({ where: { AND: [{ OR: [{ id }, { awbNo: id.toUpperCase() }] }, this.hubScope(user)] } });
-    if (!s) throw new NotFoundException();
+    if (!s || (user.customerId && s.customerId !== user.customerId)) throw new NotFoundException();
     if (!s.labelData) throw new NotFoundException('No carrier label for this shipment');
     return { format: s.labelFormat ?? 'PDF', data: Buffer.from(s.labelData, 'base64'), awbNo: s.awbNo };
   }

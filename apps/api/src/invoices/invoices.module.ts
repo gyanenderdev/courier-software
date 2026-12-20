@@ -206,5 +206,5 @@ export class InvoicesController {
   }
 }
 
-@Module({ providers: [InvoicesService], controllers: [InvoicesController] })
+@Module({ providers: [InvoicesService], controllers: [InvoicesController], exports: [InvoicesService] })
 export class InvoicesModule {}

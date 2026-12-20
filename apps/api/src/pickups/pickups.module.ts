@@ -195,5 +195,5 @@ export class PickupsController {
   close(@Param('id') id: string, @CurrentUser() u: AuthUser) { return this.svc.closeSheet(id, u); }
 }
 
-@Module({ providers: [PickupsService], controllers: [PickupsController] })
+@Module({ providers: [PickupsService], controllers: [PickupsController], exports: [PickupsService] })
 export class PickupsModule {}
