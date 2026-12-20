@@ -14,6 +14,9 @@ import { ci } from '../common/db';
 import { istEnd, istStart, istToday } from '../common/dates';
 import { MAX_UPLOAD_BYTES, StorageService } from '../storage/storage.service';
 import { Prisma } from '../generated/prisma/client';
+import { SplitAwbController, SplitAwbService, parsePcNo } from './split-awb';
+
+const PART_SHIP = { select: { id: true, awbNo: true, destCountry: true, destCity: true, status: true, serviceId: true, consignee: true, contents: true, currency: true, forwardingNo: true } } as const;
 
 const BagSchema = z.object({ hubId: z.string(), destination: z.string().trim().max(60).optional() });
 const ScanSchema = z.object({ awbNo: z.string().trim().min(1) });
@@ -88,7 +91,12 @@ export class ManifestsService {
   async bag(id: string) {
     const bag = await this.prisma.bag.findFirst({
       where: { OR: [{ id }, { bagNo: id.toUpperCase() }] },
-      include: { shipments: { select: { id: true, awbNo: true, destCountry: true, pieces: true, chargeableWeight: true, actualWeight: true, status: true } }, manifest: true, hub: true },
+      include: {
+        shipments: { select: { id: true, awbNo: true, destCountry: true, pieces: true, chargeableWeight: true, actualWeight: true, status: true } },
+        parts: { orderBy: { pcNo: 'asc' }, include: { shipment: PART_SHIP } },
+        manifest: true,
+        hub: true,
+      },
     });
     if (!bag) throw new NotFoundException('Bag not found');
     return bag;
@@ -97,8 +105,9 @@ export class ManifestsService {
   async addToBag(bagId: string, awbNo: string, user: AuthUser) {
     const bag = await this.bag(bagId);
     if (bag.status !== 'OPEN') throw new BadRequestException(`Bag ${bag.bagNo} is ${bag.status}`);
-    const s = await this.prisma.shipment.findUnique({ where: { awbNo: awbNo.toUpperCase() } });
-    if (!s) throw new NotFoundException(`AWB ${awbNo} not found`);
+    const s = await this.prisma.shipment.findUnique({ where: { awbNo: awbNo.toUpperCase() }, include: { parts: { select: { pcNo: true }, orderBy: { partNo: 'asc' } } } });
+    if (!s) return this.addPartToBag(bag, awbNo, user);
+    if (s.parts.length) throw new BadRequestException(`AWB ${s.awbNo} is split into ${s.parts.length} parts. Scan the part no. (${s.parts[0].pcNo} ... ${s.parts[s.parts.length - 1].pcNo})`);
     if (s.status === 'CANCELLED') throw new BadRequestException(`AWB ${s.awbNo} is cancelled`);
     if (s.bagId) throw new BadRequestException(`AWB ${s.awbNo} is already in a bag`);
     if (s.onHold) throw new BadRequestException(`AWB ${s.awbNo} is on hold: ${s.holdReason ?? ''}`);
@@ -114,10 +123,42 @@ export class ManifestsService {
     return this.bag(bag.id);
   }
 
+  /** Scan one part of a split AWB (its PC no., e.g. AWB-2) into a bag. */
+  private async addPartToBag(bag: Awaited<ReturnType<ManifestsService['bag']>>, code: string, user: AuthUser) {
+    const pc = parsePcNo(code);
+    const part = pc ? await this.prisma.shipmentPart.findUnique({ where: { pcNo: `${pc.awbNo}-${pc.partNo}` }, include: { shipment: true } }) : null;
+    if (!part) throw new NotFoundException(`AWB ${code} not found`);
+    const s = part.shipment;
+    if (['CANCELLED', 'DELIVERED', 'RTO'].includes(s.status)) throw new BadRequestException(`AWB ${s.awbNo} is ${s.status}`);
+    if (part.bagId) throw new BadRequestException(`Part ${part.pcNo} is already in a bag`);
+    if (s.onHold) throw new BadRequestException(`AWB ${s.awbNo} is on hold: ${s.holdReason ?? ''}`);
+    if (!s.inScannedAt) throw new BadRequestException(`AWB ${s.awbNo} is not in-scanned yet`);
+    const total = await this.prisma.shipmentPart.count({ where: { shipmentId: s.id } });
+    await this.prisma.$transaction([
+      this.prisma.shipmentPart.update({ where: { id: part.id }, data: { bagId: bag.id } }),
+      this.prisma.shipment.update({
+        where: { id: s.id },
+        data: {
+          status: s.status === 'IN_SCANNED' || s.status === 'BOOKED' ? 'BAGGED' : undefined,
+          events: { create: { code: 'BAGGED', description: `Part ${part.pcNo} (${part.partNo} of ${total}) bagged in ${bag.bagNo}`, eventAt: new Date(), source: 'SYSTEM', createdById: user.id } },
+        },
+      }),
+    ]);
+    return this.bag(bag.id);
+  }
+
   async removeFromBag(bagId: string, awbNo: string, user: AuthUser) {
     const bag = await this.bag(bagId);
     if (bag.status !== 'OPEN' && !hasPermission(user.permissions, 'manifest:unlock')) throw new ForbiddenException('Bag is closed');
     if (bag.manifest && bag.manifest.status !== 'OPEN') throw new BadRequestException('Bag is on a closed manifest');
+    const part = bag.parts.find((p) => p.pcNo === awbNo.trim().toUpperCase().replace('/', '-'));
+    if (part) {
+      await this.prisma.shipmentPart.update({ where: { id: part.id }, data: { bagId: null } });
+      const still = await this.prisma.shipmentPart.count({ where: { shipmentId: part.shipmentId, bagId: { not: null } } });
+      if (!still && part.shipment.status === 'BAGGED') await this.prisma.shipment.update({ where: { id: part.shipmentId }, data: { status: 'IN_SCANNED' } });
+      await audit(this.prisma, user.id, 'bag', bag.id, 'remove_awb', { awbNo: part.pcNo });
+      return this.bag(bag.id);
+    }
     const s = bag.shipments.find((x) => x.awbNo === awbNo.toUpperCase());
     if (!s) throw new NotFoundException(`AWB ${awbNo} is not in this bag`);
     await this.prisma.shipment.update({ where: { id: s.id }, data: { bagId: null, status: 'IN_SCANNED' } });
@@ -128,8 +169,8 @@ export class ManifestsService {
   async closeBag(bagId: string, weight?: number) {
     const bag = await this.bag(bagId);
     if (bag.status !== 'OPEN') throw new BadRequestException(`Bag is ${bag.status}`);
-    if (!bag.shipments.length) throw new BadRequestException('Bag is empty');
-    const total = weight ?? bag.shipments.reduce((s, x) => s.add(x.actualWeight), D(0)).toNumber();
+    if (!bag.shipments.length && !bag.parts.length) throw new BadRequestException('Bag is empty');
+    const total = weight ?? bag.parts.reduce((s, x) => s.add(x.weight), bag.shipments.reduce((s, x) => s.add(x.actualWeight), D(0))).toNumber();
     await this.prisma.bag.update({ where: { id: bag.id }, data: { status: 'CLOSED', weight: total } });
     return this.bag(bag.id);
   }
@@ -203,7 +244,9 @@ export class ManifestsService {
       lineHaulVendorId: q.lineHaulVendorId,
       manifestDate: q.from || q.to ? { gte: q.from ? istStart(q.from) : undefined, lte: q.to ? istEnd(q.to) : undefined } : undefined,
       OR: q.q ? [{ manifestNo: has(q.q.toUpperCase()) }, { mawbNo: has(q.q) }, { runNo: has(q.q) }, { vehicleNo: has(q.q) }, { cdNo: has(q.q) }, { masterEdiBagNo: has(q.q) }] : undefined,
-      bags: q.awbNo ? { some: { shipments: { some: { OR: [{ awbNo: q.awbNo.toUpperCase() }, { forwardingNo: q.awbNo }] } } } } : undefined,
+      bags: q.awbNo
+        ? { some: { OR: [{ shipments: { some: { OR: [{ awbNo: q.awbNo.toUpperCase() }, { forwardingNo: q.awbNo }] } } }, { parts: { some: { OR: [{ pcNo: q.awbNo.toUpperCase() }, { forwardingNo: q.awbNo }, { shipment: { awbNo: q.awbNo.toUpperCase() } }] } } }] } }
+        : undefined,
     };
   }
 
@@ -217,7 +260,13 @@ export class ManifestsService {
         hub: { select: { code: true, name: true } },
         vendor: { select: { code: true, name: true } },
         charges: { select: { amount: true, gstPercent: true } },
-        bags: { select: { weight: true, shipments: { select: { pieces: true, actualWeight: true, volumetricWeight: true, chargeableWeight: true } } } },
+        bags: {
+          select: {
+            weight: true,
+            shipments: { select: { pieces: true, actualWeight: true, volumetricWeight: true, chargeableWeight: true } },
+            parts: { select: { pieces: true, weight: true } },
+          },
+        },
       },
     });
     const ids = [...new Set(rows.flatMap((r) => [r.lineHaulVendorId, r.destHubId]).filter((x): x is string => !!x))];
@@ -227,7 +276,8 @@ export class ManifestsService {
     ]);
     const code = new Map([...vendors, ...hubs].map((x) => [x.id, x.code]));
     return rows.map(({ bags, charges, ...m }) => {
-      const ships = bags.flatMap((b) => b.shipments);
+      // A part of a split AWB counts as one line, with its own pieces and weight.
+      const ships = [...bags.flatMap((b) => b.shipments), ...bags.flatMap((b) => b.parts).map((p) => ({ pieces: p.pieces, actualWeight: p.weight, volumetricWeight: p.weight, chargeableWeight: p.weight }))];
       const sum = (k: 'actualWeight' | 'volumetricWeight' | 'chargeableWeight') => Math.round(ships.reduce((t, s) => t + Number(s[k] ?? 0), 0) * 1000) / 1000;
       return {
         ...m,
@@ -276,6 +326,7 @@ export class ManifestsService {
             shipments: {
               select: { id: true, awbNo: true, forwardingNo: true, destCountry: true, destCity: true, pieces: true, actualWeight: true, chargeableWeight: true, contents: true, declaredValue: true, currency: true, consignee: true, serviceId: true },
             },
+            parts: { orderBy: { pcNo: 'asc' }, include: { shipment: PART_SHIP } },
           },
         },
       },
@@ -297,7 +348,8 @@ export class ManifestsService {
     if (bag.manifestId) throw new BadRequestException(`Bag ${bag.bagNo} is already manifested`);
     if (bag.hubId !== m.hubId) throw new BadRequestException('Bag belongs to another hub');
     // Every AWB in the bag must go with this manifest's vendor.
-    const services = await this.prisma.service.findMany({ where: { id: { in: [...new Set((await this.prisma.shipment.findMany({ where: { bagId: bag.id }, select: { serviceId: true } })).map((s) => s.serviceId))] } } });
+    const inBag = await this.prisma.shipment.findMany({ where: { OR: [{ bagId: bag.id }, { parts: { some: { bagId: bag.id } } }] }, select: { serviceId: true } });
+    const services = await this.prisma.service.findMany({ where: { id: { in: [...new Set(inBag.map((s) => s.serviceId))] } } });
     const wrong = services.filter((s) => s.vendorId !== m.vendorId);
     if (wrong.length) throw new BadRequestException(`Bag has AWBs for another vendor (${wrong.map((w) => w.code).join(', ')})`);
     await this.prisma.bag.update({ where: { id: bag.id }, data: { manifestId: m.id } });
@@ -327,6 +379,18 @@ export class ManifestsService {
       await tx.trackingEvent.createMany({
         data: ships.map((s) => ({ shipmentId: s.id, code: 'MANIFESTED', description: `Manifested on ${m.manifestNo}`, eventAt: new Date(), source: 'SYSTEM' as const, createdById: user.id })),
       });
+      // Split AWBs: manifested once every part is on a closed manifest, else "partly manifested".
+      for (const sp of await this.splitIn(tx, bagIds)) {
+        const here = sp.parts.filter((p) => p.bagId && bagIds.includes(p.bagId)).map((p) => p.pcNo);
+        const all = sp.parts.every((p) => p.bag?.manifest && p.bag.manifest.status !== 'OPEN');
+        await tx.shipment.update({
+          where: { id: sp.id },
+          data: {
+            status: all && sp.status === 'BAGGED' ? 'MANIFESTED' : undefined,
+            events: { create: { code: 'MANIFESTED', description: `${all ? 'Manifested' : 'Partly manifested'} on ${m.manifestNo} (${here.join(', ')})`, eventAt: new Date(), source: 'SYSTEM', createdById: user.id } },
+          },
+        });
+      }
     });
     await audit(this.prisma, user.id, 'manifest', m.id, 'close');
     return this.manifest(m.id);
@@ -344,6 +408,16 @@ export class ManifestsService {
       await tx.trackingEvent.createMany({
         data: ships.map((s) => ({ shipmentId: s.id, code: 'IN_TRANSIT', description: `Departed from ${m.hub.name}${where ? ' (' + where + ')' : ''}`, location: m.hub.city ?? undefined, eventAt: new Date(), source: 'SYSTEM' as const, createdById: user.id })),
       });
+      for (const sp of await this.splitIn(tx, bagIds)) {
+        const here = sp.parts.filter((p) => p.bagId && bagIds.includes(p.bagId)).map((p) => p.pcNo);
+        await tx.shipment.update({
+          where: { id: sp.id },
+          data: {
+            status: sp.status === 'BAGGED' || sp.status === 'MANIFESTED' ? 'IN_TRANSIT' : undefined,
+            events: { create: { code: 'IN_TRANSIT', description: `${here.join(', ')} departed from ${m.hub.name}${where ? ' (' + where + ')' : ''}`, location: m.hub.city ?? undefined, eventAt: new Date(), source: 'SYSTEM', createdById: user.id } },
+          },
+        });
+      }
     });
     await audit(this.prisma, user.id, 'manifest', m.id, 'dispatch');
     return this.manifest(m.id);
@@ -357,9 +431,18 @@ export class ManifestsService {
       this.prisma.manifest.update({ where: { id: m.id }, data: { status: 'OPEN' } }),
       this.prisma.bag.updateMany({ where: { id: { in: bagIds } }, data: { status: 'CLOSED' } }),
       this.prisma.shipment.updateMany({ where: { bagId: { in: bagIds }, status: 'MANIFESTED' }, data: { status: 'BAGGED' } }),
+      this.prisma.shipment.updateMany({ where: { bagId: null, parts: { some: { bagId: { in: bagIds } } }, status: 'MANIFESTED' }, data: { status: 'BAGGED' } }),
     ]);
     await audit(this.prisma, user.id, 'manifest', m.id, 'reopen');
     return this.manifest(m.id);
+  }
+
+  /** Split AWBs with at least one part in these bags, with where every part is. */
+  private splitIn(tx: Prisma.TransactionClient, bagIds: string[]) {
+    return tx.shipment.findMany({
+      where: { bagId: null, parts: { some: { bagId: { in: bagIds } } } },
+      select: { id: true, status: true, parts: { orderBy: { partNo: 'asc' }, select: { pcNo: true, bagId: true, bag: { select: { manifest: { select: { status: true } } } } } } },
+    });
   }
 
   async csv(manifestId: string) {
@@ -370,6 +453,13 @@ export class ManifestsService {
       for (const s of b.shipments)
         lines.push(
           [m.manifestNo, b.bagNo, s.awbNo, s.forwardingNo, (s.consignee as any)?.name, s.destCity, s.destCountry, s.pieces, s.actualWeight, s.chargeableWeight, s.contents, s.declaredValue, s.currency]
+            .map(csvCell)
+            .join(','),
+        );
+    for (const b of m.bags)
+      for (const p of b.parts)
+        lines.push(
+          [m.manifestNo, b.bagNo, p.pcNo, p.forwardingNo ?? p.shipment.forwardingNo, (p.shipment.consignee as any)?.name, p.shipment.destCity, p.shipment.destCountry, p.pieces, p.weight, p.weight, p.shipment.contents, '', p.shipment.currency]
             .map(csvCell)
             .join(','),
         );
@@ -458,5 +548,5 @@ export class ManifestsController {
   }
 }
 
-@Module({ providers: [ManifestsService], controllers: [ManifestsController] })
+@Module({ providers: [ManifestsService, SplitAwbService], controllers: [ManifestsController, SplitAwbController] })
 export class ManifestsModule {}

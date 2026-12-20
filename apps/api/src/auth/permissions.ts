@@ -40,6 +40,7 @@ export const SPECIAL_PERMISSIONS = {
   'awb:carrier_book': 'Push an AWB to the carrier / aggregator API',
   'awb.label:reprint': 'Reprint label',
   'awb:hold': 'Put AWBs on hold and release them',
+  'awb:split': 'Split an AWB into parts (each part bagged / manifested on its own)',
   'awb.sales:edit': 'Change the sales billing of an AWB (manual freight, FSC, charges, discount, reverse total)',
   'manifest:unlock': 'Reopen a closed manifest',
   'invoice:unlock': 'Cancel / unlock an invoice',

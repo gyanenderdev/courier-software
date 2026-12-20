@@ -614,6 +614,7 @@ model Shipment {
   billLines             PurchaseBillLine[]
   tickets               Ticket[]
   customs               CustomsEntry?
+  parts                 ShipmentPart[]
 
   @@index([customerId, bookingDate])
   @@index([status])
@@ -714,6 +715,29 @@ model Bag {
   createdAt   DateTime   @default(now())
   updatedAt   DateTime   @updatedAt
   shipments   Shipment[]
+  parts       ShipmentPart[]
+}
+
+// ITD "Split AWB": one AWB cut into parts (each its own PC number, weight, forwarding no. and bag),
+// so parts can go in different bags / manifests (partial manifest).
+model ShipmentPart {
+  id           String   @id @default(cuid())
+  shipmentId   String
+  shipment     Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  partNo       Int
+  pcNo         String   @unique // <AWB>-<partNo>, scanned at bagging
+  pieces       Int
+  weight       Decimal  @db.Decimal(10, 3)
+  forwardingNo String?
+  remarks      String?
+  bagId        String?
+  bag          Bag?     @relation(fields: [bagId], references: [id])
+  createdById  String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([shipmentId, partNo])
+  @@index([bagId])
 }
 
 enum ManifestStatus {

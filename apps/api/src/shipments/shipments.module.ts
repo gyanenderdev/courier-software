@@ -16,6 +16,7 @@ import { commercialInvoiceHtml } from './commercial-invoice';
 import { CreateShipmentInput, CreateShipmentSchema, ListShipmentsSchema, UpdateShipmentInput, UpdateShipmentSchema, SalesBillingInput, SalesBillingSchema } from './shipments.schemas';
 import { ShipmentsService } from './shipments.service';
 import { ci, jsonKeyContains, jsonNameContains } from '../common/db';
+import { BAGGED } from '../manifests/split-awb';
 
 @Controller('shipments')
 export class ShipmentsController {
@@ -68,7 +69,7 @@ export class ShipmentsController {
     if (q.from) and.push({ bookingDate: { gte: istStart(q.from) } });
     if (q.to) and.push({ bookingDate: { lte: istEnd(q.to) } });
     if (q.invoiced) and.push(q.invoiced === 'true' ? { invoiceId: { not: null } } : { invoiceId: null });
-    if (q.manifested) and.push(q.manifested === 'true' ? { bagId: { not: null } } : { bagId: null });
+    if (q.manifested) and.push(q.manifested === 'true' ? BAGGED : { NOT: BAGGED });
     if (q.onHold) and.push({ onHold: q.onHold === 'true' });
     for (const x of listFilters(q)) and.push(x);
     return { AND: and };

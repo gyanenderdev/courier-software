@@ -8,6 +8,7 @@ import PurchaseBilling from '@/components/PurchaseBilling';
 import SalesBilling from '@/components/SalesBilling';
 import ShipmentAlerts from '@/components/ShipmentAlerts';
 import WeightPanel from '@/components/WeightPanel';
+import SplitAwb from '@/components/SplitAwb';
 import AwbTabs from '@/components/AwbTabs';
 import { Badge, ErrorBox, useAction, useApi } from '@/components/ui';
 import { api, can, fmt, openFile } from '@/lib/api';
@@ -237,6 +238,7 @@ function Detail() {
           </ul>
         </div>
       </div>
+      <SplitAwb s={s} key={`split-${s.status}-${s.pieces}`} />
       {can('awb.vendor:edit') && (
         <div className="panel">
           <h2>Forwarding number (manual vendors)</h2>
