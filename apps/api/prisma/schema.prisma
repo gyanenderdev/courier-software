@@ -497,6 +497,11 @@ model Shipment {
   productCode      String? // Product master code (ITD Product)
   dispatchType     String? // Dispatch type master code
   insuranceBy      String? // Insurance by master code
+  // Expected delivery date from the TAT master (null when no TAT rule fits)
+  expectedDeliveryAt DateTime?
+  tatDays          Int?
+  // Vendor whose purchase rate was used (a vendor mapping can differ from the service's vendor)
+  costVendorId     String?
   remarks          String?
   codAmount        Decimal?        @db.Decimal(12, 2)
   insuredValue     Decimal?        @db.Decimal(12, 2)

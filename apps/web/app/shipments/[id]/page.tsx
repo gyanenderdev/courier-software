@@ -158,6 +158,9 @@ function Detail() {
           <h2>Shipment</h2>
           <div className="kv">
             <div>Booking date</div><div>{fmt.dateTime(s.bookingDate)}</div>
+            {s.expectedDeliveryAt && <><div>Expected delivery</div><div>{fmt.date(s.expectedDeliveryAt)} <span className="muted">({s.tatDays} day TAT)</span></div></>}
+            {s.productCode && <><div>Product</div><div>{s.productCode}</div></>}
+            {(s.dispatchType || s.insuranceBy) && <><div>Dispatch / insurance</div><div>{[s.dispatchType, s.insuranceBy].filter(Boolean).join(' · ')}</div></>}
             <div>Customer</div><div>{s.customer.code} · {s.customer.name}</div>
             <div>Service</div><div>{s.service.code} · {s.service.name}</div>
             <div>Hub</div><div>{s.hub?.name ?? '–'}</div>

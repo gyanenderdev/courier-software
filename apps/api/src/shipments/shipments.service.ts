@@ -17,11 +17,13 @@ import { EWAY_LIMIT, pickupSlot } from './validation';
 import { csbFor, exportProblems, itemsTotal, valueNeedsConfirm } from './export-rules';
 import { applySalesBilling, salesBaseFromQuote, SalesOverride } from '../rates/sales-billing';
 import { CreateShipmentInput, CreateShipmentSchema, UpdateShipmentInput } from './shipments.schemas';
+import { RuleContext, RulesService } from '../masters/rules';
 
 type Tx = Prisma.TransactionClient;
 type PriceInput = {
   customerId: string; serviceId: string; destCountry: string; docType: string; actualWeight?: number; boxes: any[]; at: Date;
   consignerWeight?: number | null; addWeight?: number | null; weightOverride?: WeightOverride | null;
+  rule?: Partial<RuleContext>;
 };
 /** Pieces = boxes incl. the box count of each row. */
 export const piecesOf = (boxes: { count?: number }[]) => Math.max(boxes.reduce((n, b) => n + Math.max(1, b.count ?? 1), 0), 1);
@@ -63,6 +65,7 @@ export class ShipmentsService {
     private readonly prisma: PrismaService,
     private readonly rates: RatesService,
     private readonly carriers: CarriersService,
+    private readonly rules: RulesService,
   ) {}
 
   nextAwbNo(tx: Tx, prefix = DEFAULT_AWB_PREFIX): Promise<string> {
@@ -116,6 +119,7 @@ export class ShipmentsService {
         otherCharges: q.sale.otherCharges,
         taxableAmount: q.sale.taxableAmount,
         purchaseAmount: q.purchase?.taxableAmount ?? null,
+        costVendorId: q.vendorId ?? null,
         rateBreakup: JSON.parse(JSON.stringify({ sale: q.sale, purchase: q.purchase })),
       },
     };
@@ -251,7 +255,18 @@ export class ShipmentsService {
       consignerWeight: input.consignerWeight,
       addWeight: input.addWeight,
       weightOverride: input.weightOverride,
+      rule: {
+        productCode: input.productCode, originHubId: input.hubId ?? null, destPincode: input.consignee.pincode ?? null, destOda: !!header.isOda,
+        declaredValue: input.declaredValue, contents: input.contents ?? null, pieces,
+      },
     }, salesOverride);
+    const ruleCtx: RuleContext = {
+      at: bookingDate, customerId: customer.id, serviceId: service.id, vendorId: priced.data.costVendorId ?? service.vendorId, productCode: input.productCode,
+      originHubId: input.hubId ?? null, destCountry: input.consignee.country, destPincode: input.consignee.pincode ?? null, destOda: !!header.isOda, pieces,
+      actualWeight: Number(priced.data.actualWeight), chargeableWeight: Number(priced.data.chargeableWeight), declaredValue: input.declaredValue, contents: input.contents ?? null, docType: input.docType,
+    };
+    await this.rules.checkServiceMapping(ruleCtx);
+    const tat = await this.rules.expectedDelivery(ruleCtx);
 
     // Prepaid customers: a normal (credit) booking is paid from the wallet.
     const paymentMode = customer.walletEnabled && input.paymentMode === 'CREDIT' ? 'WALLET' : input.paymentMode;
@@ -289,6 +304,8 @@ export class ShipmentsService {
           ...(salesOverride ? { salesOverride: salesOverride as any, salesEditedAt: new Date(), salesEditedById: user.id } : {}),
           ...(holdReason ? { onHold: true, holdReason, heldAt: new Date() } : {}),
           ...priced.data,
+          expectedDeliveryAt: tat?.at ?? null,
+          tatDays: tat?.days ?? null,
           boxes: { create: input.boxes },
           items: { create: input.items },
           events: {
@@ -530,6 +547,10 @@ export class ShipmentsService {
       consignerWeight: input.consignerWeight !== undefined ? input.consignerWeight : s.consignerWeight?.toNumber() ?? null,
       addWeight: input.addWeight !== undefined ? input.addWeight : s.addWeight?.toNumber() ?? null,
       weightOverride: input.weightOverride !== undefined ? input.weightOverride : (s.weightOverride as WeightOverride | null),
+      rule: {
+        productCode: input.productCode ?? s.productCode, originHubId: s.hubId, destPincode: consignee.pincode ?? null, destOda: s.isOda,
+        declaredValue: input.declaredValue ?? Number(s.declaredValue), contents: input.contents ?? s.contents, pieces,
+      },
     }, s.salesOverride as SalesOverride | null);
 
     const cust = await this.prisma.customer.findUniqueOrThrow({ where: { id: s.customerId }, select: { id: true, billingCompanyId: true, iec: true, adCode: true, lutNo: true, lutValidTill: true, gstin: true } });

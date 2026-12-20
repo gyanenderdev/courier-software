@@ -13,6 +13,9 @@ type Page = { total: number; page: number; pageSize: number; items: Rec[]; refs:
 type Opt = { id: string; code: string | null; name: string };
 
 const PAGE = 50;
+const LINKS = ['ref', 'hub', 'customer', 'service', 'vendor', 'zone', 'charge'];
+/** Where a linked field gets its choices. */
+const SOURCE: Record<string, string> = { hub: '/hubs', customer: '/customers?pageSize=500&active=true', service: '/services', vendor: '/vendors', zone: '/zones', charge: '/charge-master' };
 const optLabel = (o: Opt) => (o.code ? `${o.code} · ${o.name}` : o.name);
 const pretty = (s: string) => (s.length <= 4 ? s : s.charAt(0) + s.slice(1).toLowerCase().replace(/_/g, ' '));
 
@@ -84,7 +87,8 @@ function MasterScreen({ def }: { def: MType }) {
   const show = (r: Rec, f: Field) => {
     const v = r.data?.[f.key];
     if (v === undefined || v === null || v === '') return '';
-    if (f.kind === 'ref' || f.kind === 'hub') return list.data?.refs[v] ?? '?';
+    if (LINKS.includes(f.kind)) return list.data?.refs[v] ?? '?';
+    if (Array.isArray(v)) return v.length > 6 ? `${v.slice(0, 6).join(', ')} +${v.length - 6}` : v.join(', ');
     if (f.kind === 'bool') return v ? 'Yes' : 'No';
     if (f.kind === 'select') return pretty(String(v));
     return String(v);
@@ -217,13 +221,17 @@ function FieldInput({ f, value, onChange }: { f: Field; value: any; onChange: (v
       </label>
     );
   }
-  if (f.kind === 'ref' || f.kind === 'hub') return <RefSelect f={f} label={label} value={value} onChange={onChange} />;
+  if (LINKS.includes(f.kind)) return <RefSelect f={f} label={label} value={value} onChange={onChange} />;
+  if (f.kind === 'list') {
+    return <label>{label}<input placeholder="comma separated" value={Array.isArray(value) ? value.join(', ') : value ?? ''} onChange={(e) => onChange(e.target.value)} /></label>;
+  }
   const type = f.kind === 'number' ? 'number' : f.kind === 'date' ? 'date' : f.kind === 'email' ? 'email' : 'text';
   return <label>{label}<input type={type} step={f.kind === 'number' ? 'any' : undefined} required={f.required} value={value ?? ''} onChange={(e) => onChange(e.target.value)} /></label>;
 }
 
 function RefSelect({ f, label, value, onChange }: { f: Field; label: string; value: any; onChange: (v: unknown) => void }) {
-  const opts = useApi<Opt[]>(f.kind === 'hub' ? '/hubs' : `/masters/${f.ref}/options`);
+  const res = useApi<Opt[] | { items: Opt[] }>(SOURCE[f.kind] ?? `/masters/${f.ref}/options`);
+  const opts = { data: Array.isArray(res.data) ? res.data : res.data?.items ?? null };
   return (
     <label>{label}
       <select required={f.required} value={value ?? ''} onChange={(e) => onChange(e.target.value)}>

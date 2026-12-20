@@ -9,7 +9,9 @@ import { PageQuery } from '../common/pagination';
 import { ZodBody, ZodQuery } from '../common/zod';
 import { PortalGuard } from '../portal/portal.module';
 import { PrismaService } from '../prisma/prisma.service';
-import { dependentsOf, MASTER_TYPES, MasterField, MasterType, masterType } from './master-types';
+import { dependentsOf, LINK_KINDS, MASTER_TYPES, MasterField, MasterType, masterType } from './master-types';
+
+const isLink = (f: MasterField) => (LINK_KINDS as readonly string[]).includes(f.kind);
 
 const ListQuery = PageQuery.extend({ q: z.string().trim().max(100).optional(), active: z.enum(['true', 'false']).optional() });
 type ListQ = z.infer<typeof ListQuery>;
@@ -27,6 +29,11 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Turns one field's raw value into the stored value, or returns an error message. */
 function cleanField(f: MasterField, raw: unknown): { value?: unknown; error?: string } {
+  if (f.kind === 'list') {
+    const items = (Array.isArray(raw) ? raw : String(raw ?? '').split(/[,\n;]/)).map((x) => String(x).trim().toUpperCase()).filter(Boolean);
+    if (!items.length) return f.required ? { error: `${f.label} is required` } : { value: undefined };
+    return items.length > 5000 ? { error: `${f.label}: at most 5000 entries` } : { value: [...new Set(items)] };
+  }
   const empty = raw === undefined || raw === null || (typeof raw === 'string' && raw.trim() === '');
   if (empty) return f.required ? { error: `${f.label} is required` } : { value: undefined };
   switch (f.kind) {
@@ -90,22 +97,26 @@ export class SimpleMastersService {
     });
   }
 
-  /** id -> "CODE · Name" for the ref fields and hubs shown in a list. */
+  /** id -> "CODE · Name" for the linked fields shown in a list. */
   private async refNames(d: MasterType, items: { data: unknown }[]) {
-    const ids = new Set<string>();
-    const hubIds = new Set<string>();
+    const ids: Record<string, Set<string>> = {};
     for (const it of items) {
       const data = (it.data ?? {}) as Record<string, unknown>;
       for (const f of d.fields) {
         const v = data[f.key];
-        if (typeof v !== 'string' || !v) continue;
-        if (f.kind === 'ref') ids.add(v);
-        if (f.kind === 'hub') hubIds.add(v);
+        if (typeof v === 'string' && v && isLink(f)) (ids[f.kind] ??= new Set()).add(v);
       }
     }
     const out: Record<string, string> = {};
-    if (ids.size) for (const r of await this.prisma.masterRecord.findMany({ where: { id: { in: [...ids] } } })) out[r.id] = r.code ? `${r.code} · ${r.name}` : r.name;
-    if (hubIds.size) for (const h of await this.prisma.hub.findMany({ where: { id: { in: [...hubIds] } } })) out[h.id] = `${h.code} · ${h.name}`;
+    const put = (rows: { id: string; code: string | null; name: string }[]) => rows.forEach((r) => (out[r.id] = r.code ? `${r.code} · ${r.name}` : r.name));
+    const where = (k: string) => ({ where: { id: { in: [...ids[k]] } }, select: { id: true, code: true, name: true } });
+    if (ids.ref) put(await this.prisma.masterRecord.findMany(where('ref')));
+    if (ids.hub) put(await this.prisma.hub.findMany(where('hub')));
+    if (ids.customer) put(await this.prisma.customer.findMany(where('customer')));
+    if (ids.service) put(await this.prisma.service.findMany(where('service')));
+    if (ids.vendor) put(await this.prisma.vendor.findMany(where('vendor')));
+    if (ids.zone) put(await this.prisma.zone.findMany(where('zone')));
+    if (ids.charge) put(await this.prisma.chargeMaster.findMany(where('charge')));
     return out;
   }
 
@@ -127,7 +138,7 @@ export class SimpleMastersService {
         continue;
       }
       if (r.value === undefined) continue;
-      if (f.kind === 'ref' || f.kind === 'hub') {
+      if (isLink(f)) {
         const id = await this.resolveRef(f, String(r.value));
         if (!id) errors.push(`${f.label} "${r.value}" not found`);
         else data[f.key] = id;
@@ -140,12 +151,17 @@ export class SimpleMastersService {
   }
 
   private async resolveRef(f: MasterField, v: string): Promise<string | null> {
-    if (f.kind === 'hub') {
-      const h = await this.prisma.hub.findFirst({ where: { OR: [{ id: v }, { code: v.toUpperCase() }] } });
-      return h?.id ?? null;
+    const by = { OR: [{ id: v }, { code: v.toUpperCase() }] };
+    const pick = { select: { id: true } } as const;
+    switch (f.kind) {
+      case 'hub': return (await this.prisma.hub.findFirst({ where: by, ...pick }))?.id ?? null;
+      case 'customer': return (await this.prisma.customer.findFirst({ where: by, ...pick }))?.id ?? null;
+      case 'service': return (await this.prisma.service.findFirst({ where: by, ...pick }))?.id ?? null;
+      case 'vendor': return (await this.prisma.vendor.findFirst({ where: by, ...pick }))?.id ?? null;
+      case 'zone': return (await this.prisma.zone.findFirst({ where: by, ...pick }))?.id ?? null;
+      case 'charge': return (await this.prisma.chargeMaster.findFirst({ where: by, ...pick }))?.id ?? null;
+      default: return (await this.prisma.masterRecord.findFirst({ where: { type: f.ref!, ...by }, ...pick }))?.id ?? null;
     }
-    const r = await this.prisma.masterRecord.findFirst({ where: { type: f.ref!, OR: [{ id: v }, { code: v.toUpperCase() }] } });
-    return r?.id ?? null;
   }
 
   private async duplicateCheck(type: string, code: string | null, id?: string) {
@@ -204,8 +220,9 @@ export class SimpleMastersService {
         const vals = d.fields.map((f) => {
           const v = data[f.key];
           if (v === undefined || v === null) return '';
-          if (f.kind === 'ref' || f.kind === 'hub') return refs[String(v)] ?? '';
+          if (isLink(f)) return refs[String(v)] ?? '';
           if (f.kind === 'bool') return v ? 'yes' : 'no';
+          if (Array.isArray(v)) return v.join(', ');
           return v;
         });
         return [...(d.code === 'none' ? [] : [r.code ?? '']), r.name, ...vals, r.active ? 'yes' : 'no'];
