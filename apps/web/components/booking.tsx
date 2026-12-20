@@ -12,25 +12,19 @@ export function AddressFields({ title, value, onChange, tone }: { title: string;
   return (
     <div className={tone ? `panel sec ${tone}` : 'panel'}>
       <h2>{title}</h2>
-      <div className="grid2">
+      <div className="addr-grid">
         {f('name', 'Name *', { required: true })}
         {f('company', 'Company')}
         {f('phone', 'Phone *', { required: true })}
         {f('email', 'Email', { type: 'email' })}
-      </div>
-      <div style={{ height: 8 }} />
-      {f('line1', 'Address line 1 *', { required: true })}
-      <div style={{ height: 8 }} />
-      {f('line2', 'Address line 2')}
-      <div style={{ height: 8 }} />
-      <div className="grid4">
+        <div className="span2">{f('line1', 'Address line 1 *', { required: true })}</div>
+        <div className="span2">{f('line2', 'Address line 2')}</div>
         {f('city', 'City *', { required: true })}
         {f('state', 'State')}
         {f('pincode', 'Pincode / ZIP')}
-        {f('country', 'Country (2 letters) *', { required: true, maxLength: 2, minLength: 2, placeholder: 'AU' })}
+        {f('country', 'Country *', { required: true, maxLength: 2, minLength: 2, placeholder: 'AU', title: '2-letter country code' })}
+        <div className="span2">{f('taxId', 'GSTIN / KYC / VAT no.')}</div>
       </div>
-      <div style={{ height: 8 }} />
-      {f('taxId', 'GSTIN / KYC / VAT no.')}
     </div>
   );
 }

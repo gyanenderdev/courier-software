@@ -93,9 +93,10 @@ export default function NewBooking() {
       <h1>New booking</h1>
       <form className="booking" onSubmit={submit}>
         <ErrorBox error={customers.error || services.error} />
+        <div className="top3">
         <div className="panel sec tone-blue">
           <h2>Booking details</h2>
-          <div className="grid4">
+          <div className="addr-grid">
             <label>Customer *
               <select value={customerId} onChange={(e) => setCustomerId(e.target.value)} required>
                 <option value="">Select…</option>
@@ -120,10 +121,10 @@ export default function NewBooking() {
             <label>Payment<select value={paymentMode} onChange={(e) => setPaymentMode(e.target.value)}><option>CREDIT</option><option>CASH</option><option>TOPAY</option></select></label>
           </div>
         </div>
-        <div className="grid2">
           <AddressFields title="Shipper" value={shipper} onChange={setShipper} tone="tone-teal" />
           <AddressFields title="Consignee" value={consignee} onChange={setConsignee} tone="tone-violet" />
         </div>
+        <div className="grid2 tight">
         <div className="panel sec tone-orange">
           <h2>Weight & boxes</h2>
           <div className="dim-summary">
@@ -148,7 +149,7 @@ export default function NewBooking() {
               ))}
             </tbody>
           </table>
-          <p className="muted" style={{ fontSize: 12, margin: '8px 0 0' }}>Volumetric = L × B × H ÷ 5000. Box chargeable = higher of actual and volumetric. Final chargeable comes from the service rules when you save.</p>
+          <p className="muted" style={{ fontSize: 11.5, margin: '6px 0 0' }}>Vol = L × B × H ÷ 5000; box chargeable = higher of actual and vol.</p>
         </div>
         <div className="panel sec tone-green">
           <h2>Contents</h2>
@@ -158,7 +159,7 @@ export default function NewBooking() {
               {items.map((it, i) => (
                 <tr key={i}>
                   <td><input value={it.description} onChange={(e) => setItem(i, 'description', e.target.value)} style={{ width: '100%' }} /></td>
-                  <td><input value={it.hsCode} onChange={(e) => setItem(i, 'hsCode', e.target.value)} style={{ width: 110 }} /></td>
+                  <td><input value={it.hsCode} onChange={(e) => setItem(i, 'hsCode', e.target.value)} style={{ width: 90 }} /></td>
                   <td><input type="number" min="1" value={it.quantity} onChange={(e) => setItem(i, 'quantity', e.target.value)} style={{ width: 70 }} /></td>
                   <td><input type="number" min="0" step="0.01" value={it.unitValue} onChange={(e) => setItem(i, 'unitValue', e.target.value)} style={{ width: 110 }} /></td>
                   <td>{items.length > 1 && <button type="button" className="link" onClick={() => setItems(items.filter((_, j) => j !== i))}>Remove</button>}</td>
@@ -171,6 +172,7 @@ export default function NewBooking() {
             <label>Declared value<input type="number" min="0" step="0.01" value={declaredValue} onChange={(e) => setDeclaredValue(e.target.value)} style={{ width: 140 }} /></label>
             <label>Currency<input value={currency} maxLength={3} onChange={(e) => setCurrency(e.target.value.toUpperCase())} style={{ width: 80 }} /></label>
           </div>
+        </div>
         </div>
         <div className="panel sec tone-pink">
           <div className="row">

@@ -346,3 +346,23 @@ table.dims tfoot td { font-weight: 600; }
 .dim-summary > div b { font-variant-numeric: tabular-nums; }
 .dim-summary > div.chg { background: #e6f4f3; border-color: #bfe3df; color: #0f6f6a; }
 table.dims td.ro { background: #f4f6f8; color: #44515e; }
+
+/* Address block: dense 2-column grid */
+.addr-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; }
+.addr-grid .span2 { grid-column: span 2; display: flex; flex-direction: column; }
+/* Compact booking form: AWB details, shipper, consignee side by side */
+.top3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: start; }
+@media (max-width: 1100px) { .top3 { grid-template-columns: 1fr; } }
+form.booking .panel { padding: 10px 12px; margin-bottom: 12px; }
+form.booking .panel.sec { padding-top: 0; }
+form.booking .panel.sec > h2, form.booking .panel.sec > .row:first-child { margin: 0 -12px 10px; padding: 6px 12px; font-size: 14px; }
+form.booking label { font-size: 11.5px; gap: 2px; }
+form.booking input, form.booking select { padding: 4px 7px; font-size: 13px; }
+form.booking button { padding: 5px 12px; }
+form.booking table th { padding: 5px 6px; }
+form.booking table td { padding: 3px 6px; }
+form.booking table.dims input { width: 70px; padding: 3px 5px; }
+form.booking .dim-summary { margin-bottom: 8px; gap: 8px; }
+form.booking .dim-summary > div { padding: 3px 10px; min-width: 96px; }
+.grid2.tight { gap: 12px; align-items: start; }
+form.booking .dim-summary > div span { font-size: 10.5px; }
