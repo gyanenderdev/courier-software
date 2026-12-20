@@ -12,6 +12,7 @@ const opt = z.string().trim().max(500).optional().nullable();
 const country = z.string().trim().length(2).transform((s) => s.toUpperCase());
 const ListQuery = PageQuery.extend({ q: z.string().optional(), active: z.enum(['true', 'false']).optional() });
 type ListQ = z.infer<typeof ListQuery>;
+const CustomerListQuery = ListQuery.extend({ customerType: z.string().optional(), salesmanId: z.string().optional(), parentCustomerId: z.string().optional(), originHubId: z.string().optional(), accountCode: z.string().optional() });
 
 const CompanySchema = z.object({
   code, name: z.string().min(1), gstin: opt, pan: opt, address: opt, state: z.string().min(1), stateCode: opt,
@@ -111,8 +112,12 @@ export class HubsController {
 export class CustomersController {
   constructor(private readonly prisma: PrismaService) {}
   @Get() @RequirePermission('customers:view')
-  list(@ZodQuery(ListQuery) q: ListQ) {
-    const where = { ...textFilter(q.q, ['code', 'name', 'gstin', 'email']), ...activeFilter(q.active) } as any;
+  list(@ZodQuery(CustomerListQuery) q: z.infer<typeof CustomerListQuery>) {
+    const where = {
+      ...textFilter(q.q, ['code', 'name', 'gstin', 'email', 'accountCode', 'phone']), ...activeFilter(q.active),
+      customerType: q.customerType || undefined, salesmanId: q.salesmanId || undefined, parentCustomerId: q.parentCustomerId || undefined, originHubId: q.originHubId || undefined,
+      accountCode: q.accountCode || undefined,
+    } as any;
     return paged(q, () => this.prisma.customer.count({ where }), () =>
       this.prisma.customer.findMany({ where, orderBy: { name: 'asc' }, ...pageArgs(q) }));
   }

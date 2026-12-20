@@ -1,78 +1,49 @@
 'use client';
 
-import { FormEvent, useState } from 'react';
-import CustomerAlerts from '@/components/CustomerAlerts';
-import CustomerBilling from '@/components/CustomerBilling';
-import PortalLogins from '@/components/PortalLogins';
+import Link from 'next/link';
+import { useState } from 'react';
 import Shell from '@/components/Shell';
-import { ErrorBox, useAction, useApi } from '@/components/ui';
-import { api, can, fmt } from '@/lib/api';
+import { ErrorBox, useApi } from '@/components/ui';
+import { can, fmt } from '@/lib/api';
+import { qs } from '@/lib/reports';
 
-const FIELDS = [
-  ['code', 'Code *'], ['name', 'Name *'], ['contactPerson', 'Contact person'], ['email', 'Email'], ['phone', 'Phone'],
-  ['address', 'Address'], ['city', 'City'], ['state', 'State (for GST)'], ['pincode', 'Pincode'], ['gstin', 'GSTIN'],
-  ['pan', 'PAN'], ['iec', 'IEC'], ['adCode', 'AD code (export bank)'], ['lutNo', 'LUT no.'], ['lutValidTill', 'LUT valid till'], ['creditLimit', 'Credit limit'],
-] as const;
-
+/** ITD Customer list with its filters; the full form opens on its own page with tabs. */
 export default function Customers() {
-  const [q, setQ] = useState('');
-  const list = useApi<{ items: any[]; total: number }>(`/customers?pageSize=200${q ? `&q=${encodeURIComponent(q)}` : ''}`);
-  const companies = useApi<any[]>(can('companies:view') ? '/companies' : null);
-  const [f, setF] = useState<Record<string, string>>({});
-  const [editId, setEditId] = useState<string | null>(null);
-  const [open, setOpen] = useState(false);
-  const [logins, setLogins] = useState<any | null>(null);
-  const [alerts, setAlerts] = useState<any | null>(null);
-  const [billing, setBilling] = useState<any | null>(null);
-  const act = useAction();
-
-  async function save(e: FormEvent) {
-    e.preventDefault();
-    const body: Record<string, unknown> = Object.fromEntries(Object.entries(f).filter(([, v]) => v !== ''));
-    if (body.creditLimit) body.creditLimit = Number(body.creditLimit);
-    if (typeof body.lutValidTill === 'string') body.lutValidTill = body.lutValidTill.slice(0, 10);
-    const r = await act.run(() => (editId ? api(`/customers/${editId}`, { method: 'PATCH', body }) : api('/customers', { body })));
-    if (r) {
-      setOpen(false);
-      await list.reload();
-    }
-  }
+  const [flt, setFlt] = useState({ q: '', customerType: '', salesmanId: '', parentCustomerId: '', originHubId: '', active: '' });
+  const list = useApi<{ items: any[]; total: number }>(`/customers?${qs({ pageSize: '200', ...flt })}`);
+  const hubs = useApi<any[]>('/hubs');
+  const staff = useApi<any[]>(can('awb:view') ? '/staff' : null);
+  const parents = useApi<{ items: any[] }>('/customers?pageSize=500');
+  const set = (k: string, v: string) => setFlt({ ...flt, [k]: v });
+  const hubCode = (id?: string) => hubs.data?.find((h) => h.id === id)?.code ?? '';
+  const person = (id?: string) => staff.data?.find((u) => u.id === id)?.name ?? '';
 
   return (
     <Shell title="Customers">
-      <div className="row" style={{ marginBottom: 12 }}>
+      <div className="row" style={{ marginBottom: 10 }}>
         <h1 style={{ margin: 0 }}>Customers</h1>
-        <input placeholder="Search code, name, GSTIN" value={q} onChange={(e) => setQ(e.target.value)} />
+        <span className="muted">{list.data?.total ?? ''} found</span>
         <div className="spacer" />
-        {can('customers:create') && <button className="primary" onClick={() => { setF({}); setEditId(null); setOpen(true); }}>New customer</button>}
+        {can('customers:create') && <Link className="btn primary" href="/customers/form">New customer</Link>}
       </div>
-      <ErrorBox error={act.error || list.error} />
-      {open && (
-        <form className="panel" onSubmit={save}>
-          <div className="grid4">
-            {FIELDS.map(([k, label]) => (
-              <label key={k}>{label}<input type={k === 'lutValidTill' ? 'date' : 'text'} value={k === 'lutValidTill' ? (f[k] ?? '').slice(0, 10) : (f[k] ?? '')} required={label.endsWith('*')} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></label>
-            ))}
-            <label>Billing company<select value={f.billingCompanyId ?? ''} onChange={(e) => setF({ ...f, billingCompanyId: e.target.value })}><option value="">–</option>{companies.data?.map((c) => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}</select></label>
-          </div>
-          <div className="row" style={{ marginTop: 12 }}>
-            <div className="spacer" />
-            <button type="button" onClick={() => setOpen(false)}>Close</button>
-            <button className="primary" disabled={act.busy}>Save</button>
-          </div>
-        </form>
-      )}
-      {logins && <PortalLogins key={logins.id} customer={logins} onClose={() => setLogins(null)} />}
-      {alerts && <CustomerAlerts key={alerts.id} customer={alerts} onClose={() => setAlerts(null)} />}
-      {billing && <CustomerBilling key={billing.id} customer={billing} onClose={() => setBilling(null)} />}
-      <div className="panel">
-        <table>
-          <thead><tr><th>Code</th><th>Name</th><th>City / state</th><th>GSTIN</th><th>Phone</th><th className="r">Credit limit</th><th>Active</th><th></th></tr></thead>
+      <div className="panel compact filters">
+        <label>Search<input placeholder="Code, name, account, GSTIN, phone" value={flt.q} onChange={(e) => set('q', e.target.value)} /></label>
+        <label>Type<select value={flt.customerType} onChange={(e) => set('customerType', e.target.value)}><option value="">All</option>{['Corporate', 'Retail', 'Franchise', 'Agent', 'E-commerce'].map((x) => <option key={x}>{x}</option>)}</select></label>
+        <label>Salesman<select value={flt.salesmanId} onChange={(e) => set('salesmanId', e.target.value)}><option value="">All</option>{staff.data?.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select></label>
+        <label>Parent customer<select value={flt.parentCustomerId} onChange={(e) => set('parentCustomerId', e.target.value)}><option value="">All</option>{parents.data?.items.map((c) => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}</select></label>
+        <label>Origin hub<select value={flt.originHubId} onChange={(e) => set('originHubId', e.target.value)}><option value="">All</option>{hubs.data?.map((h) => <option key={h.id} value={h.id}>{h.code}</option>)}</select></label>
+        <label>Status<select value={flt.active} onChange={(e) => set('active', e.target.value)}><option value="">All</option><option value="true">Active</option><option value="false">Inactive</option></select></label>
+      </div>
+      <ErrorBox error={list.error} />
+      <div className="panel compact">
+        <table className="dense">
+          <thead><tr><th>Code</th><th>Account</th><th>Name</th><th>Type</th><th>City / state</th><th>GSTIN</th><th>Phone</th><th>Salesman</th><th>Hub</th><th className="r">Credit limit</th><th>Active</th><th></th></tr></thead>
           <tbody>
             {list.data?.items.map((c) => (
               <tr key={c.id}>
-                <td>{c.code}</td><td>{c.name}</td><td>{c.city} {c.state}</td><td>{c.gstin}</td><td>{c.phone}</td><td className="r">{fmt.money(c.creditLimit)}</td><td>{c.active ? 'Yes' : 'No'}</td>
-                <td className="row" style={{ gap: 10 }}><button className="link" onClick={() => setLogins(c)}>Portal logins</button><button className="link" onClick={() => setAlerts(c)}>Alerts</button><button className="link" onClick={() => setBilling(c)}>Billing</button>{can('customers:update') && <button className="link" onClick={() => { setEditId(c.id); setF(Object.fromEntries(Object.entries(c).filter(([k, v]) => typeof v !== 'object' || v === null).map(([k, v]) => [k, v === null ? '' : String(v)])) as any); setOpen(true); }}>Edit</button>}</td>
+                <td>{c.code}</td><td>{c.accountCode}</td><td>{c.name}</td><td>{c.customerType}</td><td>{c.city} {c.state}</td><td>{c.gstin}</td><td>{c.phone}</td>
+                <td>{person(c.salesmanId)}</td><td>{hubCode(c.originHubId)}</td><td className="r">{fmt.money(c.creditLimit)}</td><td>{c.active ? 'Yes' : 'No'}</td>
+                <td><Link href={`/customers/form?id=${c.id}`}>{can('customers:update') ? 'Open / edit' : 'Open'}</Link></td>
               </tr>
             ))}
           </tbody>

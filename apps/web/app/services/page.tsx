@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, useState } from 'react';
+import PartySettings from '@/components/PartySettings';
 import Shell from '@/components/Shell';
 import { ErrorBox, useAction, useApi } from '@/components/ui';
 import { api, can, fmt } from '@/lib/api';
@@ -14,6 +15,7 @@ export default function VendorsServices() {
   const [fuel, setFuel] = useState({ vendorId: '', percent: '', effectiveFrom: new Date().toISOString().slice(0, 10) });
   const [z, setZ] = useState({ code: '', name: '', countries: '' });
   const act = useAction();
+  const [open, setOpen] = useState<{ kind: 'service' | 'vendor'; id: string; title: string } | null>(null);
 
   const submit = (fn: () => Promise<unknown>) => async (e: FormEvent) => {
     e.preventDefault();
@@ -27,12 +29,13 @@ export default function VendorsServices() {
     <Shell title="Vendors & services">
       <h1>Vendors, services & zones</h1>
       <ErrorBox error={act.error || vendors.error} />
+      {open && <PartySettings key={open.kind + open.id} {...open} onClose={() => setOpen(null)} />}
       {vendors.data?.map((vd) => (
         <div className="panel" key={vd.id}>
-          <h2>{vd.name} <span className="muted">({vd.code} · adapter: {vd.carrierCode})</span></h2>
+          <div className="row"><h2 style={{ margin: 0 }}>{vd.name} <span className="muted">({vd.code} · adapter: {vd.carrierCode})</span></h2><div className="spacer" /><button className="link" onClick={() => setOpen({ kind: 'vendor', id: vd.id, title: `Vendor ${vd.code} · settings` })}>Vendor settings</button></div>
           <table>
-            <thead><tr><th>Service</th><th>Name</th><th>Carrier code</th><th>Credential profile</th><th className="r">Vol. divisor</th><th className="r">Rounding</th><th>Auto-book</th><th>Active</th></tr></thead>
-            <tbody>{vd.services.map((sv: any) => <tr key={sv.id}><td>{sv.code}</td><td>{sv.name}</td><td>{sv.carrierServiceCode}</td><td>{sv.credentialProfile ? `CARRIER_${sv.credentialProfile}_*` : '–'}</td><td className="r">{sv.volumetricDivisor}</td><td className="r">{Number(sv.weightRounding)}</td><td>{sv.autoBook ? 'Yes' : 'No'}</td><td>{sv.active ? 'Yes' : 'No'}</td></tr>)}</tbody>
+            <thead><tr><th>Service</th><th>Name</th><th>Carrier code</th><th>Credential profile</th><th className="r">Vol. divisor</th><th className="r">Rounding</th><th>Auto-book</th><th>Active</th><th></th></tr></thead>
+            <tbody>{vd.services.map((sv: any) => <tr key={sv.id}><td>{sv.code}</td><td>{sv.name}</td><td>{sv.carrierServiceCode}</td><td>{sv.credentialProfile ? `CARRIER_${sv.credentialProfile}_*` : '–'}</td><td className="r">{sv.volumetricDivisor}</td><td className="r">{Number(sv.weightRounding)}</td><td>{sv.autoBook ? 'Yes' : 'No'}</td><td>{sv.active ? 'Yes' : 'No'}</td><td><button className="link" onClick={() => setOpen({ kind: 'service', id: sv.id, title: `Service ${sv.code} · settings` })}>Settings</button></td></tr>)}</tbody>
           </table>
         </div>
       ))}

@@ -125,8 +125,8 @@ export default function PortalBook() {
                     <td><input type="radio" name="svc" checked={q.serviceId === serviceId} onChange={() => setServiceId(q.serviceId)} /></td>
                     <td>{q.serviceName}</td>
                     <td className="r">{Number(q.weights.chargeableWeight)}</td>
-                    <td className="r">{fmt.money(q.sale.freight)}</td><td className="r">{fmt.money(q.sale.fuelSurcharge)}</td><td className="r">{fmt.money(q.sale.otherCharges)}</td>
-                    <td className="r"><b>₹ {fmt.money(q.sale.taxableAmount)}</b></td>
+                    {q.sale ? <><td className="r">{fmt.money(q.sale.freight)}</td><td className="r">{fmt.money(q.sale.fuelSurcharge)}</td><td className="r">{fmt.money(q.sale.otherCharges)}</td>
+                    <td className="r"><b>₹ {fmt.money(q.sale.taxableAmount)}</b></td></> : <td className="r muted" colSpan={4}>Price on invoice</td>}
                   </tr>
                 ))}
               </tbody>

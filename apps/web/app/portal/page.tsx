@@ -16,8 +16,8 @@ export default function PortalHome() {
       <div className="row" style={{ marginBottom: 12 }}>
         <h1 style={{ margin: 0 }}>Welcome, {m?.customer.name ?? '…'}</h1>
         <div className="spacer" />
-        <Link href="/portal/book" className="btn primary">Book a shipment</Link>
-        <Link href="/portal/pickups" className="btn">Request pickup</Link>
+        {m?.features?.allowBooking !== false && <Link href="/portal/book" className="btn primary">Book a shipment</Link>}
+        {m?.features?.allowPickupRequest !== false && <Link href="/portal/pickups" className="btn">Request pickup</Link>}
       </div>
       <ErrorBox error={me.error} />
       {m && (

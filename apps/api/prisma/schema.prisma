@@ -183,6 +183,14 @@ model Customer {
   settings         Json            @default("{}")
   billingCompanyId String?
   billingCompany   Company?        @relation(fields: [billingCompanyId], references: [id])
+  // ITD customer form (list filters use these; the rest is in settings.profile)
+  accountCode      String?
+  customerType     String? // master "customer-type"
+  customerCategory String?
+  parentCustomerId String?
+  originHubId      String?
+  salesmanId       String? // salesman 1; also the default salesman on bookings
+  currency         String          @default("INR")
   active           Boolean         @default(true)
   createdAt        DateTime        @default(now())
   updatedAt        DateTime        @updatedAt
@@ -208,6 +216,7 @@ model Vendor {
   // Key of the carrier adapter in code, e.g. "hpl", "skynet", "stardoortodoor", "manual".
   carrierCode String          @default("manual")
   tallyLedger String? // party ledger name in Tally; vendor name when empty
+  settings    Json            @default("{}") // ITD vendor form: contact, GST, TDS, bank, pre-alert...
   active      Boolean         @default(true)
   createdAt   DateTime        @default(now())
   updatedAt   DateTime        @updatedAt
@@ -237,6 +246,7 @@ model Service {
   maxWeightPerPiece  Decimal?       @db.Decimal(10, 3)
   maxPieces          Int?
   autoBook           Boolean        @default(false) // call carrier API on booking
+  settings           Json           @default("{}") // ITD service form: per-AWB limits, cut-off, tracking URL, label...  
   active             Boolean        @default(true)
   createdAt          DateTime       @default(now())
   updatedAt          DateTime       @updatedAt
