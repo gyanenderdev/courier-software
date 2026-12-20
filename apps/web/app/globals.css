@@ -408,4 +408,3 @@ form.booking .a-i table { table-layout: fixed; width: 100%; }
 form.booking .a-i table input { width: 100% !important; }
 form.booking .a-i table th:last-child, form.booking .a-i table td:last-child { width: 56px; }
 form.booking .a-i .row label { grid-template-columns: auto 110px; }
->>>>>>> phase-13-purchase
