@@ -4,7 +4,8 @@ import { hasPermission } from '../auth/permissions';
 import { CarriersService } from '../carriers/carriers.service';
 import { Address, CarrierShipment } from '../carriers/types';
 import { audit } from '../common/audit';
-import { D } from '../common/money';
+import { D, money } from '../common/money';
+import { customerExposure } from '../accounts/accounts.module';
 import { nextNumber } from '../common/sequence';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -99,6 +100,8 @@ export class ShipmentsService {
       at: bookingDate,
     });
 
+    await this.checkCreditLimit(customer, input.paymentMode, priced.data.taxableAmount, user);
+
     const shipment = await this.prisma.$transaction(async (tx) => {
       const awbNo = input.awbNo?.toUpperCase() ?? (await this.nextAwbNo(tx));
       if (input.awbNo && (await tx.shipment.findUnique({ where: { awbNo } }))) {
@@ -147,6 +150,20 @@ export class ShipmentsService {
     }
     const full = await this.get(shipment.id, user);
     return carrierError ? { ...full, carrierError } : full;
+  }
+
+  /**
+   * Blocks a CREDIT booking that would take the customer over their credit limit
+   * (0 = no limit). Users with accounts:credit_override can still book.
+   */
+  private async checkCreditLimit(customer: { id: string; code: string; creditLimit: unknown }, paymentMode: string, taxable: unknown, user: AuthUser) {
+    const limit = D(customer.creditLimit as any);
+    if (paymentMode !== 'CREDIT' || limit.lte(0) || hasPermission(user.permissions, 'accounts:credit_override')) return;
+    const { exposure } = await customerExposure(this.prisma, customer.id);
+    const after = exposure.add(D(taxable as any).mul(1 + Number(process.env.GST_RATE ?? 18) / 100));
+    if (after.gt(limit)) {
+      throw new BadRequestException(`Credit limit crossed for ${customer.code}: limit ${money(limit)}, outstanding + unbilled after this booking ${money(after)}. Ask accounts to collect payment or raise the limit.`);
+    }
   }
 
   async get(idOrAwb: string, user: AuthUser) {

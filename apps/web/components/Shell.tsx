@@ -23,6 +23,13 @@ const NAV: { group: string; items: { href: string; label: string; perm: string }
     { href: '/rates', label: 'Rate calculator', perm: 'contracts:view' },
     { href: '/contracts', label: 'Rate contracts', perm: 'contracts:view' },
   ] },
+  { group: 'Accounts', items: [
+    { href: '/accounts', label: 'Outstanding', perm: 'accounts:view' },
+    { href: '/receipts', label: 'Receipts', perm: 'accounts:view' },
+    { href: '/notes', label: 'Credit / debit notes', perm: 'accounts:view' },
+    { href: '/purchase', label: 'Vendor bills', perm: 'purchase:view' },
+    { href: '/vendor-payments', label: 'Vendor payments', perm: 'purchase:view' },
+  ] },
   { group: 'Masters', items: [
     { href: '/customers', label: 'Customers', perm: 'customers:view' },
     { href: '/services', label: 'Vendors & services', perm: 'services:view' },
