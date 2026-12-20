@@ -1534,3 +1534,20 @@ model EInvoice {
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
 }
+
+/// Small ITD masters (product, mode, forwarder, country, state, ticket type ...), one row per record.
+/// Which types exist and their extra fields: src/masters/master-types.ts. Extra fields live in `data`.
+model MasterRecord {
+  id          String   @id @default(cuid())
+  type        String
+  code        String?
+  name        String
+  active      Boolean  @default(true)
+  data        Json     @default("{}")
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([type, code])
+  @@index([type, name])
+}

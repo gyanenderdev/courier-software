@@ -25,6 +25,7 @@ export const MODULES = [
   'reports',
   'notifications',
   'customs',
+  'masters',
 ] as const;
 
 export const ACTIONS = ['create', 'update', 'view', 'delete', 'history', 'export', 'import'] as const;
@@ -76,14 +77,14 @@ export const DEFAULT_ROLES: Record<string, { description: string; permissions: s
     description: 'Full business access, no user admin',
     permissions: [
       'awb:*', 'manifest:*', 'pickup:*', 'drs:*', 'transfer:*', 'invoice:*', 'accounts:*', 'purchase:*', 'crm:*', 'tracking:*', 'contracts:*', 'customers:*', 'vendors:*',
-      'services:*', 'zones:*', 'hubs:*', 'companies:*', 'reports:*', 'notifications:*', 'customs:*', 'users:view', 'roles:view',
+      'services:*', 'zones:*', 'hubs:*', 'companies:*', 'reports:*', 'notifications:*', 'customs:*', 'masters:*', 'users:view', 'roles:view',
       ...Object.keys(SPECIAL_PERMISSIONS).filter((k) => k !== 'portal:use'),
     ],
   },
   Manager: {
     description: 'Operations + billing manager',
     permissions: [
-      'awb:*', 'manifest:*', 'pickup:*', 'drs:*', 'transfer:*', 'invoice:*', 'accounts:*', 'purchase:*', 'crm:*', 'tracking:*', 'contracts:*', 'customers:*', 'reports:*', 'notifications:*', 'customs:*',
+      'awb:*', 'manifest:*', 'pickup:*', 'drs:*', 'transfer:*', 'invoice:*', 'accounts:*', 'purchase:*', 'crm:*', 'tracking:*', 'contracts:*', 'customers:*', 'reports:*', 'notifications:*', 'customs:*', 'masters:*',
       ...view('vendors', 'services', 'zones', 'hubs', 'companies', 'users'),
       'awb.vendor:view', 'awb.vendor:edit', 'awb.weight:edit_after_inscan', 'awb:inscan', 'awb:unlock',
       'awb:carrier_book', 'awb.label:reprint', 'manifest:unlock', 'reports:profitability', 'accounts:credit_override', 'awb.sales:edit', 'awb.weight:manual', 'invoice:einvoice',
@@ -94,7 +95,7 @@ export const DEFAULT_ROLES: Record<string, { description: string; permissions: s
     permissions: [
       ...crud('awb'), 'awb:export', 'awb:import', ...crud('manifest'), 'manifest:export', ...crud('tracking'),
       ...crud('pickup'), ...crud('drs'), ...crud('transfer'), 'drs:pod_upload', ...crud('crm'), ...crud('customs'), 'customs:export',
-      ...view('customers', 'services', 'zones', 'hubs', 'reports'),
+      ...view('customers', 'services', 'zones', 'hubs', 'reports', 'masters'),
       'awb.vendor:view', 'awb:inscan', 'awb.weight:edit_after_inscan', 'awb:carrier_book', 'awb.label:reprint', 'awb:hold', 'awb.weight:manual',
     ],
   },
@@ -103,29 +104,29 @@ export const DEFAULT_ROLES: Record<string, { description: string; permissions: s
     permissions: [
       ...crud('awb'), ...crud('manifest'), ...crud('tracking'),
       ...crud('pickup'), ...crud('drs'), ...crud('transfer'), 'drs:pod_upload', 'crm:create', 'crm:view', ...crud('customs'),
-      ...view('customers', 'services', 'zones', 'hubs'),
+      ...view('customers', 'services', 'zones', 'hubs', 'masters'),
       'awb.vendor:view', 'awb:inscan', 'awb:carrier_book', 'awb.label:reprint',
     ],
   },
   'Data Entry': {
     description: 'Books AWBs',
-    permissions: [...crud('awb'), 'awb:import', 'pickup:create', 'pickup:view', 'tracking:view', ...view('customers', 'services', 'zones', 'hubs')],
+    permissions: [...crud('awb'), 'awb:import', 'pickup:create', 'pickup:view', 'tracking:view', ...view('customers', 'services', 'zones', 'hubs', 'masters')],
   },
   Billing: {
     description: 'Invoicing and rates',
     permissions: [
       'awb:view', 'awb:export', ...crud('invoice'), 'invoice:export', ...crud('contracts'),
       ...crud('accounts'), 'accounts:export', ...crud('purchase'), 'purchase:export', 'purchase:import',
-      ...view('customers', 'services', 'zones', 'vendors', 'companies', 'reports'), 'awb.vendor:view', 'crm:create', 'crm:view', 'awb.sales:edit', 'invoice:einvoice',
+      ...view('customers', 'services', 'zones', 'vendors', 'companies', 'reports'), ...crud('masters'), 'masters:export', 'awb.vendor:view', 'crm:create', 'crm:view', 'awb.sales:edit', 'invoice:einvoice',
     ],
   },
   Sales: {
     description: 'Customers and rate quotes',
-    permissions: [...crud('customers'), ...crud('crm'), 'crm:export', 'contracts:view', 'accounts:view', 'awb:view', 'tracking:view', ...view('services', 'zones', 'reports')],
+    permissions: [...crud('customers'), ...crud('crm'), 'crm:export', 'contracts:view', 'accounts:view', 'awb:view', 'tracking:view', ...view('services', 'zones', 'reports', 'masters')],
   },
   'Customer Services': {
     description: 'Tracking and customer queries',
-    permissions: ['awb:view', ...crud('tracking'), ...crud('crm'), 'customers:view', 'invoice:view', 'accounts:view', 'pickup:create', 'pickup:view', 'drs:view', 'notifications:view'],
+    permissions: ['awb:view', ...crud('tracking'), ...crud('crm'), 'customers:view', 'invoice:view', 'accounts:view', 'pickup:create', 'pickup:view', 'drs:view', 'notifications:view', 'masters:view'],
   },
   // Field staff only see the sheets assigned to them (enforced in the services).
   'Pick Up Boy': { description: 'Field pickup', permissions: ['awb:view', 'tracking:create', 'tracking:view', 'pickup:view', 'pickup:update'] },

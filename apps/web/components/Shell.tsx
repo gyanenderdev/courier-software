@@ -70,6 +70,7 @@ const NAV: { group: string; items: { href: string; label: string; perm: string }
     { href: '/address-book', label: 'Address book', perm: 'awb:view' },
     { href: '/pincodes', label: 'Pincodes', perm: 'hubs:view' },
     { href: '/services', label: 'Vendors & services', perm: 'services:view' },
+    { href: '/masters', label: 'Other masters', perm: 'masters:view' },
     { href: '/users', label: 'Users & roles', perm: 'users:view' },
   ] },
 ];
