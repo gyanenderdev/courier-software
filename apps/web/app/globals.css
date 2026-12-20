@@ -334,3 +334,10 @@ h3.sub { font-size: 12px; text-transform: none; letter-spacing: 0; color: var(--
 .box-row .unit { color: #6b7f8e; font-size: 12px; }
 .box-row .vol { font-size: 12px; background: #dff3f1; color: #0f6f6a; padding: 2px 8px; border-radius: 10px; margin-left: 6px; }
 .save-bar { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; }
+
+/* Dimension grid on the booking form */
+table.dims { width: auto; }
+table.dims td { padding: 4px 6px; }
+table.dims input { width: 76px; padding: 5px 6px; text-align: center; }
+table.dims tfoot td { font-weight: 600; }
+.chg-hint { margin-left: auto; background: #e6f4f3; color: #0f6f6a; padding: 6px 12px; border-radius: var(--radius); font-size: 13px; }

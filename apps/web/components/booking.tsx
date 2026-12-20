@@ -2,7 +2,7 @@
 
 export type Addr = { name: string; company: string; phone: string; email: string; line1: string; line2: string; city: string; state: string; pincode: string; country: string; taxId: string };
 export const emptyAddr = (country = ''): Addr => ({ name: '', company: '', phone: '', email: '', line1: '', line2: '', city: '', state: '', pincode: '', country, taxId: '' });
-export type BoxRow = { length: string; breadth: string; height: string; weight: string };
+export type BoxRow = { length: string; breadth: string; height: string; weight: string; pcs?: string };
 export type ItemRow = { description: string; hsCode: string; quantity: string; unitValue: string };
 
 export function AddressFields({ title, value, onChange, tone }: { title: string; value: Addr; onChange: (a: Addr) => void; tone?: string }) {
