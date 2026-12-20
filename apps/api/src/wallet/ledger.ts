@@ -80,3 +80,29 @@ export async function settleShipment(tx: Tx, shipmentId: string, userId: string 
     allowNegative: allowNegative || diff.lt(0) || !charged.isZero(),
   });
 }
+
+export interface RechargeInput {
+  customerId: string;
+  companyId: string;
+  companyCode: string;
+  amount: Decimal;
+  mode: 'CASH' | 'CHEQUE' | 'NEFT' | 'UPI' | 'CARD' | 'OTHER';
+  reference?: string | null;
+  notes?: string | null;
+  receiptDate?: Date;
+  userId: string | null;
+  remarks: string;
+}
+
+/** Adds money to a wallet and books the same money as an on-account receipt (ledger + Tally). */
+export async function rechargeWallet(tx: Tx, r: RechargeInput) {
+  const receiptNo = await nextNumber(tx, `RC/${r.companyCode}/`, 5);
+  const receipt = await tx.receipt.create({
+    data: {
+      receiptNo, receiptDate: r.receiptDate ?? new Date(), companyId: r.companyId, customerId: r.customerId, amount: money(r.amount), tdsAmount: 0,
+      mode: r.mode, reference: r.reference ?? null, notes: ['Wallet recharge', r.notes].filter(Boolean).join(': '), createdById: r.userId,
+    },
+  });
+  const txn = await moveWallet(tx, { customerId: r.customerId, type: 'RECHARGE', amount: money(r.amount), receiptId: receipt.id, remarks: `${r.remarks} · ${receiptNo}`, userId: r.userId });
+  return { ...txn!, receiptNo, receiptId: receipt.id };
+}

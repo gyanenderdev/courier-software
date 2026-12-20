@@ -5,12 +5,12 @@ import { AuthUser, CurrentUser, RequirePermission } from '../auth/decorators';
 import { audit } from '../common/audit';
 import { csvCell } from '../common/csv';
 import { D, money } from '../common/money';
-import { nextNumber } from '../common/sequence';
 import { ZodBody, ZodQuery } from '../common/zod';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { istDay, istRange } from '../reports/aggregate';
-import { moveWallet } from './ledger';
+import { moveWallet, rechargeWallet } from './ledger';
+import { OnlinePaymentsController, OnlinePaymentsService, PaymentWebhookController, PortalTopupController } from './online';
 
 const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const StatementQuery = z.object({ from: Day.optional(), to: Day.optional() });
@@ -101,17 +101,12 @@ export class WalletService {
     if (!c.walletEnabled) throw new BadRequestException(`Switch on the wallet for ${c.code} first`);
     const company = c.billingCompanyId ? await this.prisma.company.findUnique({ where: { id: c.billingCompanyId } }) : null;
     if (!company) throw new BadRequestException('Set a billing company on the customer first');
-    const txn = await this.prisma.$transaction(async (tx) => {
-      const receiptNo = await nextNumber(tx, `RC/${company.code}/`, 5);
-      const receipt = await tx.receipt.create({
-        data: {
-          receiptNo, receiptDate: b.receiptDate ?? new Date(), companyId: company.id, customerId: c.id, amount: money(b.amount), tdsAmount: 0,
-          mode: b.mode, reference: b.reference, notes: ['Wallet recharge', b.notes].filter(Boolean).join(': '), createdById: user.id,
-        },
-      });
-      const t = await moveWallet(tx, { customerId: c.id, type: 'RECHARGE', amount: money(b.amount), receiptId: receipt.id, remarks: `${b.mode}${b.reference ? ` ${b.reference}` : ''} · ${receiptNo}`, userId: user.id });
-      return { ...t!, receiptNo };
-    });
+    const txn = await this.prisma.$transaction((tx) =>
+      rechargeWallet(tx, {
+        customerId: c.id, companyId: company.id, companyCode: company.code, amount: money(b.amount), mode: b.mode, reference: b.reference, notes: b.notes,
+        receiptDate: b.receiptDate, userId: user.id, remarks: `${b.mode}${b.reference ? ` ${b.reference}` : ''}`,
+      }),
+    );
     await audit(this.prisma, user.id, 'customer', c.id, 'wallet_recharge', { amount: b.amount, receiptNo: txn.receiptNo });
     return txn;
   }
@@ -196,5 +191,5 @@ export class PortalWalletController {
   }
 }
 
-@Module({ providers: [WalletService], controllers: [WalletController, PortalWalletController], exports: [WalletService] })
+@Module({ providers: [WalletService, OnlinePaymentsService], controllers: [WalletController, PortalWalletController, PortalTopupController, OnlinePaymentsController, PaymentWebhookController], exports: [WalletService] })
 export class WalletModule {}

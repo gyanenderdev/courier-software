@@ -42,6 +42,7 @@ const NAV: { group: string; items: { href: string; label: string; perm: string }
     { href: '/accounts', label: 'Outstanding', perm: 'accounts:view' },
     { href: '/receipts', label: 'Receipts', perm: 'accounts:view' },
     { href: '/wallet', label: 'Prepaid wallets', perm: 'accounts:view' },
+    { href: '/online-payments', label: 'Online payments', perm: 'accounts:view' },
     { href: '/notes', label: 'Credit / debit notes', perm: 'accounts:view' },
     { href: '/purchase', label: 'Vendor bills', perm: 'purchase:view' },
     { href: '/vendor-payments', label: 'Vendor payments', perm: 'purchase:view' },

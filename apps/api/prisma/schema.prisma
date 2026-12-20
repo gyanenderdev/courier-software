@@ -1296,3 +1296,29 @@ model WalletTxn {
   @@index([shipmentId])
   @@index([receiptId])
 }
+
+enum OnlinePaymentStatus {
+  CREATED // order made, customer on the payment screen
+  PAID // money received and added to the wallet
+  FAILED
+}
+
+/// A wallet recharge the customer pays online from the portal (Razorpay, or the test gateway).
+model OnlinePayment {
+  id          String              @id @default(cuid())
+  customerId  String
+  gateway     String // razorpay | test
+  orderId     String              @unique
+  paymentId   String?             @unique
+  amount      Decimal             @db.Decimal(12, 2)
+  status      OnlinePaymentStatus @default(CREATED)
+  error       String?
+  receiptId   String?
+  walletTxnId String?
+  createdById String?
+  createdAt   DateTime            @default(now())
+  paidAt      DateTime?
+
+  @@index([customerId, createdAt])
+  @@index([status])
+}

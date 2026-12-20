@@ -281,6 +281,13 @@ staff with `drs:update` also see "Field app (phone)" in the menu.
 - **Portal:** wallet card on the dashboard (red when low) and `/portal/wallet` statement with CSV.
 - API: `GET /wallets`, `GET /wallets/:customerId`, `GET /wallets/:customerId/statement.csv`, `PUT /wallets/:customerId/settings`, `POST /wallets/:customerId/recharge`, `POST /wallets/:customerId/adjust`, `GET /portal/wallet`, `GET /portal/wallet/statement.csv`.
 
+## Phase 11b: online wallet recharge (Razorpay)
+
+- Portal → Wallet → **Add money**: the customer picks an amount and pays by UPI / card / net banking on the Razorpay screen. Once the payment signature checks out, the money is added to the wallet and an on-account receipt is made (same as an office recharge).
+- The checkout answer and the Razorpay webhook (`POST /api/payments/razorpay/webhook`, events `payment.captured`, `payment.failed`) both credit; whichever comes first adds the money, the other does nothing. The webhook also checks the amount against the order.
+- Keys only from env: `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`. Start with `rzp_test_...` keys. Without keys online recharge is off; `PAYMENT_TEST_MODE=true` gives a fake gateway for trying the flow (never on a live server). Limits: `ONLINE_TOPUP_MIN` / `ONLINE_TOPUP_MAX`.
+- Office: Accounts → Online payments lists every attempt (paid, failed, not finished) with order / payment ids.
+
 ## Carriers
 
 Every carrier is one class implementing `CarrierAdapter`
