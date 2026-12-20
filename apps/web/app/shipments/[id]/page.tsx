@@ -53,6 +53,7 @@ function Detail() {
           <button className="primary" disabled={act.busy} onClick={() => act.run(async () => setData(await api(`/shipments/${s.id}/carrier-book`, { method: 'POST' })))}>Book with carrier</button>
         )}
         {s.forwardingNo && <button onClick={() => act.run(() => openFile(`/shipments/${s.id}/label`))}>Label</button>}
+        {s.podPath && <button onClick={() => act.run(() => openFile(`/shipments/${s.id}/pod`))}>POD</button>}
         {can('awb:delete') && !['CANCELLED', 'DELIVERED'].includes(s.status) && !s.invoice && !s.bag && (
           <button className="danger" disabled={act.busy} onClick={() => {
             const reason = window.prompt('Reason for cancelling this AWB?');
@@ -79,6 +80,7 @@ function Detail() {
             <div>Contents</div><div>{s.contents ?? '–'}</div>
             <div>Bag / manifest</div><div>{s.bag ? <><Link href={`/bags/${s.bag.id}`}>{s.bag.bagNo}</Link>{s.bag.manifest && <> · <Link href={`/manifests/${s.bag.manifest.id}`}>{s.bag.manifest.manifestNo}</Link></>}</> : '–'}</div>
             <div>Invoice</div><div>{s.invoice ? <Link href={`/invoices/${s.invoice.id}`}>{s.invoice.invoiceNo}</Link> : 'Not billed'}</div>
+            {s.deliveredAt && <><div>Delivered</div><div>{fmt.dateTime(s.deliveredAt)}{s.receiverName ? ` · received by ${s.receiverName}` : ''}</div></>}
           </div>
         </div>
         <div className="panel">

@@ -2,8 +2,8 @@
 // Money is stored as Decimal(12,2); weights as Decimal(10,3) in kg.
 
 generator client {
-  provider = "prisma-client"
-  output   = "../src/generated/prisma"
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
   // CommonJS output so NestJS (compiled with tsc) can load it.
   moduleFormat        = "cjs"
   importFileExtension = ""
@@ -18,8 +18,8 @@ datasource db {
 // ---------------------------------------------------------------------------
 
 model Company {
-  id        String    @id @default(cuid())
-  code      String    @unique
+  id        String          @id @default(cuid())
+  code      String          @unique
   name      String
   gstin     String?
   pan       String?
@@ -29,26 +29,31 @@ model Company {
   bankName  String?
   bankAccNo String?
   bankIfsc  String?
-  active    Boolean   @default(true)
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
+  active    Boolean         @default(true)
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
   customers Customer[]
   invoices  Invoice[]
   series    InvoiceSeries[]
 }
 
 model Hub {
-  id        String   @id @default(cuid())
-  code      String   @unique
-  name      String
-  city      String?
-  country   String   @default("IN")
-  active    Boolean  @default(true)
-  createdAt DateTime @default(now())
-  users     UserHub[]
-  shipments Shipment[]
-  bags      Bag[]
-  manifests Manifest[]
+  id           String             @id @default(cuid())
+  code         String             @unique
+  name         String
+  city         String?
+  country      String             @default("IN")
+  active       Boolean            @default(true)
+  createdAt    DateTime           @default(now())
+  users        UserHub[]
+  shipments    Shipment[]
+  bags         Bag[]
+  manifests    Manifest[]
+  pickups      PickupRequest[]
+  pickupSheets PickupSheet[]
+  drsRuns      Drs[]
+  transfersOut TransferManifest[] @relation("TransferFrom")
+  transfersIn  TransferManifest[] @relation("TransferTo")
 }
 
 model Role {
@@ -64,22 +69,24 @@ model Role {
 }
 
 model User {
-  id           String    @id @default(cuid())
-  email        String    @unique
+  id           String        @id @default(cuid())
+  email        String        @unique
   name         String
   phone        String?
   passwordHash String
   roleId       String
-  role         Role      @relation(fields: [roleId], references: [id])
-  active       Boolean   @default(true)
+  role         Role          @relation(fields: [roleId], references: [id])
+  active       Boolean       @default(true)
   validTill    DateTime?
   // A customer-portal user is tied to one customer (Phase 4). Staff users have none.
   customerId   String?
-  customer     Customer? @relation(fields: [customerId], references: [id])
+  customer     Customer?     @relation(fields: [customerId], references: [id])
   lastLoginAt  DateTime?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
   hubs         UserHub[]
+  pickupSheets PickupSheet[]
+  drsRuns      Drs[]
 }
 
 model UserHub {
@@ -96,8 +103,8 @@ model UserHub {
 // ---------------------------------------------------------------------------
 
 model Customer {
-  id               String         @id @default(cuid())
-  code             String         @unique
+  id               String          @id @default(cuid())
+  code             String          @unique
   name             String
   contactPerson    String?
   email            String?
@@ -106,35 +113,36 @@ model Customer {
   city             String?
   state            String?
   pincode          String?
-  country          String         @default("IN")
+  country          String          @default("IN")
   gstin            String?
   pan              String?
   iec              String?
-  creditLimit      Decimal        @default(0) @db.Decimal(12, 2)
+  creditLimit      Decimal         @default(0) @db.Decimal(12, 2)
   // Customer-wise switches (notifications, auto invoice, portal options...).
-  settings         Json           @default("{}")
+  settings         Json            @default("{}")
   billingCompanyId String?
-  billingCompany   Company?       @relation(fields: [billingCompanyId], references: [id])
-  active           Boolean        @default(true)
-  createdAt        DateTime       @default(now())
-  updatedAt        DateTime       @updatedAt
+  billingCompany   Company?        @relation(fields: [billingCompanyId], references: [id])
+  active           Boolean         @default(true)
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
   shipments        Shipment[]
   contracts        RateContract[]
   invoices         Invoice[]
   users            User[]
+  pickups          PickupRequest[]
 }
 
 // A vendor is who actually moves the parcel: an aggregator (HPL, Skynet,
 // Star Door to Door) or a direct carrier added later.
 model Vendor {
-  id          String         @id @default(cuid())
-  code        String         @unique
+  id          String          @id @default(cuid())
+  code        String          @unique
   name        String
   // Key of the carrier adapter in code, e.g. "hpl", "skynet", "stardoortodoor", "manual".
-  carrierCode String         @default("manual")
-  active      Boolean        @default(true)
-  createdAt   DateTime       @default(now())
-  updatedAt   DateTime       @updatedAt
+  carrierCode String          @default("manual")
+  active      Boolean         @default(true)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
   services    Service[]
   contracts   RateContract[]
   manifests   Manifest[]
@@ -215,28 +223,28 @@ enum SlabType {
 }
 
 model RateContract {
-  id            String        @id @default(cuid())
+  id            String           @id @default(cuid())
   name          String
   kind          ContractKind
   customerId    String?
-  customer      Customer?     @relation(fields: [customerId], references: [id])
+  customer      Customer?        @relation(fields: [customerId], references: [id])
   vendorId      String?
-  vendor        Vendor?       @relation(fields: [vendorId], references: [id])
+  vendor        Vendor?          @relation(fields: [vendorId], references: [id])
   serviceId     String
-  service       Service       @relation(fields: [serviceId], references: [id])
+  service       Service          @relation(fields: [serviceId], references: [id])
   destZoneId    String
-  destZone      Zone          @relation(fields: [destZoneId], references: [id])
-  basis         ContractBasis @default(WEIGHT)
-  docType       String        @default("ALL") // ALL | DOX | NDOX
-  currency      String        @default("INR")
-  minFreight    Decimal       @default(0) @db.Decimal(12, 2)
+  destZone      Zone             @relation(fields: [destZoneId], references: [id])
+  basis         ContractBasis    @default(WEIGHT)
+  docType       String           @default("ALL") // ALL | DOX | NDOX
+  currency      String           @default("INR")
+  minFreight    Decimal          @default(0) @db.Decimal(12, 2)
   // Overrides the vendor fuel surcharge when set.
-  fscPercent    Decimal?      @db.Decimal(6, 2)
+  fscPercent    Decimal?         @db.Decimal(6, 2)
   effectiveFrom DateTime
   effectiveTo   DateTime?
-  active        Boolean       @default(true)
-  createdAt     DateTime      @default(now())
-  updatedAt     DateTime      @updatedAt
+  active        Boolean          @default(true)
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
   slabs         RateSlab[]
   charges       ContractCharge[]
 
@@ -331,10 +339,14 @@ model Shipment {
   forwardingNo     String?
   carrierStatus    String?
   labelFormat      String?
-  labelData        String?         // base64 label returned by the carrier
+  labelData        String? // base64 label returned by the carrier
   inScannedAt      DateTime?
   inScanWeight     Decimal?        @db.Decimal(10, 3)
   deliveredAt      DateTime?
+  receiverName     String?
+  podPath          String? // stored file name of the proof of delivery
+  pickupRequestId  String?
+  pickupRequest    PickupRequest?  @relation(fields: [pickupRequestId], references: [id])
   bagId            String?
   bag              Bag?            @relation(fields: [bagId], references: [id])
   invoiceId        String?
@@ -346,6 +358,8 @@ model Shipment {
   items            ShipmentItem[]
   events           TrackingEvent[]
   carrierLogs      CarrierLog[]
+  drsItems         DrsItem[]
+  transferItems    TransferItem[]
 
   @@index([customerId, bookingDate])
   @@index([status])
@@ -528,4 +542,143 @@ model AuditLog {
   createdAt DateTime @default(now())
 
   @@index([entity, entityId])
+}
+
+// ---------------------------------------------------------------------------
+// Phase 2: pickup, delivery run sheet (DRS), hub-to-hub transfer
+// ---------------------------------------------------------------------------
+
+enum PickupStatus {
+  PENDING
+  ASSIGNED
+  PICKED
+  FAILED
+  CANCELLED
+}
+
+model PickupRequest {
+  id            String       @id @default(cuid())
+  pickupNo      String       @unique
+  customerId    String
+  customer      Customer     @relation(fields: [customerId], references: [id])
+  hubId         String
+  hub           Hub          @relation(fields: [hubId], references: [id])
+  contactName   String
+  phone         String
+  // { line1, line2, city, state, pincode }
+  address       Json
+  pickupDate    DateTime
+  timeSlot      String?
+  pieces        Int          @default(1)
+  weight        Decimal?     @db.Decimal(10, 3)
+  remarks       String?
+  priority      Boolean      @default(false)
+  status        PickupStatus @default(PENDING)
+  statusReason  String?
+  pickupSheetId String?
+  pickupSheet   PickupSheet? @relation(fields: [pickupSheetId], references: [id])
+  pickedAt      DateTime?
+  createdById   String?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  shipments     Shipment[]
+
+  @@index([hubId, pickupDate])
+  @@index([status])
+}
+
+model PickupSheet {
+  id           String          @id @default(cuid())
+  sheetNo      String          @unique
+  hubId        String
+  hub          Hub             @relation(fields: [hubId], references: [id])
+  assignedToId String
+  assignedTo   User            @relation(fields: [assignedToId], references: [id])
+  date         DateTime
+  closed       Boolean         @default(false)
+  createdById  String?
+  createdAt    DateTime        @default(now())
+  pickups      PickupRequest[]
+}
+
+enum DrsStatus {
+  OPEN // being prepared
+  OUT // with the delivery boy
+  CLOSED // all results entered
+}
+
+enum DeliveryResult {
+  PENDING
+  DELIVERED
+  UNDELIVERED
+}
+
+model Drs {
+  id            String    @id @default(cuid())
+  drsNo         String    @unique
+  hubId         String
+  hub           Hub       @relation(fields: [hubId], references: [id])
+  deliveryBoyId String
+  deliveryBoy   User      @relation(fields: [deliveryBoyId], references: [id])
+  date          DateTime
+  vehicleNo     String?
+  status        DrsStatus @default(OPEN)
+  createdById   String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  items         DrsItem[]
+}
+
+model DrsItem {
+  id           String         @id @default(cuid())
+  drsId        String
+  drs          Drs            @relation(fields: [drsId], references: [id], onDelete: Cascade)
+  shipmentId   String
+  shipment     Shipment       @relation(fields: [shipmentId], references: [id])
+  result       DeliveryResult @default(PENDING)
+  receiverName String?
+  relation     String?
+  reason       String? // why it was not delivered
+  podPath      String?
+  updatedById  String?
+  resultAt     DateTime?
+
+  @@unique([drsId, shipmentId])
+}
+
+enum TransferStatus {
+  OPEN
+  DISPATCHED
+  RECEIVED
+}
+
+model TransferManifest {
+  id           String         @id @default(cuid())
+  transferNo   String         @unique
+  fromHubId    String
+  fromHub      Hub            @relation("TransferFrom", fields: [fromHubId], references: [id])
+  toHubId      String
+  toHub        Hub            @relation("TransferTo", fields: [toHubId], references: [id])
+  vehicleNo    String?
+  driverName   String?
+  status       TransferStatus @default(OPEN)
+  dispatchedAt DateTime?
+  receivedAt   DateTime?
+  remarks      String?
+  createdById  String?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  items        TransferItem[]
+}
+
+model TransferItem {
+  id           String           @id @default(cuid())
+  transferId   String
+  transfer     TransferManifest @relation(fields: [transferId], references: [id], onDelete: Cascade)
+  shipmentId   String
+  shipment     Shipment         @relation(fields: [shipmentId], references: [id])
+  receivedAt   DateTime?
+  receivedById String?
+
+  @@unique([transferId, shipmentId])
 }

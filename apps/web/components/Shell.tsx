@@ -8,11 +8,15 @@ import { can, session, SessionUser } from '@/lib/api';
 const NAV: { group: string; items: { href: string; label: string; perm: string }[] }[] = [
   { group: 'Operations', items: [
     { href: '/', label: 'Dashboard', perm: 'awb:view' },
+    { href: '/pickups', label: 'Pickups', perm: 'pickup:view' },
     { href: '/shipments/new', label: 'New booking', perm: 'awb:create' },
+    { href: '/shipments/import', label: 'Bulk import', perm: 'awb:import' },
     { href: '/shipments', label: 'All AWBs', perm: 'awb:view' },
     { href: '/inscan', label: 'In-scan', perm: 'awb:inscan' },
+    { href: '/transfers', label: 'Hub transfers', perm: 'transfer:view' },
     { href: '/bags', label: 'Bagging', perm: 'manifest:view' },
     { href: '/manifests', label: 'Manifests', perm: 'manifest:view' },
+    { href: '/drs', label: 'Delivery (DRS)', perm: 'drs:view' },
   ] },
   { group: 'Billing', items: [
     { href: '/invoices', label: 'Invoices', perm: 'invoice:view' },
@@ -42,7 +46,7 @@ export default function Shell({ children, title }: { children: React.ReactNode; 
   }, [title]);
 
   if (!user) return null;
-  const active = (href: string) => (href === '/' ? path === '/' : path === href || (path.startsWith(href + '/') && href !== '/shipments') || (href === '/shipments' && /^\/shipments\/(?!new)/.test(path)));
+  const active = (href: string) => (href === '/' ? path === '/' : path === href || (path.startsWith(href + '/') && href !== '/shipments') || (href === '/shipments' && /^\/shipments\/(?!new|import)/.test(path)));
 
   return (
     <div className="shell">

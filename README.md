@@ -62,6 +62,26 @@ that database first).
   after in-scan, unlock, carrier booking...). Users can be limited to hubs and
   given a login validity date.
 
+## Phase 2: hub operations
+
+- **Pickups:** pickup requests (customer, address, date/slot, pieces, priority),
+  grouped into a pickup sheet for one pickup person; result per pickup
+  (picked with the AWBs collected, or failed with a reason, which returns it to
+  the pool). Pickup staff see only their own sheets.
+- **Bulk import:** CSV template download, "check only" dry run, then import;
+  every row is rated like a manual booking and bad rows are reported without
+  stopping the rest.
+- **Hub transfers:** load loose AWBs from one hub to another, dispatch,
+  receive by scan at the other hub (moves the AWB to that hub), close with a
+  shortage list.
+- **Delivery (DRS):** run sheet per delivery person, hand-over marks AWBs out
+  for delivery, delivered (receiver name) or not delivered (reason -> on hold),
+  POD upload (JPG/PNG/PDF, checked by content, 5 MB max, stored under
+  `UPLOAD_DIR`). Delivery staff see only their own DRS.
+
+After upgrading an existing database, run `npm run db:seed -- --sync-roles`
+to give the built-in roles the new permissions (it only adds, never removes).
+
 ## Carriers
 
 Every carrier is one class implementing `CarrierAdapter`
@@ -79,9 +99,8 @@ in the database or code; every API call is logged with secrets masked.
 | `manual` | Vendors without an API: forwarding number typed in, manual tracking |
 | `mock` | Testing only (`CARRIER_MOCK_ENABLED=true`) |
 
-## Not in Phase 1 (planned)
+## Planned next
 
-Pickup requests and pickup sheet, DRS / POD, transfer and incoming manifests,
-Excel import, customer portal, receipts / ledger / credit notes / vendor
+Customer portal, receipts / ledger / credit notes / vendor
 reconciliation, reports, SMS / WhatsApp / email, customs (CSB / EDI), Tally,
 credit-limit enforcement, and data migration from the ITD panel.

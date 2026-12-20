@@ -67,6 +67,21 @@ export class UsersController {
   }
 }
 
+/** Names of active staff, for assigning pickup sheets and DRS. No emails or permissions. */
+@Controller('staff')
+export class StaffController {
+  constructor(private readonly prisma: PrismaService) {}
+
+  @Get() @RequirePermission('awb:view')
+  list() {
+    return this.prisma.user.findMany({
+      where: { active: true, customerId: null },
+      select: { id: true, name: true, role: { select: { name: true } }, hubs: { select: { hubId: true } } },
+      orderBy: { name: 'asc' },
+    });
+  }
+}
+
 @Controller('roles')
 export class RolesController {
   constructor(private readonly prisma: PrismaService) {}
@@ -87,5 +102,5 @@ export class RolesController {
   }
 }
 
-@Module({ controllers: [UsersController, RolesController] })
+@Module({ controllers: [UsersController, RolesController, StaffController] })
 export class UsersModule {}

@@ -6,3 +6,4 @@ dist/
 .env.local
 apps/api/src/generated/
 coverage/
+uploads/

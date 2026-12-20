@@ -1,0 +1,199 @@
+import { BadRequestException, Controller, ForbiddenException, Get, Injectable, Module, NotFoundException, Param, Post } from '@nestjs/common';
+import { z } from 'zod';
+import { AuthUser, CurrentUser, RequirePermission } from '../auth/decorators';
+import { audit } from '../common/audit';
+import { assertHub, onlyOwn, yymmdd } from '../common/scope';
+import { nextNumber } from '../common/sequence';
+import { ZodBody, ZodQuery } from '../common/zod';
+import { Prisma } from '../generated/prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+
+const PickupSchema = z.object({
+  customerId: z.string(),
+  hubId: z.string(),
+  contactName: z.string().trim().min(1).max(120),
+  phone: z.string().trim().min(5).max(30),
+  address: z.object({
+    line1: z.string().trim().min(1).max(200),
+    line2: z.string().trim().max(200).optional(),
+    city: z.string().trim().min(1).max(80),
+    state: z.string().trim().max(80).optional(),
+    pincode: z.string().trim().max(20).optional(),
+  }),
+  pickupDate: z.coerce.date(),
+  timeSlot: z.string().trim().max(40).optional(),
+  pieces: z.coerce.number().int().positive().default(1),
+  weight: z.coerce.number().min(0).optional(),
+  remarks: z.string().trim().max(300).optional(),
+  priority: z.boolean().default(false),
+});
+const ListSchema = z.object({
+  status: z.enum(['PENDING', 'ASSIGNED', 'PICKED', 'FAILED', 'CANCELLED']).optional(),
+  hubId: z.string().optional(),
+  customerId: z.string().optional(),
+  date: z.coerce.date().optional(),
+});
+const SheetSchema = z.object({ hubId: z.string(), assignedToId: z.string(), date: z.coerce.date(), pickupIds: z.array(z.string()).min(1) });
+const ResultSchema = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('PICKED'), awbNos: z.array(z.string().trim().min(1)).default([]), pieces: z.coerce.number().int().positive().optional(), weight: z.coerce.number().min(0).optional() }),
+  z.object({ status: z.literal('FAILED'), reason: z.string().trim().min(3).max(300) }),
+]);
+
+const dayRange = (d: Date) => ({ gte: d, lt: new Date(d.getTime() + 86_400_000) });
+
+@Injectable()
+export class PickupsService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async create(b: z.infer<typeof PickupSchema>, user: AuthUser) {
+    assertHub(user, b.hubId);
+    if (user.customerId && user.customerId !== b.customerId) throw new ForbiddenException();
+    const customer = await this.prisma.customer.findUnique({ where: { id: b.customerId } });
+    if (!customer?.active) throw new BadRequestException('Customer not found or inactive');
+    return this.prisma.$transaction(async (tx) => {
+      const pickupNo = await nextNumber(tx, `PU${yymmdd()}`, 4);
+      return tx.pickupRequest.create({ data: { ...b, pickupNo, createdById: user.id } });
+    });
+  }
+
+  list(q: z.infer<typeof ListSchema>, user: AuthUser) {
+    const where: Prisma.PickupRequestWhereInput = {
+      status: q.status,
+      hubId: q.hubId,
+      customerId: user.customerId ?? q.customerId,
+      pickupDate: q.date ? dayRange(q.date) : undefined,
+    };
+    if (onlyOwn(user, 'pickup:create')) where.pickupSheet = { assignedToId: user.id };
+    else if (!user.permissions.includes('*') && user.hubIds.length) where.hubId = { in: q.hubId ? [q.hubId].filter((h) => user.hubIds.includes(h)) : user.hubIds };
+    return this.prisma.pickupRequest.findMany({
+      where,
+      orderBy: [{ pickupDate: 'desc' }, { priority: 'desc' }, { createdAt: 'desc' }],
+      take: 500,
+      include: { customer: { select: { code: true, name: true } }, hub: { select: { code: true } }, pickupSheet: { select: { sheetNo: true, assignedTo: { select: { name: true } } } } },
+    });
+  }
+
+  async get(id: string, user: AuthUser) {
+    const p = await this.prisma.pickupRequest.findFirst({
+      where: { OR: [{ id }, { pickupNo: id.toUpperCase() }] },
+      include: { customer: true, hub: true, pickupSheet: { include: { assignedTo: { select: { id: true, name: true } } } }, shipments: { select: { id: true, awbNo: true, status: true } } },
+    });
+    if (!p) throw new NotFoundException('Pickup not found');
+    if (user.customerId && p.customerId !== user.customerId) throw new NotFoundException('Pickup not found');
+    if (onlyOwn(user, 'pickup:create') && p.pickupSheet?.assignedToId !== user.id) throw new NotFoundException('Pickup not found');
+    return p;
+  }
+
+  async cancel(id: string, reason: string, user: AuthUser) {
+    const p = await this.get(id, user);
+    if (!['PENDING', 'ASSIGNED'].includes(p.status)) throw new BadRequestException(`Pickup is ${p.status}`);
+    await this.prisma.pickupRequest.update({ where: { id: p.id }, data: { status: 'CANCELLED', statusReason: reason, pickupSheetId: null } });
+    await audit(this.prisma, user.id, 'pickup', p.id, 'cancel', { reason });
+    return this.get(p.id, user);
+  }
+
+  /** Field result: picked (optionally linking the AWBs collected) or failed with a reason. */
+  async result(id: string, r: z.infer<typeof ResultSchema>, user: AuthUser) {
+    const p = await this.get(id, user);
+    if (p.status !== 'ASSIGNED') throw new BadRequestException(`Pickup is ${p.status}; only assigned pickups can be updated`);
+    if (r.status === 'FAILED') {
+      // Goes back to the pool so it can be put on another sheet.
+      await this.prisma.pickupRequest.update({ where: { id: p.id }, data: { status: 'FAILED', statusReason: r.reason } });
+    } else {
+      const awbs = [...new Set(r.awbNos.map((a) => a.toUpperCase()))];
+      const ships = awbs.length ? await this.prisma.shipment.findMany({ where: { awbNo: { in: awbs } } }) : [];
+      const missing = awbs.filter((a) => !ships.some((s) => s.awbNo === a));
+      if (missing.length) throw new BadRequestException(`AWB not found: ${missing.join(', ')}`);
+      const wrong = ships.filter((s) => s.customerId !== p.customerId);
+      if (wrong.length) throw new BadRequestException(`AWB of another customer: ${wrong.map((s) => s.awbNo).join(', ')}`);
+      const now = new Date();
+      await this.prisma.$transaction(async (tx) => {
+        await tx.pickupRequest.update({ where: { id: p.id }, data: { status: 'PICKED', pickedAt: now, pieces: r.pieces, weight: r.weight } });
+        for (const s of ships) {
+          await tx.shipment.update({
+            where: { id: s.id },
+            data: {
+              pickupRequestId: p.id,
+              status: s.status === 'BOOKED' ? 'PICKED_UP' : undefined,
+              events: { create: { code: 'PICKED_UP', description: `Picked up (${p.pickupNo})`, location: (p.address as any)?.city, eventAt: now, source: 'SYSTEM', createdById: user.id } },
+            },
+          });
+        }
+      });
+    }
+    await audit(this.prisma, user.id, 'pickup', p.id, r.status.toLowerCase(), r);
+    return this.get(p.id, user);
+  }
+
+  async createSheet(b: z.infer<typeof SheetSchema>, user: AuthUser) {
+    assertHub(user, b.hubId);
+    const boy = await this.prisma.user.findUnique({ where: { id: b.assignedToId } });
+    if (!boy?.active) throw new BadRequestException('Pickup person not found or disabled');
+    return this.prisma.$transaction(async (tx) => {
+      const pickups = await tx.pickupRequest.findMany({ where: { id: { in: b.pickupIds } } });
+      if (pickups.length !== b.pickupIds.length) throw new BadRequestException('Some pickups were not found');
+      const bad = pickups.filter((p) => !['PENDING', 'FAILED'].includes(p.status) || p.hubId !== b.hubId);
+      if (bad.length) throw new BadRequestException(`Not available for this sheet: ${bad.map((p) => `${p.pickupNo} (${p.status})`).join(', ')}`);
+      const sheetNo = await nextNumber(tx, `PS${yymmdd()}`, 3);
+      const sheet = await tx.pickupSheet.create({ data: { sheetNo, hubId: b.hubId, assignedToId: b.assignedToId, date: b.date, createdById: user.id } });
+      await tx.pickupRequest.updateMany({ where: { id: { in: b.pickupIds } }, data: { pickupSheetId: sheet.id, status: 'ASSIGNED', statusReason: null } });
+      return sheet;
+    });
+  }
+
+  sheets(user: AuthUser) {
+    const where: Prisma.PickupSheetWhereInput = onlyOwn(user, 'pickup:create') ? { assignedToId: user.id } : {};
+    return this.prisma.pickupSheet.findMany({
+      where,
+      orderBy: { date: 'desc' },
+      take: 200,
+      include: { hub: { select: { code: true } }, assignedTo: { select: { name: true } }, _count: { select: { pickups: true } } },
+    });
+  }
+
+  async sheet(id: string, user: AuthUser) {
+    const s = await this.prisma.pickupSheet.findFirst({
+      where: { OR: [{ id }, { sheetNo: id.toUpperCase() }] },
+      include: { hub: true, assignedTo: { select: { id: true, name: true, phone: true } }, pickups: { include: { customer: { select: { code: true, name: true } } }, orderBy: [{ priority: 'desc' }, { pickupNo: 'asc' }] } },
+    });
+    if (!s) throw new NotFoundException('Pickup sheet not found');
+    if (onlyOwn(user, 'pickup:create') && s.assignedToId !== user.id) throw new NotFoundException('Pickup sheet not found');
+    return s;
+  }
+
+  async closeSheet(id: string, user: AuthUser) {
+    const s = await this.sheet(id, user);
+    const open = s.pickups.filter((p) => p.status === 'ASSIGNED');
+    if (open.length) throw new BadRequestException(`Enter a result for: ${open.map((p) => p.pickupNo).join(', ')}`);
+    await this.prisma.pickupSheet.update({ where: { id: s.id }, data: { closed: true } });
+    return this.sheet(s.id, user);
+  }
+}
+
+@Controller()
+export class PickupsController {
+  constructor(private readonly svc: PickupsService) {}
+
+  @Get('pickups') @RequirePermission('pickup:view')
+  list(@ZodQuery(ListSchema) q: z.infer<typeof ListSchema>, @CurrentUser() u: AuthUser) { return this.svc.list(q, u); }
+  @Post('pickups') @RequirePermission('pickup:create')
+  create(@ZodBody(PickupSchema) b: z.infer<typeof PickupSchema>, @CurrentUser() u: AuthUser) { return this.svc.create(b, u); }
+  @Get('pickups/:id') @RequirePermission('pickup:view')
+  get(@Param('id') id: string, @CurrentUser() u: AuthUser) { return this.svc.get(id, u); }
+  @Post('pickups/:id/result') @RequirePermission('pickup:update')
+  result(@Param('id') id: string, @ZodBody(ResultSchema) b: z.infer<typeof ResultSchema>, @CurrentUser() u: AuthUser) { return this.svc.result(id, b, u); }
+  @Post('pickups/:id/cancel') @RequirePermission('pickup:delete')
+  cancel(@Param('id') id: string, @ZodBody(z.object({ reason: z.string().trim().min(3) })) b: { reason: string }, @CurrentUser() u: AuthUser) { return this.svc.cancel(id, b.reason, u); }
+
+  @Get('pickup-sheets') @RequirePermission('pickup:view')
+  sheets(@CurrentUser() u: AuthUser) { return this.svc.sheets(u); }
+  @Post('pickup-sheets') @RequirePermission('pickup:create')
+  createSheet(@ZodBody(SheetSchema) b: z.infer<typeof SheetSchema>, @CurrentUser() u: AuthUser) { return this.svc.createSheet(b, u); }
+  @Get('pickup-sheets/:id') @RequirePermission('pickup:view')
+  sheet(@Param('id') id: string, @CurrentUser() u: AuthUser) { return this.svc.sheet(id, u); }
+  @Post('pickup-sheets/:id/close') @RequirePermission('pickup:update')
+  close(@Param('id') id: string, @CurrentUser() u: AuthUser) { return this.svc.closeSheet(id, u); }
+}
+
+@Module({ providers: [PickupsService], controllers: [PickupsController] })
+export class PickupsModule {}

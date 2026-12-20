@@ -5,6 +5,7 @@ import { AuthUser, CurrentUser, RequirePermission } from '../auth/decorators';
 import { hasPermission } from '../auth/permissions';
 import { audit } from '../common/audit';
 import { D } from '../common/money';
+import { csvCell } from '../common/csv';
 import { nextNumber } from '../common/sequence';
 import { ZodBody, ZodQuery } from '../common/zod';
 import { PrismaService } from '../prisma/prisma.service';
@@ -21,13 +22,6 @@ const ManifestSchema = z.object({
   departureAt: z.coerce.date().optional(),
   remarks: z.string().trim().max(300).optional(),
 });
-
-const csvCell = (v: unknown) => {
-  const s = v === null || v === undefined ? '' : String(v);
-  // Quote, and neutralise spreadsheet formulas.
-  const safe = /^[=+\-@]/.test(s) ? `'${s}` : s;
-  return `"${safe.replace(/"/g, '""')}"`;
-};
 
 @Injectable()
 export class ManifestsService {

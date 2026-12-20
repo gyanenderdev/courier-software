@@ -55,8 +55,8 @@ td.r, th.r { text-align: right; }
 tr:hover td { background: #fafcff; }
 
 .badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 11px; font-weight: 600; background: #eef1f5; color: #344054; }
-.badge.DELIVERED { background: #e3f4ea; color: var(--ok); }
-.badge.CANCELLED, .badge.RTO { background: #fde8e6; color: var(--bad); }
+.badge.DELIVERED, .badge.PICKED, .badge.RECEIVED { background: #e3f4ea; color: var(--ok); }
+.badge.CANCELLED, .badge.RTO, .badge.UNDELIVERED, .badge.FAILED { background: #fde8e6; color: var(--bad); }
 .badge.ON_HOLD { background: #fff1dc; color: var(--warn); }
 .badge.IN_TRANSIT, .badge.OUT_FOR_DELIVERY, .badge.MANIFESTED, .badge.DISPATCHED { background: #e4f0fa; color: var(--brand); }
 
@@ -71,3 +71,4 @@ tr:hover td { background: #fafcff; }
 .timeline li::before { content: ''; position: absolute; left: -5px; top: 13px; width: 8px; height: 8px; border-radius: 50%; background: var(--brand); }
 .spacer { flex: 1; }
 .scan input { font-size: 18px; padding: 10px; width: 320px; }
+@media print { .side, button, form.scan { display: none !important; } .shell { display: block; } .main { padding: 0; } .panel { border: 0; } }
