@@ -66,6 +66,7 @@ const NAV: { group: string; items: { href: string; label: string; perm: string }
     { href: '/reports/register', label: 'AWB register', perm: 'reports:view' },
     { href: '/reports/sales', label: 'Sales register', perm: 'reports:view' },
     { href: '/reports/pending', label: 'Pending AWBs', perm: 'reports:view' },
+    { href: '/reports/fixed', label: 'All reports (billing, aging, history…)', perm: 'reports:view' },
     { href: '/reports/custom', label: 'Custom reports', perm: 'reports:view' },
     { href: '/reports/builder', label: 'Report builder', perm: 'reports:update' },
   ] },

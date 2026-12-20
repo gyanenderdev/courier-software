@@ -602,7 +602,12 @@ export class ShipmentsService {
       await settleShipment(tx, id, user.id, hasPermission(user.permissions, 'accounts:credit_override'));
       return u;
     });
-    await audit(this.prisma, user.id, 'shipment', id, 'update', input);
+    await audit(this.prisma, user.id, 'shipment', id, 'update', {
+      ...input,
+      // Before / after, for the grand total history and weight history reports.
+      _before: { taxableAmount: s.taxableAmount, freight: s.freight, actualWeight: s.actualWeight, volumetricWeight: s.volumetricWeight, chargeableWeight: s.chargeableWeight },
+      _after: { taxableAmount: updated.taxableAmount, freight: updated.freight, actualWeight: updated.actualWeight, volumetricWeight: updated.volumetricWeight, chargeableWeight: updated.chargeableWeight },
+    });
     return this.get(updated.id, user);
   }
 

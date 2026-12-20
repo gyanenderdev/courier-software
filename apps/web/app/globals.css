@@ -467,3 +467,12 @@ tr.sel td { background: #eef8f7; }
 .ok { color: #1c7c54; font-size: 13px; }
 .rb-form, .rb-list { min-width: 0; }
 .rb-switches label { line-height: 1.25; }
+
+/* Fixed reports (ITD Report menu) */
+.fr { display: grid; grid-template-columns: 230px 1fr; gap: 14px; align-items: start; }
+.fr-nav { padding: 8px; position: sticky; top: 12px; max-height: calc(100vh - 40px); overflow: auto; }
+.fr-group { font-size: 11px; font-weight: 600; color: var(--muted); padding: 8px 8px 3px; }
+.fr-nav button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 5px 8px; border-radius: 6px; font-size: 13px; color: var(--text, #1d2939); }
+.fr-nav button:hover { background: #f1f5f9; }
+.fr-nav button.on { background: #e8f6f5; color: var(--brand); font-weight: 600; }
+@media (max-width: 1000px) { .fr { grid-template-columns: 1fr; } .fr-nav { position: static; } }

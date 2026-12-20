@@ -13,6 +13,7 @@ import { MastersModule } from './masters/masters.module';
 import { SimpleMastersModule } from './masters/simple-masters.module';
 import { FinanceModule } from './accounts/finance.module';
 import { ReportBuilderModule } from './reports/report-builder';
+import { FixedReportsModule } from './reports/fixed-reports';
 import { PrismaModule } from './prisma/prisma.service';
 import { RatesModule } from './rates/rates.module';
 import { ShipmentsModule } from './shipments/shipments.module';
@@ -45,7 +46,7 @@ class HealthController {
 }
 
 @Module({
-  imports: [PrismaModule, AuthModule, UsersModule, MastersModule, CarriersModule, RatesModule, ShipmentsModule, TrackingModule, ManifestsModule, InvoicesModule, StorageModule, PickupsModule, DrsModule, TransfersModule, AccountsModule, PurchaseModule, CrmModule, PortalModule, ReportsModule, NotificationsModule, CustomsModule, TallyModule, FieldModule, WalletModule, BillingModule, VendorCostModule, ChargesModule, WeightRulesModule, AddressBookModule, AwbDocsModule, EInvoiceModule, SimpleMastersModule, FinanceModule, ReportBuilderModule],
+  imports: [PrismaModule, AuthModule, UsersModule, MastersModule, CarriersModule, RatesModule, ShipmentsModule, TrackingModule, ManifestsModule, InvoicesModule, StorageModule, PickupsModule, DrsModule, TransfersModule, AccountsModule, PurchaseModule, CrmModule, PortalModule, ReportsModule, NotificationsModule, CustomsModule, TallyModule, FieldModule, WalletModule, BillingModule, VendorCostModule, ChargesModule, WeightRulesModule, AddressBookModule, AwbDocsModule, EInvoiceModule, SimpleMastersModule, FinanceModule, ReportBuilderModule, FixedReportsModule],
   controllers: [HealthController],
 })
 export class AppModule {}
