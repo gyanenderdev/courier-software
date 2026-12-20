@@ -23,6 +23,13 @@ const NAV: { group: string; items: { href: string; label: string; perm: string }
     { href: '/rates', label: 'Rate calculator', perm: 'contracts:view' },
     { href: '/contracts', label: 'Rate contracts', perm: 'contracts:view' },
   ] },
+  { group: 'CRM', items: [
+    { href: '/crm', label: 'CRM dashboard', perm: 'crm:view' },
+    { href: '/tickets', label: 'Complaints', perm: 'crm:view' },
+    { href: '/inquiries', label: 'Sales inquiries', perm: 'crm:view' },
+    { href: '/follow-ups', label: 'Follow-ups', perm: 'crm:view' },
+    { href: '/tasks', label: 'Tasks', perm: 'crm:view' },
+  ] },
   { group: 'Accounts', items: [
     { href: '/accounts', label: 'Outstanding', perm: 'accounts:view' },
     { href: '/receipts', label: 'Receipts', perm: 'accounts:view' },

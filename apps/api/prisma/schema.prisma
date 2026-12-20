@@ -91,6 +91,10 @@ model User {
   hubs         UserHub[]
   pickupSheets PickupSheet[]
   drsRuns      Drs[]
+  ticketsAssigned   Ticket[]       @relation("TicketAssignee")
+  inquiriesAssigned Inquiry[]      @relation("InquiryAssignee")
+  followUps         FollowUp[]     @relation("FollowUpAssignee")
+  tasks             Task[]         @relation("TaskAssignee")
 }
 
 model UserHub {
@@ -136,6 +140,9 @@ model Customer {
   pickups          PickupRequest[]
   receipts         Receipt[]
   notes            CustomerNote[]
+  tickets          Ticket[]
+  inquiries        Inquiry[]
+  followUps        FollowUp[]
 }
 
 // A vendor is who actually moves the parcel: an aggregator (HPL, Skynet,
@@ -369,6 +376,7 @@ model Shipment {
   drsItems         DrsItem[]
   transferItems    TransferItem[]
   billLines        PurchaseBillLine[]
+  tickets          Ticket[]
 
   @@index([customerId, bookingDate])
   @@index([status])
@@ -832,4 +840,188 @@ model VendorPayment {
   createdAt   DateTime    @default(now())
 
   @@index([vendorId, paymentDate])
+}
+
+// ---------- Phase 4: CRM ----------
+
+enum TicketCategory {
+  DELAY
+  DAMAGE
+  LOST
+  SHORT_DELIVERY
+  WRONG_DELIVERY
+  PICKUP
+  BILLING
+  CUSTOMS
+  OTHER
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum TicketStatus {
+  OPEN
+  IN_PROGRESS
+  WAITING_CUSTOMER
+  RESOLVED
+  CLOSED
+}
+
+/// Customer complaint / query, optionally about one AWB.
+model Ticket {
+  id           String          @id @default(cuid())
+  ticketNo     String          @unique
+  customerId   String?
+  customer     Customer?       @relation(fields: [customerId], references: [id])
+  shipmentId   String?
+  shipment     Shipment?       @relation(fields: [shipmentId], references: [id])
+  category     TicketCategory
+  subType      String?
+  priority     Priority        @default(MEDIUM)
+  status       TicketStatus    @default(OPEN)
+  subject      String
+  description  String?
+  contactName  String?
+  contactPhone String?
+  contactEmail String?
+  assignedToId String?
+  assignedTo   User?           @relation("TicketAssignee", fields: [assignedToId], references: [id])
+  dueAt        DateTime // SLA target, from priority
+  resolvedAt   DateTime?
+  closedAt     DateTime?
+  resolution   String?
+  createdById  String?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  comments     TicketComment[]
+  followUps    FollowUp[]
+
+  @@index([status, assignedToId])
+  @@index([customerId])
+  @@index([shipmentId])
+}
+
+model TicketComment {
+  id        String   @id @default(cuid())
+  ticketId  String
+  ticket    Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  userId    String?
+  userName  String?
+  body      String
+  internal  Boolean  @default(false) // hidden from customer-portal users
+  system    Boolean  @default(false) // status / assignment changes
+  createdAt DateTime @default(now())
+
+  @@index([ticketId, createdAt])
+}
+
+enum InquirySource {
+  WALK_IN
+  PHONE
+  WEBSITE
+  EMAIL
+  WHATSAPP
+  REFERRAL
+  EXISTING_CUSTOMER
+  OTHER
+}
+
+enum InquiryStatus {
+  NEW
+  CONTACTED
+  QUOTED
+  NEGOTIATION
+  WON
+  LOST
+}
+
+/// Sales lead. When won it is converted into a Customer.
+model Inquiry {
+  id                 String        @id @default(cuid())
+  inquiryNo          String        @unique
+  source             InquirySource @default(PHONE)
+  status             InquiryStatus @default(NEW)
+  companyName        String
+  contactName        String
+  phone              String
+  email              String?
+  city               String?
+  state              String?
+  requirement        String?
+  destinations       String[] // ISO country codes
+  monthlyShipments   Int?
+  monthlyWeightKg    Decimal?      @db.Decimal(10, 2)
+  expectedRevenue    Decimal?      @db.Decimal(12, 2) // per month
+  quotedNote         String?
+  lostReason         String?
+  assignedToId       String?
+  assignedTo         User?         @relation("InquiryAssignee", fields: [assignedToId], references: [id])
+  customerId         String? // set when converted
+  customer           Customer?     @relation(fields: [customerId], references: [id])
+  convertedAt        DateTime?
+  createdById        String?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+  followUps          FollowUp[]
+
+  @@index([status, assignedToId])
+}
+
+enum FollowUpMode {
+  CALL
+  VISIT
+  MEETING
+  EMAIL
+  WHATSAPP
+}
+
+/// A planned call / visit about an inquiry, a customer or a ticket.
+model FollowUp {
+  id           String       @id @default(cuid())
+  inquiryId    String?
+  inquiry      Inquiry?     @relation(fields: [inquiryId], references: [id], onDelete: Cascade)
+  customerId   String?
+  customer     Customer?    @relation(fields: [customerId], references: [id])
+  ticketId     String?
+  ticket       Ticket?      @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  dueAt        DateTime
+  mode         FollowUpMode @default(CALL)
+  purpose      String
+  assignedToId String
+  assignedTo   User         @relation("FollowUpAssignee", fields: [assignedToId], references: [id])
+  doneAt       DateTime?
+  outcome      String?
+  createdById  String?
+  createdAt    DateTime     @default(now())
+
+  @@index([assignedToId, doneAt, dueAt])
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  DONE
+  CANCELLED
+}
+
+/// Internal to-do for a staff member.
+model Task {
+  id           String     @id @default(cuid())
+  title        String
+  description  String?
+  priority     Priority   @default(MEDIUM)
+  status       TaskStatus @default(TODO)
+  dueAt        DateTime?
+  assignedToId String
+  assignedTo   User       @relation("TaskAssignee", fields: [assignedToId], references: [id])
+  doneAt       DateTime?
+  createdById  String?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  @@index([assignedToId, status])
 }
