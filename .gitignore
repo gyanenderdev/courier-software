@@ -7,7 +7,7 @@ dist/
 apps/api/src/generated/
 coverage/
 uploads/
-prisma/sqlite/
+apps/api/prisma/sqlite/
 LOCAL-LOGIN.txt
 apps/api/local.db*
 apps/api/.local-ready
