@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useParams, useSearchParams } from 'next/navigation';
 import { FormEvent, Fragment, Suspense, useState } from 'react';
 import Shell from '@/components/Shell';
+import ShipmentAlerts from '@/components/ShipmentAlerts';
 import { Badge, ErrorBox, useAction, useApi } from '@/components/ui';
 import { api, can, fmt, openFile } from '@/lib/api';
 
@@ -151,6 +152,7 @@ function Detail() {
           </form>
         </div>
       )}
+      {can('notifications:view') && <ShipmentAlerts shipmentId={s.id} />}
       {s.carrierLogs?.length > 0 && (
         <div className="panel">
           <h2>Carrier API log</h2>

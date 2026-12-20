@@ -1025,3 +1025,69 @@ model Task {
 
   @@index([assignedToId, status])
 }
+
+// ---------- Phase 7: SMS / WhatsApp / email alerts ----------
+
+enum NotifyChannel {
+  EMAIL
+  SMS
+  WHATSAPP
+}
+
+enum NotifyStatus {
+  QUEUED
+  SENT
+  FAILED
+  SKIPPED
+}
+
+/// One message text per event, channel and recipient. Edited from the admin; inactive ones are not sent.
+model NotificationTemplate {
+  id                 String        @id @default(cuid())
+  event              String // AWB_BOOKED, OUT_FOR_DELIVERY, DELIVERED, INVOICE_RAISED ...
+  channel            NotifyChannel
+  recipient          String // CUSTOMER | CONSIGNEE | SHIPPER
+  active             Boolean       @default(false)
+  subject            String? // email only
+  body               String // text with {{placeholders}}
+  // SMS DLT template id / WhatsApp approved template name. Variables are sent in the order they appear in body.
+  providerTemplateId String?
+  updatedAt          DateTime      @updatedAt
+  updatedById        String?
+
+  @@unique([event, channel, recipient])
+}
+
+/// Outbox: every message we decided to send, with its result.
+model Notification {
+  id            String        @id @default(cuid())
+  event         String
+  channel       NotifyChannel
+  recipient     String
+  to            String
+  subject       String?
+  body          String
+  params        Json? // ordered variables for provider templates
+  status        NotifyStatus  @default(QUEUED)
+  error         String?
+  attempts      Int           @default(0)
+  nextAttemptAt DateTime      @default(now())
+  providerRef   String?
+  // Same event never goes twice to the same person on the same channel.
+  dedupeKey     String        @unique
+  templateId    String?
+  shipmentId    String?
+  customerId    String?
+  createdAt     DateTime      @default(now())
+  sentAt        DateTime?
+
+  @@index([status, nextAttemptAt])
+  @@index([shipmentId])
+  @@index([customerId, createdAt])
+}
+
+/// Where the alert scanner has read up to, per source.
+model NotificationCursor {
+  key String   @id
+  at  DateTime
+}
