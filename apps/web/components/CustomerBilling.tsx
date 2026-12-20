@@ -54,7 +54,7 @@ export default function CustomerBilling({ customer, onClose }: { customer: { id:
       <div className="grid4">
         <label>Credit limit<input disabled value={Number(s.data?.creditLimit) > 0 ? `₹ ${fmt.money(s.data?.creditLimit)}` : 'No limit'} title="Change it with Edit on the customer" /></label>
         <label>Aging limit (days, 0 = off)<input type="number" min={0} max={365} disabled={!edit} value={f.agingLimitDays} onChange={(e) => setF({ ...f, agingLimitDays: Number(e.target.value) })} /></label>
-        <label>When a limit is crossed<select disabled={!edit} value={f.limitAction} onChange={(e) => setF({ ...f, limitAction: e.target.value })}><option value="BLOCK">Stop the booking</option><option value="HOLD">Book it, but put the AWB on hold</option></select></label>
+        <label>When a limit is crossed<select disabled={!edit} value={f.limitAction} onChange={(e) => setF({ ...f, limitAction: e.target.value })}><option value="BLOCK">Stop the booking</option><option value="HOLD">Book it, but put the AWB on hold</option><option value="CONFIRM">Ask the booking person to confirm</option></select></label>
       </div>
       <h3 className="sub">Statements</h3>
       <div className="row">{check('emailOutstanding', 'Email the outstanding statement every Monday, 10 AM')}</div>

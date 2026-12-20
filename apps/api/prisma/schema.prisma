@@ -322,6 +322,51 @@ model WeightRule {
   @@index([serviceId])
 }
 
+// Address book: saved shippers / consignees of a customer, with KYC.
+model AddressBook {
+  id         String    @id @default(cuid())
+  customerId String
+  kind       String // SHIPPER | CONSIGNEE
+  code       String // short code typed on the booking form
+  name       String
+  company    String?
+  phone      String
+  email      String?
+  line1      String
+  line2      String?
+  city       String
+  state      String?
+  pincode    String?
+  country    String    @default("IN")
+  taxId      String?
+  kycType    String? // GSTIN | AADHAAR | PAN | PASSPORT | VOTER_ID | EORI | OTHER
+  kycNumber  String?
+  kycFile    String? // stored file name (PDF / JPEG)
+  useCount   Int       @default(0)
+  lastUsedAt DateTime?
+  active     Boolean   @default(true)
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@unique([customerId, kind, code])
+  @@index([customerId, kind, name])
+}
+
+// Pincode master: city / state / hub for a pincode, and whether it is out of delivery area.
+model Pincode {
+  id          String   @id @default(cuid())
+  country     String   @default("IN")
+  pincode     String
+  city        String
+  state       String?
+  hubCode     String?
+  oda         Boolean  @default(false)
+  serviceable Boolean  @default(true)
+  updatedAt   DateTime @updatedAt
+
+  @@unique([country, pincode])
+}
+
 // Charge master: every extra charge an AWB can carry (ODA, duty, packing, ...).
 model ChargeMaster {
   id            String   @id @default(cuid())
@@ -414,6 +459,23 @@ model Shipment {
   declaredValue    Decimal         @default(0) @db.Decimal(12, 2)
   currency         String          @default("INR")
   contents         String?
+  // ITD booking header fields
+  companyId        String? // billing company of this AWB (defaults to the customer's)
+  forwardingNo2    String?
+  forwardingNo3    String?
+  mawbNo           String?
+  commercialInvoiceNo   String?
+  commercialInvoiceDate DateTime? @db.Date
+  ewayBillNo       String?
+  salesmanId       String?
+  poNumber         String?
+  projectCode      String?
+  remarks          String?
+  codAmount        Decimal?        @db.Decimal(12, 2)
+  insuredValue     Decimal?        @db.Decimal(12, 2)
+  isOda            Boolean         @default(false) // destination pincode is out of delivery area
+  pickupAt         DateTime? // when the parcel is to be picked up (9 AM to 7 PM, later rolls to next day)
+  alertEmails      String? // extra emails for alerts, comma separated
   paymentMode      String          @default("CREDIT") // CREDIT | CASH | TOPAY
   // Sale side
   freight          Decimal         @default(0) @db.Decimal(12, 2)

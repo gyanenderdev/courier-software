@@ -314,6 +314,15 @@ staff with `drs:update` also see "Field app (phone)" in the menu.
 - The AWB shows why it was charged on that weight (actual / volumetric / half weight / consigner / ADD / by hand) and highlights boxes whose volumetric weight is above their actual weight.
 - Logic: `computeWeights` in `apps/api/src/rates/rate-engine.ts` (unit tests beside it).
 
+## Phase 15: booking header fields and checks
+
+- AWB header fields from ITD: company (defaults to the customer's billing company), salesman, PO no., project code, remarks, COD amount, insured value, commercial invoice no. / date, e-way bill no., MAWB and forwarding no. 2 / 3 (need `awb.vendor:edit`), pickup request / pickup time, extra alert emails.
+- Checks: address lines max 60 characters; e-way bill (12 digits) needed for goods worth Rs 50,000 or more inside India; alert emails list format; pickup time moves into 9 AM to 7 PM, Monday to Saturday (India time).
+- **Pincode master** (`/pincodes`, CSV import): city / state / hub autofill, ODA pincodes mark the AWB `isOda`, not-serviceable pincodes are refused.
+- **Address book** (`/address-book`): saved shippers / consignees per customer with code, KYC (GSTIN, Aadhaar, PAN, passport, voter ID, EORI checked for format) and a KYC file (PDF / JPEG only). The booking can save its addresses with `saveShipperAs` / `saveConsigneeAs`; autosuggest via `GET /customers/:id/address-book?q=`.
+- Customer info box for the booking form: `GET /customers/:id/booking-info` (contracts, weight rules, LUT / AD code / IEC / GST, credit and outstanding).
+- Credit / aging limit can now also be set to **ask**: the booking returns 409 `CONFIRM_OVER_LIMIT` and goes through with `confirmOverLimit: true`.
+
 ## Carriers
 
 Every carrier is one class implementing `CarrierAdapter`

@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { AuthUser } from '../auth/decorators';
 import { hasPermission } from '../auth/permissions';
 import { CarriersService } from '../carriers/carriers.service';
@@ -13,6 +13,7 @@ import { settleShipment } from '../wallet/ledger';
 import { PrismaService } from '../prisma/prisma.service';
 import { RatesService, WeightOverride } from '../rates/rates.module';
 import { RateError } from '../rates/rate-engine';
+import { EWAY_LIMIT, pickupSlot } from './validation';
 import { applySalesBilling, salesBaseFromQuote, SalesOverride } from '../rates/sales-billing';
 import { CreateShipmentInput, UpdateShipmentInput } from './shipments.schemas';
 
@@ -119,6 +120,66 @@ export class ShipmentsService {
     };
   }
 
+  /**
+   * ITD booking header: company, salesman, pickup request / time, e-way bill,
+   * extra forwarding numbers, destination pincode (ODA / not serviceable).
+   * Returns the Shipment columns to save. `prev` is the AWB being edited.
+   */
+  private async header(input: Partial<CreateShipmentInput>, customer: { id: string; billingCompanyId: string | null }, user: AuthUser, consignee: { country: string; pincode?: string | null } | null, origin: string, declaredValue: number, prev?: { ewayBillNo: string | null; companyId: string | null }) {
+    const data: Record<string, unknown> = {};
+    const pick = ['forwardingNo2', 'forwardingNo3', 'mawbNo', 'commercialInvoiceNo', 'commercialInvoiceDate', 'ewayBillNo', 'poNumber', 'projectCode', 'remarks', 'codAmount', 'insuredValue', 'alertEmails'] as const;
+    for (const k of pick) if (input[k] !== undefined) data[k] = input[k];
+    if ((input.forwardingNo2 || input.forwardingNo3 || input.mawbNo) && !hasPermission(user.permissions, 'awb.vendor:edit')) {
+      throw new ForbiddenException('Forwarding / MAWB numbers need awb.vendor:edit');
+    }
+    if (input.companyId !== undefined || !prev) {
+      const companyId = input.companyId ?? customer.billingCompanyId;
+      if (companyId) {
+        const c = await this.prisma.company.findUnique({ where: { id: companyId }, select: { id: true } });
+        if (!c) throw new BadRequestException('Company not found');
+      }
+      data.companyId = companyId ?? null;
+    }
+    if (input.salesmanId) {
+      const u = await this.prisma.user.findUnique({ where: { id: input.salesmanId }, select: { active: true, customerId: true } });
+      if (!u || !u.active || u.customerId) throw new BadRequestException('Salesman not found');
+      data.salesmanId = input.salesmanId;
+    }
+    if (input.pickupRequestId) {
+      const p = await this.prisma.pickupRequest.findUnique({ where: { id: input.pickupRequestId }, select: { customerId: true, pickupDate: true } });
+      if (!p || p.customerId !== customer.id) throw new BadRequestException('Pickup request is not for this customer');
+      data.pickupRequestId = input.pickupRequestId;
+      if (!input.pickupAt) data.pickupAt = pickupSlot(p.pickupDate).at;
+    }
+    if (input.pickupAt) data.pickupAt = pickupSlot(input.pickupAt).at;
+    // GST rule: goods moving inside India worth Rs 50,000 or more need an e-way bill.
+    const eway = input.ewayBillNo !== undefined ? input.ewayBillNo : prev?.ewayBillNo;
+    if (consignee && origin === 'IN' && consignee.country === 'IN' && declaredValue >= EWAY_LIMIT && !eway) {
+      throw new BadRequestException(`E-way bill no. is needed for goods worth Rs ${EWAY_LIMIT.toLocaleString('en-IN')} or more inside India`);
+    }
+    if (consignee?.pincode) {
+      const pin = await this.prisma.pincode.findUnique({ where: { country_pincode: { country: consignee.country, pincode: consignee.pincode.trim().toUpperCase() } } });
+      if (pin && !pin.serviceable) throw new BadRequestException(`Pincode ${pin.pincode} is not serviceable`);
+      data.isOda = !!pin?.oda;
+    } else if (consignee) {
+      data.isOda = false;
+    }
+    return data;
+  }
+
+  /** Saves the booking's shipper / consignee to the customer's address book when a code is given. */
+  private async saveAddresses(customerId: string, input: CreateShipmentInput) {
+    for (const [kind, code, a] of [['SHIPPER', input.saveShipperAs, input.shipper], ['CONSIGNEE', input.saveConsigneeAs, input.consignee]] as const) {
+      if (!code) continue;
+      const row = { name: a.name, company: a.company, phone: a.phone, email: a.email || null, line1: a.line1, line2: a.line2, city: a.city, state: a.state, pincode: a.pincode, country: a.country, taxId: a.taxId };
+      await this.prisma.addressBook.upsert({
+        where: { customerId_kind_code: { customerId, kind, code: code.toUpperCase() } },
+        create: { customerId, kind, code: code.toUpperCase(), ...row, useCount: 1, lastUsedAt: new Date() },
+        update: { ...row, useCount: { increment: 1 }, lastUsedAt: new Date(), active: true },
+      });
+    }
+  }
+
   async create(input: CreateShipmentInput, user: AuthUser) {
     const [customer, service] = await Promise.all([
       this.prisma.customer.findUnique({ where: { id: input.customerId } }),
@@ -135,6 +196,7 @@ export class ShipmentsService {
     if (input.weightOverride && !hasPermission(user.permissions, 'awb.weight:manual')) throw new ForbiddenException('Typing weights by hand needs awb.weight:manual');
     this.validateServiceRules(service, pieces, input.boxes);
     const bookingDate = input.bookingDate ?? new Date();
+    const header = await this.header(input, customer, user, input.consignee, input.shipper.country, input.declaredValue);
     const salesOverride = input.salesBilling ?? null;
     if (salesOverride && !hasPermission(user.permissions, 'awb.sales:edit')) throw new ForbiddenException('Changing sales billing needs awb.sales:edit');
     const priced = await this.price({
@@ -153,7 +215,7 @@ export class ShipmentsService {
     // Prepaid customers: a normal (credit) booking is paid from the wallet.
     const paymentMode = customer.walletEnabled && input.paymentMode === 'CREDIT' ? 'WALLET' : input.paymentMode;
     if (paymentMode === 'WALLET' && !customer.walletEnabled) throw new BadRequestException(`Wallet is not switched on for ${customer.code}`);
-    const holdReason = await this.checkLimits(customer, paymentMode, priced.data.taxableAmount, user, priced.data.nonTaxableAmount);
+    const holdReason = await this.checkLimits(customer, paymentMode, priced.data.taxableAmount, user, priced.data.nonTaxableAmount, input.confirmOverLimit);
 
     const shipment = await this.prisma.$transaction(async (tx) => {
       const awbNo = input.awbNo?.toUpperCase() ?? (await this.nextAwbNo(tx));
@@ -181,6 +243,7 @@ export class ShipmentsService {
           contents: input.contents,
           paymentMode,
           createdById: user.id,
+          ...header,
           ...(salesOverride ? { salesOverride: salesOverride as any, salesEditedAt: new Date(), salesEditedById: user.id } : {}),
           ...(holdReason ? { onHold: true, holdReason, heldAt: new Date() } : {}),
           ...priced.data,
@@ -195,6 +258,7 @@ export class ShipmentsService {
       return created;
     });
     await audit(this.prisma, user.id, 'shipment', shipment.id, 'create');
+    await this.saveAddresses(customer.id, input);
 
     let carrierError: string | undefined;
     if (input.bookWithCarrier ?? service.autoBook) {
@@ -215,7 +279,7 @@ export class ShipmentsService {
    * customer is set to HOLD. Users with accounts:credit_override are not stopped.
    * Returns the hold reason, if any.
    */
-  private async checkLimits(customer: { id: string; code: string; creditLimit: unknown; settings: unknown }, paymentMode: string, taxable: unknown, user: AuthUser, nonTaxable: unknown = 0): Promise<string | null> {
+  private async checkLimits(customer: { id: string; code: string; creditLimit: unknown; settings: unknown }, paymentMode: string, taxable: unknown, user: AuthUser, nonTaxable: unknown = 0, confirmed = false): Promise<string | null> {
     if (hasPermission(user.permissions, 'accounts:credit_override')) return null;
     const cfg = billingSettings(customer.settings);
     const problems: string[] = [];
@@ -233,6 +297,11 @@ export class ShipmentsService {
     }
     if (!problems.length) return null;
     if (cfg.limitAction === 'HOLD') return problems.join('; ');
+    // "Ask": the booking form shows the problem and books only when the user confirms.
+    if (cfg.limitAction === 'CONFIRM') {
+      if (confirmed) return null;
+      throw new ConflictException({ statusCode: 409, code: 'CONFIRM_OVER_LIMIT', message: `${problems.join('; ')}. Book anyway?` });
+    }
     throw new BadRequestException(`${problems.join('; ')}. Ask accounts to collect payment or raise the limit.`);
   }
 
@@ -359,6 +428,9 @@ export class ShipmentsService {
       weightOverride: input.weightOverride !== undefined ? input.weightOverride : (s.weightOverride as WeightOverride | null),
     }, s.salesOverride as SalesOverride | null);
 
+    const cust = await this.prisma.customer.findUniqueOrThrow({ where: { id: s.customerId }, select: { id: true, billingCompanyId: true } });
+    const header = await this.header(input as Partial<CreateShipmentInput>, cust, user, input.consignee || input.declaredValue !== undefined || input.ewayBillNo !== undefined ? consignee : null, (input.shipper?.country ?? s.originCountry), input.declaredValue ?? Number(s.declaredValue), s);
+
     if (input.paymentMode === 'WALLET' && s.paymentMode !== 'WALLET') {
       const c = await this.prisma.customer.findUniqueOrThrow({ where: { id: s.customerId }, select: { code: true, walletEnabled: true } });
       if (!c.walletEnabled) throw new BadRequestException(`Wallet is not switched on for ${c.code}`);
@@ -383,6 +455,7 @@ export class ShipmentsService {
           currency: input.currency,
           contents: input.contents,
           paymentMode: input.paymentMode,
+          ...header,
           ...priced.data,
           boxes: input.boxes ? { create: input.boxes } : undefined,
           items: input.items ? { create: input.items } : undefined,
