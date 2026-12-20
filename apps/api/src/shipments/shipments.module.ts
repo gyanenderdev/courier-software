@@ -1,6 +1,7 @@
 import { istEnd, istStart } from '../common/dates';
 import { BadRequestException, Controller, Delete, Get, Module, Param, Patch, Post, Put, Res } from '@nestjs/common';
 import { csvCell, csvObjects } from '../common/csv';
+import { hasPermission } from '../auth/permissions';
 import { IMPORT_COLUMNS, IMPORT_SAMPLE, rowToBooking } from './import';
 import type { Response } from 'express';
 import { z } from 'zod';
@@ -14,7 +15,7 @@ import { RatesModule } from '../rates/rates.module';
 import { commercialInvoiceHtml } from './commercial-invoice';
 import { CreateShipmentInput, CreateShipmentSchema, ListShipmentsSchema, UpdateShipmentInput, UpdateShipmentSchema, SalesBillingInput, SalesBillingSchema } from './shipments.schemas';
 import { ShipmentsService } from './shipments.service';
-import { ci, jsonNameContains } from '../common/db';
+import { ci, jsonKeyContains, jsonNameContains } from '../common/db';
 
 @Controller('shipments')
 export class ShipmentsController {
@@ -26,6 +27,26 @@ export class ShipmentsController {
   @Get()
   @RequirePermission('awb:view')
   async list(@ZodQuery(ListShipmentsSchema) q: z.infer<typeof ListShipmentsSchema>, @CurrentUser() user: AuthUser) {
+    const where = this.where(q, user);
+    const [total, items] = await Promise.all([
+      this.prisma.shipment.count({ where }),
+      this.prisma.shipment.findMany({
+        where,
+        orderBy: SORTS[q.sort],
+        skip: (q.page - 1) * q.pageSize,
+        take: q.pageSize,
+        omit: { labelData: true, rateBreakup: true },
+        include: {
+          customer: { select: { code: true, name: true } },
+          service: { select: { code: true, name: true } },
+          invoice: { select: { invoiceNo: true } },
+        },
+      }),
+    ]);
+    return { total, page: q.page, pageSize: q.pageSize, items: items.map((s) => this.shipments.redact(s, user)) };
+  }
+
+  private where(q: z.infer<typeof ListShipmentsSchema>, user: AuthUser): Prisma.ShipmentWhereInput {
     const and: Prisma.ShipmentWhereInput[] = [this.shipments.hubScope(user)];
     if (user.customerId) and.push({ customerId: user.customerId });
     if (q.q) {
@@ -49,23 +70,30 @@ export class ShipmentsController {
     if (q.invoiced) and.push(q.invoiced === 'true' ? { invoiceId: { not: null } } : { invoiceId: null });
     if (q.manifested) and.push(q.manifested === 'true' ? { bagId: { not: null } } : { bagId: null });
     if (q.onHold) and.push({ onHold: q.onHold === 'true' });
-    const where = { AND: and };
-    const [total, items] = await Promise.all([
-      this.prisma.shipment.count({ where }),
-      this.prisma.shipment.findMany({
-        where,
-        orderBy: { bookingDate: 'desc' },
-        skip: (q.page - 1) * q.pageSize,
-        take: q.pageSize,
-        omit: { labelData: true, rateBreakup: true },
-        include: {
-          customer: { select: { code: true, name: true } },
-          service: { select: { code: true, name: true } },
-          invoice: { select: { invoiceNo: true } },
-        },
-      }),
-    ]);
-    return { total, page: q.page, pageSize: q.pageSize, items: items.map((s) => this.shipments.redact(s, user)) };
+    for (const x of listFilters(q)) and.push(x);
+    return { AND: and };
+  }
+
+  /** ITD "Export" on All AWB Entry: the filtered list as CSV (up to 20,000 rows). */
+  @Get('export.csv')
+  @RequirePermission('awb:export')
+  async exportCsv(@ZodQuery(ListShipmentsSchema) q: z.infer<typeof ListShipmentsSchema>, @CurrentUser() user: AuthUser, @Res() res: Response) {
+    const rows = await this.prisma.shipment.findMany({
+      where: this.where(q, user), orderBy: SORTS[q.sort], take: 20_000,
+      select: {
+        awbNo: true, bookingDate: true, forwardingNo: true, referenceNo: true, pieces: true, actualWeight: true, chargeableWeight: true, productCode: true, status: true,
+        originCountry: true, destCountry: true, destCity: true, shipper: true, consignee: true, contents: true, declaredValue: true, currency: true, paymentMode: true,
+        taxableAmount: true, inScannedAt: true, deliveredAt: true,
+        customer: { select: { code: true, name: true } }, service: { select: { code: true, vendor: { select: { code: true } } } }, invoice: { select: { invoiceNo: true } },
+      },
+    });
+    const vendor = hasPermission(user.permissions, 'awb.vendor:view');
+    const head = ['AWB Number', 'Booking Date', 'Forwarding Number', 'Reference', 'PCS', 'Actual Wt', 'Chargeable Wt', 'Customer Code', 'Customer', 'Product', 'Service', ...(vendor ? ['Vendor'] : []), 'Origin', 'Destination', 'Dest. City', 'Shipper', 'Consignee', 'Contents', 'Declared Value', 'Currency', 'Payment', 'Status', 'Inscan', 'Delivered', 'Invoice No.', 'Taxable Amount'];
+    const name = (a: unknown) => ((a as { name?: string } | null)?.name ?? '');
+    const lines = rows.map((r) => [r.awbNo, r.bookingDate.toISOString(), r.forwardingNo ?? '', r.referenceNo ?? '', r.pieces, Number(r.actualWeight), Number(r.chargeableWeight), r.customer.code, r.customer.name, r.productCode ?? '', r.service.code, ...(vendor ? [r.service.vendor.code] : []), r.originCountry, r.destCountry, r.destCity ?? '', name(r.shipper), name(r.consignee), r.contents ?? '', Number(r.declaredValue), r.currency, r.paymentMode, r.status, r.inScannedAt?.toISOString() ?? '', r.deliveredAt?.toISOString() ?? '', r.invoice?.invoiceNo ?? '', Number(r.taxableAmount)]);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="awbs.csv"');
+    res.send('\uFEFF' + [head, ...lines].map((l) => l.map(csvCell).join(',')).join('\r\n'));
   }
 
   @Get('import/template')
@@ -222,3 +250,45 @@ export class ShipmentsController {
   exports: [ShipmentsService],
 })
 export class ShipmentsModule {}
+
+const SORTS = {
+  booking_desc: { bookingDate: 'desc' },
+  booking_asc: { bookingDate: 'asc' },
+  awb_asc: { awbNo: 'asc' },
+  awb_desc: { awbNo: 'desc' },
+} as const;
+
+/** The extra ITD "All AWB Entry" filters, each an AND condition. */
+export function listFilters(q: z.infer<typeof ListShipmentsSchema>): Prisma.ShipmentWhereInput[] {
+  const out: Prisma.ShipmentWhereInput[] = [];
+  const has = (t?: string) => ({ contains: t!, ...ci() });
+  const range = (from?: Date, to?: Date) => ({ gte: from ? istStart(from) : undefined, lte: to ? istEnd(to) : undefined });
+  if (q.awbFrom || q.awbTo) out.push({ awbNo: { gte: q.awbFrom?.toUpperCase(), lte: q.awbTo?.toUpperCase() } });
+  if (q.parentCustomerId) out.push({ customer: { OR: [{ id: q.parentCustomerId }, { parentCustomerId: q.parentCustomerId }] } });
+  if (q.vendorId) out.push({ OR: [{ costVendorId: q.vendorId }, { costVendorId: null, service: { vendorId: q.vendorId } }] });
+  if (q.productCode) out.push({ productCode: q.productCode });
+  if (q.mode) out.push({ service: { mode: q.mode } });
+  if (q.docType) out.push({ docType: q.docType });
+  if (q.paymentMode) out.push({ paymentMode: q.paymentMode });
+  if (q.companyId) out.push({ companyId: q.companyId });
+  if (q.salesmanId) out.push({ salesmanId: q.salesmanId });
+  if (q.createdById) out.push({ createdById: q.createdById });
+  if (q.forwardingNo) out.push({ OR: [{ forwardingNo: has(q.forwardingNo) }, { forwardingNo2: has(q.forwardingNo) }, { forwardingNo3: has(q.forwardingNo) }] });
+  if (q.referenceNo) out.push({ referenceNo: has(q.referenceNo) });
+  if (q.mawbNo) out.push({ mawbNo: has(q.mawbNo) });
+  if (q.destCity) out.push({ destCity: has(q.destCity) });
+  if (q.destPincode) out.push({ destPincode: q.destPincode });
+  if (q.contents) out.push({ contents: has(q.contents) });
+  if (q.shipperName) out.push(jsonKeyContains('shipper', 'name', q.shipperName) as Prisma.ShipmentWhereInput);
+  if (q.shipperCity) out.push(jsonKeyContains('shipper', 'city', q.shipperCity) as Prisma.ShipmentWhereInput);
+  if (q.shipperPhone) out.push(jsonKeyContains('shipper', 'phone', q.shipperPhone) as Prisma.ShipmentWhereInput);
+  if (q.consigneeName) out.push(jsonKeyContains('consignee', 'name', q.consigneeName) as Prisma.ShipmentWhereInput);
+  if (q.consigneePhone) out.push(jsonKeyContains('consignee', 'phone', q.consigneePhone) as Prisma.ShipmentWhereInput);
+  if (q.inscanFrom || q.inscanTo) out.push({ inScannedAt: range(q.inscanFrom, q.inscanTo) });
+  if (q.invoiceFrom || q.invoiceTo) out.push({ invoice: { invoiceDate: range(q.invoiceFrom, q.invoiceTo) } });
+  if (q.createdFrom || q.createdTo) out.push({ createdAt: range(q.createdFrom, q.createdTo) });
+  if (q.inscanned) out.push({ inScannedAt: q.inscanned === 'true' ? { not: null } : null });
+  if (q.delivered) out.push(q.delivered === 'true' ? { status: 'DELIVERED' } : { status: { not: 'DELIVERED' } });
+  if (q.oda) out.push({ isOda: q.oda === 'true' });
+  return out;
+}

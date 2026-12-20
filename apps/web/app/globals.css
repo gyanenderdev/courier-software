@@ -531,3 +531,15 @@ table.dense tr.ok td { background: #f2faf5; }
 form.booking .wt-extra label { width: 220px; grid-template-columns: 110px 1fr; }
 form.booking .inline-check { display: flex !important; grid-template-columns: none; text-transform: none; letter-spacing: 0; }
 form.booking .inline-check input[type=checkbox] { width: 15px; height: 15px; flex: none; }
+
+/* All AWB: ITD filter panel */
+.awb-filters .row { align-items: end; }
+.filter-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 10px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border, #e5e7eb); }
+.filter-grid label { margin: 0; font-size: 12px; }
+.filter-grid input, .filter-grid select { width: 100%; }
+.lock-tag { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 4px; background: #eef2ff; color: #3730a3; }
+.lock-tag.open { background: #fef3c7; color: #92400e; }
+.pu-boxes { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--border, #e5e7eb); }
+.pu-boxes .row { gap: 8px; align-items: end; }
+.pu-box label { width: 90px; font-size: 12px; }
+.pu-box input { width: 100%; }

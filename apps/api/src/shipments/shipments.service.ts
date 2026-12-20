@@ -532,8 +532,12 @@ export class ShipmentsService {
     return out;
   }
 
-  private assertEditable(s: { invoiceId: string | null; bagId: string | null; status: string }, user: AuthUser) {
+  private async assertEditable(s: { invoiceId: string | null; bagId: string | null; status: string }, user: AuthUser) {
     if (s.status === 'CANCELLED') throw new BadRequestException('Shipment is cancelled');
+    if (s.invoiceId) {
+      const inv = await this.prisma.invoice.findUnique({ where: { id: s.invoiceId }, select: { invoiceNo: true, locked: true } });
+      if (inv?.locked) throw new ForbiddenException(`Invoice ${inv.invoiceNo} is locked. Unlock the invoice to edit this AWB.`);
+    }
     if ((s.invoiceId || s.bagId) && !hasPermission(user.permissions, 'awb:unlock')) {
       throw new ForbiddenException('Shipment is invoiced or bagged. Needs awb:unlock permission to edit.');
     }
@@ -543,7 +547,7 @@ export class ShipmentsService {
     await this.productFormat(input);
     const s = await this.prisma.shipment.findUnique({ where: { id }, include: { boxes: true } });
     if (!s) throw new NotFoundException();
-    this.assertEditable(s, user);
+    await this.assertEditable(s, user);
     const weightChange = !!input.boxes || input.actualWeight !== undefined || input.consignerWeight !== undefined || input.addWeight !== undefined || input.weightOverride !== undefined;
     if (input.weightOverride && !hasPermission(user.permissions, 'awb.weight:manual')) throw new ForbiddenException('Typing weights by hand needs awb.weight:manual');
     if (s.invoiceId && (weightChange || input.serviceId || input.consignee)) {
