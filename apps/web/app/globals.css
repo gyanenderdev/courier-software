@@ -320,10 +320,8 @@ h3.sub { font-size: 12px; text-transform: none; letter-spacing: 0; color: var(--
 
 /* Booking form sections: one theme, coloured heading strip */
 .panel.sec { padding-top: 0; overflow: hidden; }
-.panel.sec > h2, .panel.sec > .row:first-child { margin: 0 -16px 14px; padding: 10px 16px; background: linear-gradient(90deg, #0f5c8c, #18a7a0); color: #fff; }
-.panel.sec > h2::before, .panel.sec > .row:first-child h2::before { background: #fff; }
-.panel.sec > .row:first-child h2 { color: #fff; }
-.panel.sec > .row:first-child button { background: #fff; border-color: #fff; color: #0f5c8c; }
+.panel.sec > h2, .panel.sec > .row:first-child { margin: 0 -16px 14px; padding: 9px 16px; background: linear-gradient(90deg, #e3eff8, #e2f5f3); border-bottom: 1px solid #cfe3ef; color: #0f5c8c; }
+.panel.sec > .row:first-child h2 { color: #0f5c8c; }
 .boxes { display: flex; flex-direction: column; gap: 8px; }
 .box-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 10px; background: #f3f8fc; border: 1px solid #d6e6f2; border-radius: var(--radius); width: fit-content; }
 .box-row .box-no { font-weight: 600; color: #0f5c8c; font-size: 12px; min-width: 42px; }
