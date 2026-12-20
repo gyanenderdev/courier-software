@@ -89,10 +89,10 @@ export async function customerEntries(db: Tx | PrismaService, customerId: string
 export async function customerExposure(db: Tx | PrismaService, customerId: string) {
   const [entries, unbilled] = await Promise.all([
     customerEntries(db, customerId),
-    db.shipment.aggregate({ where: { customerId, invoiceId: null, status: { not: 'CANCELLED' }, paymentMode: 'CREDIT' }, _sum: { taxableAmount: true } }),
+    db.shipment.aggregate({ where: { customerId, invoiceId: null, status: { not: 'CANCELLED' }, paymentMode: 'CREDIT' }, _sum: { taxableAmount: true, nonTaxableAmount: true } }),
   ]);
   const balance = statement(entries).closing;
-  const unbilledValue = money(D(unbilled._sum.taxableAmount ?? 0).mul(1 + gstRate() / 100));
+  const unbilledValue = money(D(unbilled._sum.taxableAmount ?? 0).mul(1 + gstRate() / 100).add(D(unbilled._sum.nonTaxableAmount ?? 0)));
   return { balance, unbilled: unbilledValue, exposure: money(balance.add(unbilledValue)) };
 }
 

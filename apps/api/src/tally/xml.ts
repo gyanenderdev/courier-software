@@ -14,6 +14,7 @@ export const DEFAULT_TALLY_SETTINGS = {
   sgstLedger: 'Output SGST',
   igstLedger: 'Output IGST',
   roundOffLedger: 'Round Off',
+  nonTaxableLedger: 'Reimbursement Charges',
   tdsReceivableLedger: 'TDS Receivable',
   purchaseLedger: 'Freight Purchase',
   inputGstLedger: 'Input GST',
@@ -114,7 +115,7 @@ export function mastersXml(company: string, parties: PartyMaster[]): string {
 
 // ---------- voucher builders ----------
 
-type Tax = { taxableAmount: Num; cgst: Num; sgst: Num; igst: Num; total: Num };
+type Tax = { taxableAmount: Num; cgst: Num; sgst: Num; igst: Num; total: Num; nonTaxableAmount?: Num };
 
 /** Sales invoice / debit note: party Dr total; income and output taxes Cr. */
 export function salesLines(s: TallySettings, party: string, billNo: string, t: Tax, billType: 'New Ref' | 'Agst Ref' = 'New Ref'): Line[] {
@@ -126,6 +127,8 @@ export function salesLines(s: TallySettings, party: string, billNo: string, t: T
       { ledger: s.cgstLedger, amount: money(t.cgst).neg() },
       { ledger: s.sgstLedger, amount: money(t.sgst).neg() },
       { ledger: s.igstLedger, amount: money(t.igst).neg() },
+      // charges outside GST (duty, reimbursements)
+      ...(D(t.nonTaxableAmount ?? 0).isZero() ? [] : [{ ledger: s.nonTaxableLedger ?? 'Reimbursement Charges', amount: money(t.nonTaxableAmount!).neg() }]),
     ],
     s.roundOffLedger,
   );

@@ -48,6 +48,25 @@ export async function setVendorCost(db: Db, shipmentId: string, v: { weight?: nu
   });
 }
 
+/**
+ * Vendor bills are the final word on cost: each AWB's actual cost becomes the
+ * sum of its lines on active bills (weight = the highest billed weight). When
+ * its last bill is cancelled, a cost that came from bills is cleared; costs
+ * entered by hand or imported are kept.
+ */
+export async function syncVendorCostFromBills(db: Prisma.TransactionClient | PrismaService, shipmentIds: string[]) {
+  for (const id of [...new Set(shipmentIds)]) {
+    const lines = await db.purchaseBillLine.findMany({ where: { shipmentId: id, bill: { status: 'ACTIVE' } }, include: { bill: { select: { billNo: true } } } });
+    if (lines.length) {
+      const weight = lines.reduce<number | null>((m, l) => (l.billedWeight === null ? m : Math.max(m ?? 0, Number(l.billedWeight))), null);
+      await setVendorCost(db, id, { weight, charges: lines.map((l) => ({ name: `Bill ${l.bill.billNo}`, amount: Number(l.billedAmount) })), source: 'BILL' });
+    } else {
+      const s = await db.shipment.findUnique({ where: { id }, select: { vendorCostSource: true } });
+      if (s?.vendorCostSource === 'BILL') await setVendorCost(db, id, { weight: null, charges: [], source: 'BILL' });
+    }
+  }
+}
+
 /** Actual cost if known, else the rate-card purchase cost, else null. */
 export const costOf = (s: { vendorCost?: unknown; purchaseAmount?: unknown }) =>
   s.vendorCost !== null && s.vendorCost !== undefined ? D(s.vendorCost as any) : s.purchaseAmount !== null && s.purchaseAmount !== undefined ? D(s.purchaseAmount as any) : null;

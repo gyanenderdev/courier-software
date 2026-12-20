@@ -41,12 +41,13 @@ export const ShipmentFields = z.object({
   contents: z.string().trim().max(300).optional(),
   paymentMode: z.enum(['CREDIT', 'CASH', 'TOPAY', 'WALLET']).default('CREDIT'),
   bookWithCarrier: z.boolean().optional(),
+  salesBilling: z.lazy(() => SalesBillingSchema).optional(),
 });
 const hasWeight = (s: { boxes: unknown[]; actualWeight?: number }) => s.boxes.length > 0 || (s.actualWeight ?? 0) > 0;
 const weightMsg = { message: 'Enter weight or at least one box', path: ['actualWeight'] };
 export const CreateShipmentSchema = ShipmentFields.refine(hasWeight, weightMsg);
 /** What a customer can send from the portal: no customer, hub, AWB no., date, carrier push or payment mode. */
-export const PortalBookingSchema = ShipmentFields.omit({ customerId: true, hubId: true, awbNo: true, bookingDate: true, bookWithCarrier: true, paymentMode: true }).refine(hasWeight, weightMsg);
+export const PortalBookingSchema = ShipmentFields.omit({ customerId: true, hubId: true, awbNo: true, bookingDate: true, bookWithCarrier: true, paymentMode: true, salesBilling: true }).refine(hasWeight, weightMsg);
 
 export type CreateShipmentInput = z.infer<typeof CreateShipmentSchema>;
 
@@ -83,3 +84,19 @@ export const ListShipmentsSchema = z.object({
   manifested: z.enum(['true', 'false']).optional(),
   onHold: z.enum(['true', 'false']).optional(),
 });
+
+const amt = z.coerce.number().min(0).max(10_000_000);
+/** Manual sales billing of an AWB; every field is optional, null = use the contract. */
+export const SalesBillingSchema = z.object({
+  freight: amt.nullish(),
+  freightPerKg: amt.nullish(),
+  fscPercent: z.coerce.number().min(0).max(100).nullish(),
+  charges: z
+    .array(z.object({ code: z.string().trim().min(1).max(20), name: z.string().trim().min(1).max(100), amount: amt, applyFsc: z.boolean().default(false), taxable: z.boolean().default(true) }))
+    .max(50)
+    .nullish(),
+  discountPercent: z.coerce.number().min(0).max(100).nullish(),
+  discountAmount: amt.nullish(),
+  grandTotal: amt.nullish(),
+});
+export type SalesBillingInput = z.infer<typeof SalesBillingSchema>;

@@ -117,6 +117,7 @@ export interface ChargeLine {
   code: string;
   name: string;
   amount: Decimal;
+  applyFsc?: boolean;
 }
 
 export interface RateResult {
@@ -157,7 +158,7 @@ export function computeRate(contract: ContractInput, weights: WeightResult, vend
     else if (c.basis === 'PERCENT') amount = freight.mul(c.amount).div(100);
     else amount = D(c.amount);
     amount = money(amount);
-    charges.push({ code: c.code, name: c.name, amount });
+    charges.push({ code: c.code, name: c.name, amount, applyFsc: c.applyFsc });
     if (c.applyFsc) fscBase = fscBase.add(amount);
   }
 

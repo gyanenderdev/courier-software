@@ -25,7 +25,7 @@ const ExportQuery = z.object({
 const ledgerName = z.string().trim().min(1).max(200);
 const SettingsSchema = z.object({
   tallyCompany: z.string().trim().max(200).default(''),
-  salesLedger: ledgerName, cgstLedger: ledgerName, sgstLedger: ledgerName, igstLedger: ledgerName, roundOffLedger: ledgerName,
+  salesLedger: ledgerName, cgstLedger: ledgerName, sgstLedger: ledgerName, igstLedger: ledgerName, roundOffLedger: ledgerName, nonTaxableLedger: ledgerName.default('Reimbursement Charges'),
   tdsReceivableLedger: ledgerName, purchaseLedger: ledgerName, inputGstLedger: ledgerName, tdsPayableLedger: ledgerName,
   bankLedgers: z.object({ CASH: ledgerName, CHEQUE: ledgerName, NEFT: ledgerName, UPI: ledgerName, CARD: ledgerName, OTHER: ledgerName }),
   voucherTypes: z.object({ sales: ledgerName, creditNote: ledgerName, debitNote: ledgerName, receipt: ledgerName, purchase: ledgerName, payment: ledgerName }),

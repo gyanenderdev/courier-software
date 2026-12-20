@@ -1,3 +1,4 @@
+import { ChargesModule } from './rates/charges.module';
 import { VendorCostModule } from './accounts/vendor-cost.module';
 import { BillingModule } from './billing/billing.module';
 import { Controller, Get, Module } from '@nestjs/common';
@@ -37,7 +38,7 @@ class HealthController {
 }
 
 @Module({
-  imports: [PrismaModule, AuthModule, UsersModule, MastersModule, CarriersModule, RatesModule, ShipmentsModule, TrackingModule, ManifestsModule, InvoicesModule, StorageModule, PickupsModule, DrsModule, TransfersModule, AccountsModule, PurchaseModule, CrmModule, PortalModule, ReportsModule, NotificationsModule, CustomsModule, TallyModule, FieldModule, WalletModule, BillingModule, VendorCostModule],
+  imports: [PrismaModule, AuthModule, UsersModule, MastersModule, CarriersModule, RatesModule, ShipmentsModule, TrackingModule, ManifestsModule, InvoicesModule, StorageModule, PickupsModule, DrsModule, TransfersModule, AccountsModule, PurchaseModule, CrmModule, PortalModule, ReportsModule, NotificationsModule, CustomsModule, TallyModule, FieldModule, WalletModule, BillingModule, VendorCostModule, ChargesModule],
   controllers: [HealthController],
 })
 export class AppModule {}

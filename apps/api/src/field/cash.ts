@@ -8,6 +8,7 @@ import { yymmdd } from '../common/scope';
 import { nextNumber } from '../common/sequence';
 import { ZodBody, ZodQuery } from '../common/zod';
 import { PrismaService } from '../prisma/prisma.service';
+import { walletCharge } from '../wallet/ledger';
 import { istDay, istRange } from '../reports/aggregate';
 
 const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -28,7 +29,7 @@ const DayQuery = z.object({ date: Day.optional() });
 const ReportQuery = z.object({ date: Day.optional(), to: Day.optional(), userId: z.string().optional() });
 
 const sum = (rows: { amount: Decimal }[]) => money(rows.reduce((s, r) => s.add(r.amount), D(0)));
-const toPayAmount = (taxable: Decimal) => money(D(taxable).mul(1.18));
+const toPayAmount = (taxable: Decimal, nonTaxable: Decimal = D(0)) => walletCharge(taxable, nonTaxable);
 
 /**
  * Cash the field staff take at the door (to-pay deliveries, cash pickups),
@@ -76,7 +77,7 @@ export class FieldCashService {
     const [picked, failedPickups, deliveries, entries, handovers, unhanded] = await Promise.all([
       this.prisma.pickupRequest.findMany({ where: { pickupSheet: { assignedToId: userId }, status: 'PICKED', pickedAt: range }, select: { id: true, pickupNo: true, pieces: true, customer: { select: { name: true } } } }),
       this.prisma.pickupRequest.findMany({ where: { pickupSheet: { assignedToId: userId }, status: 'FAILED', updatedAt: range }, select: { id: true, pickupNo: true, statusReason: true, customer: { select: { name: true } } } }),
-      this.prisma.drsItem.findMany({ where: { drs: { deliveryBoyId: userId }, result: { not: 'PENDING' }, resultAt: range }, select: { id: true, result: true, reason: true, podPath: true, shipment: { select: { awbNo: true, consignee: true, paymentMode: true, taxableAmount: true } } } }),
+      this.prisma.drsItem.findMany({ where: { drs: { deliveryBoyId: userId }, result: { not: 'PENDING' }, resultAt: range }, select: { id: true, result: true, reason: true, podPath: true, shipment: { select: { awbNo: true, consignee: true, paymentMode: true, taxableAmount: true, nonTaxableAmount: true } } } }),
       this.prisma.fieldCash.findMany({ where: { userId, createdAt: range }, orderBy: { createdAt: 'asc' } }),
       this.prisma.cashHandover.findMany({ where: { userId, createdAt: range }, orderBy: { createdAt: 'asc' } }),
       this.prisma.fieldCash.findMany({ where: { userId, mode: 'CASH', handoverId: null }, select: { amount: true } }),
@@ -114,7 +115,7 @@ export class FieldCashService {
         result: d.result,
         reason: d.reason,
         hasPod: !!d.podPath,
-        toPay: d.shipment.paymentMode === 'TOPAY' ? toPayAmount(d.shipment.taxableAmount) : null,
+        toPay: d.shipment.paymentMode === 'TOPAY' ? toPayAmount(d.shipment.taxableAmount, d.shipment.nonTaxableAmount) : null,
         cashEntered: cashTaken.has(d.id),
       })),
       entries: entries.map((e) => ({ id: e.id, clientRef: e.clientRef, kind: e.kind, mode: e.mode, amount: e.amount, awbNo: e.awbNo, note: e.note, createdAt: e.createdAt, handedOver: !!e.handoverId })),

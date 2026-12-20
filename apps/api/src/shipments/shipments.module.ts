@@ -1,4 +1,4 @@
-import { BadRequestException, Controller, Get, Module, Param, Patch, Post, Res } from '@nestjs/common';
+import { BadRequestException, Controller, Delete, Get, Module, Param, Patch, Post, Put, Res } from '@nestjs/common';
 import { csvCell, csvObjects } from '../common/csv';
 import { IMPORT_COLUMNS, IMPORT_SAMPLE, rowToBooking } from './import';
 import type { Response } from 'express';
@@ -10,7 +10,7 @@ import { Prisma } from '../generated/prisma/client';
 import { ShipmentStatus } from '../generated/prisma/enums';
 import { PrismaService } from '../prisma/prisma.service';
 import { RatesModule } from '../rates/rates.module';
-import { CreateShipmentInput, CreateShipmentSchema, ListShipmentsSchema, UpdateShipmentInput, UpdateShipmentSchema } from './shipments.schemas';
+import { CreateShipmentInput, CreateShipmentSchema, ListShipmentsSchema, UpdateShipmentInput, UpdateShipmentSchema, SalesBillingInput, SalesBillingSchema } from './shipments.schemas';
 import { ShipmentsService } from './shipments.service';
 
 @Controller('shipments')
@@ -178,6 +178,20 @@ export class ShipmentsController {
   @RequirePermission('awb:view')
   history(@Param('id') id: string, @CurrentUser() user: AuthUser) {
     return this.shipments.history(id, user);
+  }
+
+  /** Sales billing tab: manual freight, FSC, charges, discount or reverse total. */
+  @Put(':id/sales-billing')
+  @RequirePermission('awb.sales:edit')
+  salesBilling(@Param('id') id: string, @ZodBody(SalesBillingSchema) b: SalesBillingInput, @CurrentUser() user: AuthUser) {
+    return this.shipments.setSalesBilling(id, b, user);
+  }
+
+  /** Back to the contract price. */
+  @Delete(':id/sales-billing')
+  @RequirePermission('awb.sales:edit')
+  resetSalesBilling(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.shipments.setSalesBilling(id, null, user);
   }
 
   @Post(':id/cancel')

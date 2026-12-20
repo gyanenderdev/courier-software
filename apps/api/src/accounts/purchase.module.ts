@@ -7,6 +7,7 @@ import { D, money } from '../common/money';
 import { nextNumber } from '../common/sequence';
 import { ZodBody, ZodQuery } from '../common/zod';
 import { PrismaService } from '../prisma/prisma.service';
+import { syncVendorCostFromBills } from './vendor-cost.module';
 import { LedgerEntry, recoStatus, statement } from './ledger';
 
 const LineSchema = z.object({
@@ -81,7 +82,8 @@ export class PurchaseService {
       if (s.forwardingNo) byRef.set(s.forwardingNo.toUpperCase(), s);
     }
 
-    const bill = await this.prisma.purchaseBill.create({
+    const bill = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.purchaseBill.create({
       data: {
         vendorId: vendor.id, companyId: company.id, billNo: b.billNo, billDate: b.billDate, periodFrom: b.periodFrom, periodTo: b.periodTo,
         taxableAmount: money(b.taxableAmount), gstAmount: money(b.gstAmount), total: money(D(b.taxableAmount).add(b.gstAmount)),
@@ -93,6 +95,10 @@ export class PurchaseService {
           }),
         },
       },
+      });
+      // The bill sets the actual cost of each matched AWB (AWB-wise profit, weight difference).
+      await syncVendorCostFromBills(tx, lines.map((l) => byRef.get(l.ref.toUpperCase())?.id).filter((x): x is string => !!x));
+      return created;
     });
     await audit(this.prisma, user.id, 'purchase_bill', bill.id, 'create', { lines: lines.length });
     return this.getBill(bill.id);
@@ -168,7 +174,11 @@ export class PurchaseService {
   async cancelBill(id: string, reason: string, user: AuthUser) {
     const bill = await this.getBill(id);
     if (bill.status === 'CANCELLED') throw new BadRequestException('Already cancelled');
-    await this.prisma.purchaseBill.update({ where: { id }, data: { status: 'CANCELLED' } });
+    await this.prisma.$transaction(async (tx) => {
+      await tx.purchaseBill.update({ where: { id }, data: { status: 'CANCELLED' } });
+      const lines = await tx.purchaseBillLine.findMany({ where: { billId: id, shipmentId: { not: null } }, select: { shipmentId: true } });
+      await syncVendorCostFromBills(tx, lines.map((l) => l.shipmentId!));
+    });
     await audit(this.prisma, user.id, 'purchase_bill', id, 'cancel', { reason });
     return this.getBill(id);
   }

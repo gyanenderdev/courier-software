@@ -1,3 +1,4 @@
+import { costOf } from '../accounts/vendor-cost.module';
 import { BadRequestException, Controller, Get, Injectable, Module, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { z } from 'zod';
@@ -76,7 +77,7 @@ export class ReportsService {
     const list = await this.prisma.shipment.findMany({
       where,
       select: {
-        bookingDate: true, status: true, destCountry: true, pieces: true, actualWeight: true, chargeableWeight: true, taxableAmount: true, purchaseAmount: true,
+        bookingDate: true, status: true, destCountry: true, pieces: true, actualWeight: true, chargeableWeight: true, taxableAmount: true, purchaseAmount: true, vendorCost: true,
         customer: { select: { id: true, code: true, name: true } },
         service: { select: { id: true, code: true, name: true, vendor: { select: { id: true, code: true, name: true } } } },
         hub: { select: { id: true, code: true, name: true } },
@@ -97,7 +98,7 @@ export class ReportsService {
     const { rows, total } = misRows(
       list.map((s) => {
         const [key, label] = keyOf(s);
-        return { key, label, pieces: s.pieces, actualWeight: s.actualWeight, chargeableWeight: s.chargeableWeight, sale: s.taxableAmount, purchase: s.purchaseAmount };
+        return { key, label, pieces: s.pieces, actualWeight: s.actualWeight, chargeableWeight: s.chargeableWeight, sale: s.taxableAmount, purchase: costOf(s) };
       }),
       q.groupBy === 'day' || q.groupBy === 'month',
     );
@@ -122,7 +123,7 @@ export class ReportsService {
         take,
         select: {
           id: true, awbNo: true, bookingDate: true, status: true, referenceNo: true, consignee: true, destCountry: true, destCity: true, pieces: true,
-          actualWeight: true, chargeableWeight: true, freight: true, fuelSurcharge: true, otherCharges: true, taxableAmount: true, purchaseAmount: cost,
+          actualWeight: true, chargeableWeight: true, freight: true, fuelSurcharge: true, otherCharges: true, discount: true, nonTaxableAmount: true, taxableAmount: true, purchaseAmount: cost, vendorCost: cost,
           forwardingNo: true, paymentMode: true, deliveredAt: true,
           customer: { select: { code: true, name: true } },
           service: { select: { code: true, name: true, vendor: cost ? { select: { code: true } } : false } },
@@ -239,7 +240,7 @@ export class ReportsController {
       r.rows.map((s: any) => [
         day(s.bookingDate), s.awbNo, s.customer.code, s.customer.name, s.service.code, ...(cost ? [s.service.vendor?.code ?? ''] : []), s.hub?.code ?? '', s.referenceNo ?? '', s.consigneeName,
         s.destCity ?? '', s.destCountry, s.pieces, s.actualWeight, s.chargeableWeight, s.freight, s.fuelSurcharge, s.otherCharges, s.taxableAmount,
-        ...(cost ? [s.purchaseAmount ?? '', s.purchaseAmount === null ? '' : money(D(s.taxableAmount).sub(s.purchaseAmount))] : []),
+        ...(cost ? ((c) => [c ?? '', c === null ? '' : money(D(s.taxableAmount).sub(c))])(costOf(s)) : []),
         s.paymentMode, s.status, s.forwardingNo ?? '', day(s.deliveredAt), s.invoice?.invoiceNo ?? '',
       ]),
     );
