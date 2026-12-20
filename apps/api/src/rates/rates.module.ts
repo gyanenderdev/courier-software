@@ -1,4 +1,6 @@
-import { BadRequestException, Controller, Get, Injectable, Module, NotFoundException, Param, Patch, Post } from '@nestjs/common';
+import { BadRequestException, Controller, Delete, Get, Injectable, Module, NotFoundException, Param, Patch, Post } from '@nestjs/common';
+import { Prisma } from '../generated/prisma/client';
+import { istDay, istEnd, istStart } from '../common/dates';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, RequirePermission } from '../auth/decorators';
 import { hasPermission } from '../auth/permissions';
@@ -35,6 +37,28 @@ const QuoteSchema = z.object({
   consignerWeight: z.coerce.number().min(0).optional(),
   addWeight: z.coerce.number().min(0).optional(),
   date: z.coerce.date().optional(),
+});
+
+const VendorCompareSchema = QuoteSchema.omit({ customerId: true, serviceId: true }).extend({ serviceId: z.string().optional(), vendorId: z.string().optional() });
+
+const FscSchema = z.object({
+  side: z.enum(['SALES', 'PURCHASE']),
+  customerId: z.string().nullable().optional(),
+  serviceId: z.string().nullable().optional(),
+  vendorId: z.string().nullable().optional(),
+  percent: z.coerce.number().min(0).max(100),
+  effectiveFrom: z.coerce.date(),
+  effectiveTo: z.coerce.date().nullable().optional(),
+  active: z.boolean().default(true),
+}).refine((f) => f.side === 'SALES' || !f.customerId, { message: 'A purchase FSC can not be customer-wise', path: ['customerId'] })
+  .refine((f) => !f.effectiveTo || f.effectiveTo >= f.effectiveFrom, { message: 'Effective to is before effective from', path: ['effectiveTo'] });
+const FscListSchema = z.object({
+  side: z.enum(['SALES', 'PURCHASE']).optional(),
+  customerId: z.string().optional(),
+  serviceId: z.string().optional(),
+  vendorId: z.string().optional(),
+  active: z.enum(['true', 'false']).optional(),
+  on: z.coerce.date().optional(), // rules in force on this date
 });
 
 const SlabSchema = z.object({
@@ -109,6 +133,75 @@ export class RatesService {
       orderBy: { effectiveFrom: 'desc' },
     });
     return f?.percent ?? 0;
+  }
+
+  /**
+   * FSC master (ITD "FSC"): the most specific active rule in force on the date.
+   * Customer beats service beats vendor; a rule with none of them is the general one.
+   */
+  async fscRule(side: 'SALES' | 'PURCHASE', m: { customerId?: string | null; serviceId?: string | null; vendorId?: string | null; at: Date }) {
+    const either = (k: 'customerId' | 'serviceId' | 'vendorId', v?: string | null) => ({ OR: [{ [k]: null }, ...(v ? [{ [k]: v }] : [])] });
+    const rules = await this.prisma.fscRule.findMany({
+      where: {
+        // Dates are Indian calendar days: a rule from 21 Dec applies all of 21 Dec IST.
+        side, active: true, effectiveFrom: { lte: m.at > istDay(m.at) ? m.at : istDay(m.at) },
+        AND: [{ OR: [{ effectiveTo: null }, { effectiveTo: { gte: istDay(m.at) } }] }, either('customerId', side === 'SALES' ? m.customerId : null), either('serviceId', m.serviceId), either('vendorId', m.vendorId)],
+      },
+    });
+    const score = (r: { customerId: string | null; serviceId: string | null; vendorId: string | null }) => (r.customerId ? 4 : 0) + (r.serviceId ? 2 : 0) + (r.vendorId ? 1 : 0);
+    return rules.sort((a, b) => score(b) - score(a) || b.effectiveFrom.getTime() - a.effectiveFrom.getTime())[0] ?? null;
+  }
+
+  /**
+   * FSC % for one side. Order: a customer's own contract FSC (or the vendor
+   * contract's for purchase) > FSC master > the general tariff's FSC > vendor fuel table.
+   */
+  async fscPercent(side: 'SALES' | 'PURCHASE', contract: { customerId?: string | null; fscPercent: unknown }, m: { customerId?: string; serviceId: string; vendorId: string; at: Date }) {
+    const own = contract.fscPercent != null && (side === 'PURCHASE' || !!contract.customerId);
+    if (own) return D(contract.fscPercent as any);
+    const rule = await this.fscRule(side, m);
+    if (rule) return D(rule.percent);
+    if (contract.fscPercent != null) return D(contract.fscPercent as any);
+    return D(await this.vendorFsc(m.vendorId, m.at));
+  }
+
+  /** Every vendor's purchase rate side by side for one destination and weight. */
+  async vendorCompare(b: z.infer<typeof VendorCompareSchema>) {
+    const at = b.date ?? new Date();
+    const zones = await this.prisma.zoneCountry.findMany({ where: { countryCode: b.destCountry }, select: { zoneId: true } });
+    if (!zones.length) return [];
+    const contracts = await this.prisma.rateContract.findMany({
+      where: {
+        kind: 'VENDOR', active: true, serviceId: b.serviceId, vendorId: b.vendorId ?? { not: null }, destZoneId: { in: zones.map((z) => z.zoneId) },
+        docType: { in: ['ALL', b.docType] }, effectiveFrom: { lte: at }, OR: [{ effectiveTo: null }, { effectiveTo: { gte: at } }],
+        service: { active: true },
+      },
+      include: { slabs: true, charges: true, service: true, vendor: { select: { id: true, code: true, name: true } } },
+      orderBy: { effectiveFrom: 'desc' },
+    });
+    // newest contract per service + vendor
+    const seen = new Set<string>();
+    const rows = [];
+    for (const c of contracts) {
+      const key = `${c.serviceId}:${c.vendorId}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const weights = computeWeights({
+        boxes: b.boxes, actualWeight: b.actualWeight, volumetricDivisor: c.service.volumetricDivisor, rounding: c.service.weightRounding,
+        multiplier: 1, volDiscountPercent: 0, halfWeight: false, lineWise: false, consignerWeight: b.consignerWeight, addWeight: b.addWeight,
+      });
+      const base = { serviceId: c.serviceId, serviceCode: c.service.code, serviceName: c.service.name, vendor: c.vendor, contractId: c.id, chargeableWeight: weights.chargeableWeight };
+      if (weights.chargeableWeight.lte(0)) return [];
+      try {
+        const fsc = await this.fscPercent('PURCHASE', c, { serviceId: c.serviceId, vendorId: c.vendorId!, at });
+        const r = computeRate({ ...(c as any), fscPercent: fsc }, weights, 0);
+        rows.push({ ...base, freight: r.freight, fscPercent: r.fscPercent, fuelSurcharge: r.fuelSurcharge, otherCharges: r.otherCharges, total: r.taxableAmount, perKg: money(r.taxableAmount.div(weights.chargeableWeight)) });
+      } catch (e) {
+        if (e instanceof RateError) rows.push({ ...base, error: e.message });
+        else throw e;
+      }
+    }
+    return rows.sort((x: any, y: any) => (x.total?.toNumber() ?? Infinity) - (y.total?.toNumber() ?? Infinity));
   }
 
   /**
@@ -202,15 +295,18 @@ export class RatesService {
     const vendorId = (await this.rules.mappedVendor(ctx)) ?? service.vendorId;
     ctx.vendorId = vendorId;
     result.vendorId = vendorId;
-    const fsc = await this.vendorFsc(service.vendorId, input.at);
     const q = { serviceId: service.id, destCountry: input.destCountry, docType: input.docType, at: input.at };
     try {
       const sale = await this.findContract('CUSTOMER', { ...q, customerId: input.customerId });
-      if (sale) result.sale = await this.withModifiers({ ...computeRate(sale as any, weights, fsc), contractId: sale.id }, ctx, 'SALES');
-      else result.error = 'No sale rate contract for this customer, service and destination';
-      const purchaseFsc = vendorId === service.vendorId ? fsc : await this.vendorFsc(vendorId, input.at);
+      if (sale) {
+        const fsc = await this.fscPercent('SALES', sale, { customerId: input.customerId, serviceId: service.id, vendorId: service.vendorId, at: input.at });
+        result.sale = await this.withModifiers({ ...computeRate({ ...(sale as any), fscPercent: fsc }, weights, 0), contractId: sale.id }, ctx, 'SALES');
+      } else result.error = 'No sale rate contract for this customer, service and destination';
       const purchase = await this.findContract('VENDOR', { ...q, vendorId });
-      if (purchase) result.purchase = await this.withModifiers({ ...computeRate(purchase as any, weights, purchaseFsc), contractId: purchase.id }, ctx, 'PURCHASE');
+      if (purchase) {
+        const fsc = await this.fscPercent('PURCHASE', purchase, { serviceId: service.id, vendorId, at: input.at });
+        result.purchase = await this.withModifiers({ ...computeRate({ ...(purchase as any), fscPercent: fsc }, weights, 0), contractId: purchase.id }, ctx, 'PURCHASE');
+      }
     } catch (e) {
       if (e instanceof RateError) result.error = e.message;
       else throw e;
@@ -239,6 +335,59 @@ export class RatesController {
     return quotes
       .map((q) => (showPurchase ? q : { ...q, purchase: undefined }))
       .sort((a, b) => (a.sale?.taxableAmount.toNumber() ?? Infinity) - (b.sale?.taxableAmount.toNumber() ?? Infinity));
+  }
+
+  @Post('vendor-compare')
+  @RequirePermission('awb.vendor:view')
+  vendorCompare(@ZodBody(VendorCompareSchema) b: z.infer<typeof VendorCompareSchema>) {
+    return this.rates.vendorCompare(b);
+  }
+
+  @Get('fsc')
+  @RequirePermission('contracts:view')
+  async fscList(@ZodQuery(FscListSchema) q: z.infer<typeof FscListSchema>, @CurrentUser() u: AuthUser) {
+    const where: Prisma.FscRuleWhereInput = {
+      side: hasPermission(u.permissions, 'awb.vendor:view') ? q.side : 'SALES',
+      customerId: q.customerId, serviceId: q.serviceId, vendorId: q.vendorId,
+      active: q.active ? q.active === 'true' : undefined,
+      ...(q.on ? { effectiveFrom: { lte: istEnd(q.on) }, OR: [{ effectiveTo: null }, { effectiveTo: { gte: istStart(q.on) } }] } : {}),
+    };
+    const rows = await this.prisma.fscRule.findMany({ where, orderBy: [{ side: 'asc' }, { effectiveFrom: 'desc' }], take: 1000 });
+    const ids = (k: 'customerId' | 'serviceId' | 'vendorId') => [...new Set(rows.map((r) => r[k]).filter((x): x is string => !!x))];
+    const [cs, ss, vs] = await Promise.all([
+      this.prisma.customer.findMany({ where: { id: { in: ids('customerId') } }, select: { id: true, code: true, name: true } }),
+      this.prisma.service.findMany({ where: { id: { in: ids('serviceId') } }, select: { id: true, code: true } }),
+      this.prisma.vendor.findMany({ where: { id: { in: ids('vendorId') } }, select: { id: true, code: true } }),
+    ]);
+    const m = new Map<string, any>([...cs, ...ss, ...vs].map((x) => [x.id, x]));
+    return rows.map((r) => ({ ...r, customer: r.customerId ? m.get(r.customerId) ?? null : null, service: r.serviceId ? m.get(r.serviceId) ?? null : null, vendor: r.vendorId ? m.get(r.vendorId) ?? null : null }));
+  }
+
+  @Post('fsc')
+  @RequirePermission('contracts:create')
+  async fscCreate(@ZodBody(FscSchema) b: z.infer<typeof FscSchema>, @CurrentUser() u: AuthUser) {
+    const r = await this.prisma.fscRule.create({ data: { ...b, createdById: u.id } });
+    await audit(this.prisma, u.id, 'fsc', r.id, 'create', b);
+    return r;
+  }
+
+  @Patch('fsc/:id')
+  @RequirePermission('contracts:update')
+  async fscUpdate(@Param('id') id: string, @ZodBody(FscSchema) b: z.infer<typeof FscSchema>, @CurrentUser() u: AuthUser) {
+    if (!(await this.prisma.fscRule.findUnique({ where: { id } }))) throw new NotFoundException('FSC not found');
+    const r = await this.prisma.fscRule.update({ where: { id }, data: b });
+    await audit(this.prisma, u.id, 'fsc', id, 'update', b);
+    return r;
+  }
+
+  @Delete('fsc/:id')
+  @RequirePermission('contracts:delete')
+  async fscDelete(@Param('id') id: string, @CurrentUser() u: AuthUser) {
+    const r = await this.prisma.fscRule.findUnique({ where: { id } });
+    if (!r) throw new NotFoundException('FSC not found');
+    await this.prisma.fscRule.delete({ where: { id } });
+    await audit(this.prisma, u.id, 'fsc', id, 'delete', { percent: r.percent, side: r.side });
+    return { ok: true };
   }
 
   @Get('contracts')
