@@ -33,6 +33,8 @@ model Company {
   customsSettings Json      @default("{}")
   // Tally ledger names and voucher types for the export (see tally module).
   tallySettings Json          @default("{}")
+  // GST e-invoicing: { enabled, from, autoGenerate, thirtyDayRule, pincode, city }
+  einvoiceSettings Json       @default("{}")
   active    Boolean         @default(true)
   createdAt DateTime        @default(now())
   updatedAt DateTime        @updatedAt
@@ -715,6 +717,7 @@ model Invoice {
   shipments     Shipment[]
   allocations   ReceiptAllocation[]
   notes         CustomerNote[]
+  einvoice      EInvoice?
 }
 
 // ---------------------------------------------------------------------------
@@ -951,6 +954,7 @@ model CustomerNote {
   tallyExportedAt DateTime? // set when included in a Tally export
   createdById   String?
   createdAt     DateTime    @default(now())
+  einvoice      EInvoice?
 
   @@index([customerId, noteDate])
 }
@@ -1501,4 +1505,32 @@ model ShipmentComment {
   createdAt  DateTime @default(now())
 
   @@index([shipmentId, createdAt])
+}
+
+/**
+ * GST e-invoice (IRN) for a tax invoice or a credit / debit note, from the
+ * Invoice Registration Portal through a GSP (or the sandbox until we have one).
+ */
+model EInvoice {
+  id             String        @id @default(cuid())
+  docType        String // INV | CRN | DBN
+  invoiceId      String?       @unique
+  invoice        Invoice?      @relation(fields: [invoiceId], references: [id])
+  noteId         String?       @unique
+  note           CustomerNote? @relation(fields: [noteId], references: [id])
+  status         String // GENERATED | CANCELLED | FAILED
+  mode           String // SANDBOX | GSP
+  irn            String?       @unique
+  ackNo          String?
+  ackDate        DateTime?
+  signedQrCode   String?
+  signedInvoice  String?
+  payload        Json?
+  error          String?
+  cancelledAt    DateTime?
+  cancelReason   String?
+  cancelRemark   String?
+  createdById    String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
 }

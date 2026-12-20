@@ -3,12 +3,13 @@
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import Shell from '@/components/Shell';
+import EInvoicePanel from '@/components/EInvoicePanel';
 import { Badge, ErrorBox, useAction, useApi } from '@/components/ui';
 import { api, can, fmt, openFile } from '@/lib/api';
 
 export default function InvoicePage() {
   const { id } = useParams<{ id: string }>();
-  const { data: inv, error, setData } = useApi<any>(`/invoices/${id}`);
+  const { data: inv, error, setData, reload } = useApi<any>(`/invoices/${id}`);
   const act = useAction();
   if (!inv) return <Shell><ErrorBox error={error} /></Shell>;
   return (
@@ -26,6 +27,7 @@ export default function InvoicePage() {
         )}
       </div>
       <ErrorBox error={act.error} />
+      <EInvoicePanel kind="invoice" id={inv.id} key={inv.status} onChange={() => void reload()} />
       <div className="panel inv-head">
         <section>
           <div className="inv-label">Bill to</div>

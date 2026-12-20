@@ -8,6 +8,7 @@ import { ZodBody, ZodQuery } from '../common/zod';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { computeGst } from '../rates/rate-engine';
+import { EInvoiceModule, EInvoiceService } from '../einvoice/einvoice.module';
 
 const PeriodSchema = z.object({
   customerId: z.string(),
@@ -23,7 +24,10 @@ const norm = (s?: string | null) => (s ?? '').trim().toLowerCase();
 
 @Injectable()
 export class InvoicesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly einvoice: EInvoiceService,
+  ) {}
 
   private unbilledWhere(p: z.infer<typeof PeriodSchema>): Prisma.ShipmentWhereInput {
     return {
@@ -99,6 +103,7 @@ export class InvoicesService {
       return inv;
     });
     await audit(this.prisma, user.id, 'invoice', invoice.id, 'create');
+    await this.einvoice.autoGenerate('invoice', invoice.id, user);
     return this.get(invoice.id);
   }
 
@@ -108,6 +113,7 @@ export class InvoicesService {
       include: {
         company: true,
         customer: true,
+        einvoice: { select: { status: true, irn: true, ackNo: true, ackDate: true, mode: true, error: true } },
         shipments: {
           orderBy: { bookingDate: 'asc' },
           select: { id: true, awbNo: true, bookingDate: true, forwardingNo: true, destCountry: true, destCity: true, pieces: true, chargeableWeight: true, freight: true, fuelSurcharge: true, otherCharges: true, discount: true, nonTaxableAmount: true, taxableAmount: true, service: { select: { code: true, name: true } } },
@@ -126,6 +132,7 @@ export class InvoicesService {
       this.prisma.customerNote.count({ where: { invoiceId: inv.id, status: 'ACTIVE' } }),
     ]);
     if (paid || notes) throw new BadRequestException('Receipts or credit/debit notes are linked to this invoice. Cancel those first.');
+    if (await this.einvoice.hasActiveIrn('invoice', inv.id)) throw new BadRequestException('This invoice has an IRN. Cancel the IRN first (within 24 hours of generation), or issue a credit note.');
     await this.prisma.$transaction([
       this.prisma.shipment.updateMany({ where: { invoiceId: inv.id }, data: { invoiceId: null } }),
       // Number is kept (no gaps in GST series); the invoice stays as CANCELLED.
@@ -140,7 +147,9 @@ const esc = (v: unknown) =>
   String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 const inr = (v: unknown) => Number(v ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-export function invoiceHtml(inv: Awaited<ReturnType<InvoicesService['get']>>) {
+export type IrnBlock = { irn: string; ackNo: string; ackDate: Date; qrSvg: string; sandbox: boolean } | null;
+
+export function invoiceHtml(inv: Awaited<ReturnType<InvoicesService['get']>>, irn: IrnBlock = null) {
   const rows = inv.shipments
     .map(
       (s, i) => `<tr><td>${i + 1}</td><td>${esc(s.awbNo)}</td><td>${s.bookingDate.toISOString().slice(0, 10)}</td><td>${esc(s.service.code)}</td><td>${esc(s.destCity ?? '')} ${esc(s.destCountry)}</td><td class=r>${s.pieces}</td><td class=r>${esc(s.chargeableWeight)}</td><td class=r>${inr(s.freight)}</td><td class=r>${inr(s.fuelSurcharge)}</td><td class=r>${inr(s.otherCharges)}</td><td class=r>${Number(s.discount) ? inr(s.discount) : ''}</td><td class=r>${inr(s.taxableAmount)}</td></tr>`,
@@ -151,10 +160,11 @@ export function invoiceHtml(inv: Awaited<ReturnType<InvoicesService['get']>>) {
   return `<!doctype html><html><head><meta charset=utf-8><title>${esc(inv.invoiceNo)}</title><style>
 body{font:12px/1.4 system-ui,sans-serif;margin:24px;color:#111}h1{font-size:18px;margin:0}table{border-collapse:collapse;width:100%;margin-top:12px}
 th,td{border:1px solid #bbb;padding:4px 6px;text-align:left}th{background:#f2f2f2}.r{text-align:right}.grid{display:flex;justify-content:space-between;gap:24px;margin-top:12px}
-.cancel{color:#b00;font-weight:700;font-size:16px}@media print{body{margin:8mm}}</style></head><body>
+.cancel{color:#b00;font-weight:700;font-size:16px}.irn{display:flex;gap:10px;align-items:flex-start;font-size:11px;max-width:420px;word-break:break-all}.irn .cancel{font-size:11px}.qr svg{width:110px;height:110px}@media print{body{margin:8mm}}</style></head><body>
 <h1>${esc(c.name)}</h1><div>${esc(c.address ?? '')}<br>GSTIN: ${esc(c.gstin ?? '-')} · State: ${esc(c.state)}</div>
 ${inv.status === 'CANCELLED' ? '<p class=cancel>CANCELLED</p>' : ''}
 <div class=grid><div><b>Bill to</b><br>${esc(cu.name)} (${esc(cu.code)})<br>${esc(cu.address ?? '')} ${esc(cu.city ?? '')}<br>GSTIN: ${esc(cu.gstin ?? '-')} · State: ${esc(cu.state ?? '-')}</div>
+${irn ? `<div class=irn><div class=qr>${irn.qrSvg}</div><div>IRN: <b>${esc(irn.irn)}</b><br>Ack no.: ${esc(irn.ackNo)} · Ack date: ${irn.ackDate.toISOString().slice(0, 10)}${irn.sandbox ? '<br><b class=cancel>SANDBOX IRN: test only, not reported to GST</b>' : ''}</div></div>` : ''}
 <div><b>Tax Invoice</b><br>No: ${esc(inv.invoiceNo)}<br>Date: ${inv.invoiceDate.toISOString().slice(0, 10)}<br>Period: ${inv.periodFrom.toISOString().slice(0, 10)} to ${inv.periodTo.toISOString().slice(0, 10)}<br>SAC: 996812 (courier services)</div></div>
 <table><thead><tr><th>#</th><th>AWB</th><th>Date</th><th>Service</th><th>Destination</th><th class=r>Pcs</th><th class=r>Chg Wt</th><th class=r>Freight</th><th class=r>FSC</th><th class=r>Other</th><th class=r>Disc.</th><th class=r>Taxable</th></tr></thead><tbody>${rows}</tbody></table>
 <table style="width:40%;margin-left:auto"><tr><td>Taxable value</td><td class=r>${inr(inv.taxableAmount)}</td></tr>
@@ -170,6 +180,7 @@ export class InvoicesController {
   constructor(
     private readonly svc: InvoicesService,
     private readonly prisma: PrismaService,
+    private readonly einvoice: EInvoiceService,
   ) {}
 
   @Get()
@@ -200,7 +211,8 @@ export class InvoicesController {
   @RequirePermission('invoice:view')
   async print(@Param('id') id: string, @Res() res: Response) {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.send(invoiceHtml(await this.svc.get(id)));
+    const inv = await this.svc.get(id);
+    res.send(invoiceHtml(inv, await this.einvoice.printBlock('invoice', inv.id)));
   }
 
   @Post(':id/cancel')
@@ -210,5 +222,5 @@ export class InvoicesController {
   }
 }
 
-@Module({ providers: [InvoicesService], controllers: [InvoicesController], exports: [InvoicesService] })
+@Module({ imports: [EInvoiceModule], providers: [InvoicesService], controllers: [InvoicesController], exports: [InvoicesService] })
 export class InvoicesModule {}

@@ -9,6 +9,7 @@ import { nextNumber } from '../common/sequence';
 import { ZodBody, ZodQuery } from '../common/zod';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { EInvoiceModule, EInvoiceService } from '../einvoice/einvoice.module';
 import { computeGst } from '../rates/rate-engine';
 import { moveWallet } from '../wallet/ledger';
 import { ageing, LedgerEntry, statement } from './ledger';
@@ -98,7 +99,10 @@ export async function customerExposure(db: Tx | PrismaService, customerId: strin
 
 @Injectable()
 export class AccountsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly einvoice: EInvoiceService,
+  ) {}
 
   private async customerCompany(customerId: string, companyId?: string) {
     const customer = await this.prisma.customer.findUnique({ where: { id: customerId }, include: { billingCompany: true } });
@@ -198,13 +202,14 @@ export class AccountsService {
       });
     });
     await audit(this.prisma, user.id, 'note', note.id, 'create');
+    await this.einvoice.autoGenerate('note', note.id, user);
     return this.getNote(note.id);
   }
 
   async getNote(id: string) {
     const n = await this.prisma.customerNote.findFirst({
       where: { OR: [{ id }, { noteNo: id }] },
-      include: { customer: true, company: true, invoice: { select: { id: true, invoiceNo: true, invoiceDate: true } } },
+      include: { customer: true, company: true, invoice: { select: { id: true, invoiceNo: true, invoiceDate: true } }, einvoice: { select: { status: true, irn: true, ackNo: true, ackDate: true, mode: true, error: true } } },
     });
     if (!n) throw new NotFoundException('Note not found');
     return n;
@@ -213,6 +218,7 @@ export class AccountsService {
   async cancelNote(id: string, reason: string, user: AuthUser) {
     const n = await this.getNote(id);
     if (n.status === 'CANCELLED') throw new BadRequestException('Already cancelled');
+    if (await this.einvoice.hasActiveIrn('note', n.id)) throw new BadRequestException('This note has an IRN. Cancel the IRN first (within 24 hours of generation).');
     if (n.kind === 'DEBIT' && n.invoiceId) {
       // Taking a debit note away must not leave the invoice over-paid.
       const [o] = await invoiceOutstanding(this.prisma, { id: n.invoiceId });
@@ -338,6 +344,6 @@ export class AccountsController {
   }
 }
 
-@Module({ providers: [AccountsService], controllers: [ReceiptsController, NotesController, AccountsController], exports: [AccountsService] })
+@Module({ imports: [EInvoiceModule], providers: [AccountsService], controllers: [ReceiptsController, NotesController, AccountsController], exports: [AccountsService] })
 export class AccountsModule {}
 
