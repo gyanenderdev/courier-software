@@ -1,0 +1,114 @@
+/**
+ * Permission catalogue. A role holds a list of these keys; "*" means everything.
+ * Module permissions follow "<module>:<action>", special ones are named explicitly.
+ */
+export const MODULES = [
+  'users',
+  'roles',
+  'companies',
+  'hubs',
+  'customers',
+  'vendors',
+  'services',
+  'zones',
+  'contracts',
+  'awb',
+  'tracking',
+  'manifest',
+  'invoice',
+  'reports',
+] as const;
+
+export const ACTIONS = ['create', 'update', 'view', 'delete', 'history', 'export', 'import'] as const;
+
+export const SPECIAL_PERMISSIONS = {
+  'awb.vendor:view': 'See vendor, purchase rate and carrier details on an AWB',
+  'awb.vendor:edit': 'Change the vendor/service after booking',
+  'awb.weight:edit_after_inscan': 'Edit weight after in-scan',
+  'awb:inscan': 'In-scan shipments at hub',
+  'awb:unlock': 'Edit an AWB that is invoiced or manifested',
+  'awb:carrier_book': 'Push an AWB to the carrier / aggregator API',
+  'awb.label:reprint': 'Reprint label',
+  'manifest:unlock': 'Reopen a closed manifest',
+  'invoice:unlock': 'Cancel / unlock an invoice',
+  'reports:profitability': 'See profit (sale - purchase) reports',
+} as const;
+
+export type Module = (typeof MODULES)[number];
+export type Action = (typeof ACTIONS)[number];
+
+export function allPermissionKeys(): string[] {
+  const keys: string[] = [];
+  for (const m of MODULES) for (const a of ACTIONS) keys.push(`${m}:${a}`);
+  return [...keys, ...Object.keys(SPECIAL_PERMISSIONS)];
+}
+
+export function hasPermission(granted: readonly string[], required: string): boolean {
+  if (granted.includes('*')) return true;
+  if (granted.includes(required)) return true;
+  // "awb:*" grants every awb action
+  const [mod] = required.split(':');
+  return granted.includes(`${mod}:*`);
+}
+
+const crud = (m: Module, actions: Action[] = ['create', 'update', 'view']) => actions.map((a) => `${m}:${a}`);
+const view = (...ms: Module[]) => ms.map((m) => `${m}:view`);
+
+/** Default roles, matching the 11 roles in the current system. Editable after seeding. */
+export const DEFAULT_ROLES: Record<string, { description: string; permissions: string[] }> = {
+  Superadmin: { description: 'Everything', permissions: ['*'] },
+  Director: {
+    description: 'Full business access, no user admin',
+    permissions: [
+      'awb:*', 'manifest:*', 'invoice:*', 'tracking:*', 'contracts:*', 'customers:*', 'vendors:*',
+      'services:*', 'zones:*', 'hubs:*', 'companies:*', 'reports:*', 'users:view', 'roles:view',
+      ...Object.keys(SPECIAL_PERMISSIONS),
+    ],
+  },
+  Manager: {
+    description: 'Operations + billing manager',
+    permissions: [
+      'awb:*', 'manifest:*', 'invoice:*', 'tracking:*', 'contracts:*', 'customers:*', 'reports:*',
+      ...view('vendors', 'services', 'zones', 'hubs', 'companies', 'users'),
+      'awb.vendor:view', 'awb.vendor:edit', 'awb.weight:edit_after_inscan', 'awb:inscan', 'awb:unlock',
+      'awb:carrier_book', 'awb.label:reprint', 'manifest:unlock', 'reports:profitability',
+    ],
+  },
+  Supervisor: {
+    description: 'Hub supervisor',
+    permissions: [
+      ...crud('awb'), 'awb:export', ...crud('manifest'), 'manifest:export', ...crud('tracking'),
+      ...view('customers', 'services', 'zones', 'hubs', 'reports'),
+      'awb.vendor:view', 'awb:inscan', 'awb.weight:edit_after_inscan', 'awb:carrier_book', 'awb.label:reprint',
+    ],
+  },
+  Operation: {
+    description: 'Operations staff',
+    permissions: [
+      ...crud('awb'), ...crud('manifest'), ...crud('tracking'),
+      ...view('customers', 'services', 'zones', 'hubs'),
+      'awb.vendor:view', 'awb:inscan', 'awb:carrier_book', 'awb.label:reprint',
+    ],
+  },
+  'Data Entry': {
+    description: 'Books AWBs',
+    permissions: [...crud('awb'), 'tracking:view', ...view('customers', 'services', 'zones', 'hubs')],
+  },
+  Billing: {
+    description: 'Invoicing and rates',
+    permissions: [
+      'awb:view', 'awb:export', ...crud('invoice'), 'invoice:export', ...crud('contracts'),
+      ...view('customers', 'services', 'zones', 'vendors', 'companies', 'reports'), 'awb.vendor:view',
+    ],
+  },
+  Sales: {
+    description: 'Customers and rate quotes',
+    permissions: [...crud('customers'), 'contracts:view', 'awb:view', 'tracking:view', ...view('services', 'zones', 'reports')],
+  },
+  'Customer Services': {
+    description: 'Tracking and customer queries',
+    permissions: ['awb:view', ...crud('tracking'), 'customers:view', 'invoice:view'],
+  },
+  'Pick Up Boy': { description: 'Field pickup', permissions: ['awb:view', 'tracking:create', 'tracking:view'] },
+  'Delivery Boy': { description: 'Field delivery', permissions: ['awb:view', 'tracking:create', 'tracking:view'] },
+};

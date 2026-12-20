@@ -1,0 +1,27 @@
+import { Controller, Get, Module } from '@nestjs/common';
+import { AuthModule } from './auth/auth.module';
+import { Public } from './auth/decorators';
+import { CarriersModule } from './carriers/carriers.service';
+import { InvoicesModule } from './invoices/invoices.module';
+import { ManifestsModule } from './manifests/manifests.module';
+import { MastersModule } from './masters/masters.module';
+import { PrismaModule } from './prisma/prisma.service';
+import { RatesModule } from './rates/rates.module';
+import { ShipmentsModule } from './shipments/shipments.module';
+import { TrackingModule } from './tracking/tracking.module';
+import { UsersModule } from './users/users.module';
+
+@Controller()
+class HealthController {
+  @Public()
+  @Get('health')
+  health() {
+    return { ok: true };
+  }
+}
+
+@Module({
+  imports: [PrismaModule, AuthModule, UsersModule, MastersModule, CarriersModule, RatesModule, ShipmentsModule, TrackingModule, ManifestsModule, InvoicesModule],
+  controllers: [HealthController],
+})
+export class AppModule {}

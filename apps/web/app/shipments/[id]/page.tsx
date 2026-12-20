@@ -1,0 +1,180 @@
+'use client';
+
+import Link from 'next/link';
+import { useParams, useSearchParams } from 'next/navigation';
+import { FormEvent, Fragment, Suspense, useState } from 'react';
+import Shell from '@/components/Shell';
+import { Badge, ErrorBox, useAction, useApi } from '@/components/ui';
+import { api, can, fmt, openFile } from '@/lib/api';
+
+const EVENT_CODES = ['PICKED_UP', 'IN_TRANSIT', 'CUSTOMS', 'ARRIVED', 'OUT_FOR_DELIVERY', 'DELIVERED', 'ON_HOLD', 'RTO', 'OTHER'];
+
+function Addr({ a }: { a: any }) {
+  return (
+    <div>
+      <b>{a.name}</b>{a.company ? `, ${a.company}` : ''}
+      <br />{a.line1}{a.line2 ? `, ${a.line2}` : ''}
+      <br />{a.city} {a.state} {a.pincode} {a.country}
+      <br /><span className="muted">{a.phone} {a.email}</span>
+      {a.taxId && <><br /><span className="muted">Tax/KYC: {a.taxId}</span></>}
+    </div>
+  );
+}
+
+function Detail() {
+  const { id } = useParams<{ id: string }>();
+  const sp = useSearchParams();
+  const { data: s, error, reload, setData } = useApi<any>(`/shipments/${id}`);
+  const act = useAction();
+  const [ev, setEv] = useState({ code: 'IN_TRANSIT', description: '', location: '' });
+  const [fwd, setFwd] = useState('');
+
+  if (!s) return <ErrorBox error={error} />;
+  const sale = s.rateBreakup?.sale;
+  const purchase = s.rateBreakup?.purchase;
+
+  async function addEvent(e: FormEvent) {
+    e.preventDefault();
+    const ok = await act.run(() => api(`/tracking/shipments/${s.id}/events`, { body: { ...ev, location: ev.location || undefined } }));
+    if (ok !== undefined) {
+      setEv({ ...ev, description: '', location: '' });
+      await reload();
+    }
+  }
+
+  return (
+    <>
+      <div className="row" style={{ marginBottom: 12 }}>
+        <h1 style={{ margin: 0 }}>AWB {s.awbNo}</h1>
+        <Badge value={s.status} />
+        <div className="spacer" />
+        {s.forwardingNo && s.service?.vendor && <span className="muted">{s.service.vendor.name}: <b>{s.forwardingNo}</b></span>}
+        {can('awb:carrier_book') && !s.forwardingNo && s.status !== 'CANCELLED' && (
+          <button className="primary" disabled={act.busy} onClick={() => act.run(async () => setData(await api(`/shipments/${s.id}/carrier-book`, { method: 'POST' })))}>Book with carrier</button>
+        )}
+        {s.forwardingNo && <button onClick={() => act.run(() => openFile(`/shipments/${s.id}/label`))}>Label</button>}
+        {can('awb:delete') && !['CANCELLED', 'DELIVERED'].includes(s.status) && !s.invoice && !s.bag && (
+          <button className="danger" disabled={act.busy} onClick={() => {
+            const reason = window.prompt('Reason for cancelling this AWB?');
+            if (reason) void act.run(async () => setData(await api(`/shipments/${s.id}/cancel`, { body: { reason } })));
+          }}>Cancel AWB</button>
+        )}
+      </div>
+      {sp.get('carrierError') && <div className="error">Booking saved, but the carrier API failed: {sp.get('carrierError')}</div>}
+      <ErrorBox error={act.error} />
+      <div className="grid2">
+        <div className="panel">
+          <h2>Shipment</h2>
+          <div className="kv">
+            <div>Booking date</div><div>{fmt.dateTime(s.bookingDate)}</div>
+            <div>Customer</div><div>{s.customer.code} · {s.customer.name}</div>
+            <div>Service</div><div>{s.service.code} · {s.service.name}</div>
+            <div>Hub</div><div>{s.hub?.name ?? '–'}</div>
+            <div>Type / payment</div><div>{s.docType} · {s.paymentMode}</div>
+            <div>Reference</div><div>{s.referenceNo ?? '–'}</div>
+            <div>Pieces</div><div>{s.pieces}</div>
+            <div>Weight</div><div>Actual {Number(s.actualWeight)} · Vol {Number(s.volumetricWeight)} · <b>Chargeable {Number(s.chargeableWeight)} kg</b></div>
+            {s.inScannedAt && <><div>In-scan</div><div>{fmt.dateTime(s.inScannedAt)} {s.inScanWeight ? `(${Number(s.inScanWeight)} kg)` : ''}</div></>}
+            <div>Declared value</div><div>{s.currency} {fmt.money(s.declaredValue)}</div>
+            <div>Contents</div><div>{s.contents ?? '–'}</div>
+            <div>Bag / manifest</div><div>{s.bag ? <><Link href={`/bags/${s.bag.id}`}>{s.bag.bagNo}</Link>{s.bag.manifest && <> · <Link href={`/manifests/${s.bag.manifest.id}`}>{s.bag.manifest.manifestNo}</Link></>}</> : '–'}</div>
+            <div>Invoice</div><div>{s.invoice ? <Link href={`/invoices/${s.invoice.id}`}>{s.invoice.invoiceNo}</Link> : 'Not billed'}</div>
+          </div>
+        </div>
+        <div className="panel">
+          <h2>Charges</h2>
+          <div className="kv">
+            <div>Freight</div><div>{fmt.money(s.freight)}{sale?.minFreightApplied ? ' (minimum)' : ''}</div>
+            <div>Fuel surcharge</div><div>{fmt.money(s.fuelSurcharge)} {sale ? `(${Number(sale.fscPercent)}%)` : ''}</div>
+            {sale?.charges?.map((c: any) => <Fragment key={c.code}><div>{c.name}</div><div>{fmt.money(c.amount)}</div></Fragment>)}
+            <div><b>Taxable</b></div><div><b>₹ {fmt.money(s.taxableAmount)}</b> <span className="muted">+ GST on invoice</span></div>
+            {s.purchaseAmount !== undefined && (
+              <>
+                <div>Purchase</div><div>{s.purchaseAmount ? `₹ ${fmt.money(s.purchaseAmount)}` : '–'}</div>
+                <div>Margin</div><div>{s.purchaseAmount ? `₹ ${fmt.money(Number(s.taxableAmount) - Number(s.purchaseAmount))}` : '–'}</div>
+              </>
+            )}
+          </div>
+          {purchase === null && s.purchaseAmount !== undefined && <p className="muted">No vendor rate contract found for this service and destination.</p>}
+        </div>
+      </div>
+      <div className="grid2">
+        <div className="panel"><h2>Shipper</h2><Addr a={s.shipper} /></div>
+        <div className="panel"><h2>Consignee</h2><Addr a={s.consignee} /></div>
+      </div>
+      <div className="grid2">
+        <div className="panel">
+          <h2>Boxes</h2>
+          <table>
+            <thead><tr><th>#</th><th>L × B × H (cm)</th><th className="r">Weight</th></tr></thead>
+            <tbody>{s.boxes.map((b: any, i: number) => <tr key={b.id}><td>{i + 1}</td><td>{Number(b.length)} × {Number(b.breadth)} × {Number(b.height)}</td><td className="r">{Number(b.weight)} kg</td></tr>)}</tbody>
+          </table>
+          {s.items.length > 0 && (
+            <>
+              <h2 style={{ marginTop: 16 }}>Items</h2>
+              <table>
+                <thead><tr><th>Description</th><th>HS</th><th className="r">Qty</th><th className="r">Unit value</th></tr></thead>
+                <tbody>{s.items.map((it: any) => <tr key={it.id}><td>{it.description}</td><td>{it.hsCode}</td><td className="r">{it.quantity}</td><td className="r">{fmt.money(it.unitValue)}</td></tr>)}</tbody>
+              </table>
+            </>
+          )}
+        </div>
+        <div className="panel">
+          <h2>Tracking</h2>
+          {can('tracking:create') && s.status !== 'CANCELLED' && (
+            <form className="row" onSubmit={addEvent} style={{ marginBottom: 12 }}>
+              <label>Event<select value={ev.code} onChange={(e) => setEv({ ...ev, code: e.target.value })}>{EVENT_CODES.map((c) => <option key={c}>{c}</option>)}</select></label>
+              <label style={{ flex: 1 }}>Description<input required minLength={2} value={ev.description} onChange={(e) => setEv({ ...ev, description: e.target.value })} /></label>
+              <label>Location<input value={ev.location} onChange={(e) => setEv({ ...ev, location: e.target.value })} style={{ width: 120 }} /></label>
+              <button disabled={act.busy}>Add</button>
+            </form>
+          )}
+          <ul className="timeline">
+            {s.events.map((e: any) => (
+              <li key={e.id}>
+                <b>{e.description}</b> {e.location && <span className="muted">· {e.location}</span>}
+                <br /><span className="muted">{fmt.dateTime(e.eventAt)} · {e.code} · {e.source.toLowerCase()}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+      {can('awb.vendor:edit') && (
+        <div className="panel">
+          <h2>Forwarding number (manual vendors)</h2>
+          <form className="row" onSubmit={(e) => { e.preventDefault(); void act.run(async () => setData(await api(`/shipments/${s.id}/forwarding-no`, { method: 'PATCH', body: { forwardingNo: fwd } }))); }}>
+            <label>Forwarding no.<input value={fwd} onChange={(e) => setFwd(e.target.value)} placeholder={s.forwardingNo ?? ''} required minLength={3} /></label>
+            <button disabled={act.busy}>Save</button>
+          </form>
+        </div>
+      )}
+      {s.carrierLogs?.length > 0 && (
+        <div className="panel">
+          <h2>Carrier API log</h2>
+          <table>
+            <thead><tr><th>Time</th><th>Carrier</th><th>Operation</th><th>Result</th><th>ms</th></tr></thead>
+            <tbody>
+              {s.carrierLogs.map((l: any) => (
+                <tr key={l.id}>
+                  <td>{fmt.dateTime(l.createdAt)}</td><td>{l.carrier}</td><td>{l.operation}</td>
+                  <td>{l.success ? 'OK' : <span style={{ color: 'var(--bad)' }}>{l.error}</span>}
+                    <details><summary className="muted">request / response</summary><pre style={{ whiteSpace: 'pre-wrap', fontSize: 11 }}>{JSON.stringify({ request: l.request, response: l.response }, null, 2)}</pre></details>
+                  </td>
+                  <td>{l.durationMs}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
+  );
+}
+
+export default function ShipmentPage() {
+  return (
+    <Shell title="AWB">
+      <Suspense><Detail /></Suspense>
+    </Shell>
+  );
+}

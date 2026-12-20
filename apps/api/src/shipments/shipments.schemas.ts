@@ -1,0 +1,81 @@
+import { z } from 'zod';
+import { BoxSchema } from '../rates/rates.module';
+
+export const AddressSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  company: z.string().trim().max(120).optional(),
+  phone: z.string().trim().min(5).max(30),
+  email: z.string().trim().email().optional().or(z.literal('')),
+  line1: z.string().trim().min(1).max(200),
+  line2: z.string().trim().max(200).optional(),
+  city: z.string().trim().min(1).max(80),
+  state: z.string().trim().max(80).optional(),
+  pincode: z.string().trim().max(20).optional(),
+  country: z.string().trim().length(2).transform((s) => s.toUpperCase()),
+  taxId: z.string().trim().max(40).optional(),
+});
+
+export const ItemSchema = z.object({
+  description: z.string().trim().min(1).max(200),
+  hsCode: z.string().trim().max(20).optional(),
+  quantity: z.coerce.number().int().positive().default(1),
+  unitValue: z.coerce.number().min(0).default(0),
+});
+
+export const CreateShipmentSchema = z
+  .object({
+    awbNo: z.string().trim().regex(/^[A-Za-z0-9-]{4,30}$/).optional(), // omit to auto-generate
+    customerId: z.string(),
+    serviceId: z.string(),
+    hubId: z.string().optional(),
+    bookingDate: z.coerce.date().optional(),
+    docType: z.enum(['DOX', 'NDOX']).default('NDOX'),
+    referenceNo: z.string().trim().max(60).optional(),
+    shipper: AddressSchema,
+    consignee: AddressSchema,
+    pieces: z.coerce.number().int().positive().optional(), // defaults to number of boxes
+    actualWeight: z.coerce.number().min(0).optional(),
+    boxes: z.array(BoxSchema).default([]),
+    items: z.array(ItemSchema).default([]),
+    declaredValue: z.coerce.number().min(0).default(0),
+    currency: z.string().length(3).default('INR'),
+    contents: z.string().trim().max(300).optional(),
+    paymentMode: z.enum(['CREDIT', 'CASH', 'TOPAY']).default('CREDIT'),
+    bookWithCarrier: z.boolean().optional(),
+  })
+  .refine((s) => s.boxes.length > 0 || (s.actualWeight ?? 0) > 0, { message: 'Enter weight or at least one box', path: ['actualWeight'] });
+
+export type CreateShipmentInput = z.infer<typeof CreateShipmentSchema>;
+
+export const UpdateShipmentSchema = z.object({
+  serviceId: z.string().optional(),
+  hubId: z.string().optional(),
+  docType: z.enum(['DOX', 'NDOX']).optional(),
+  referenceNo: z.string().trim().max(60).optional(),
+  shipper: AddressSchema.optional(),
+  consignee: AddressSchema.optional(),
+  pieces: z.coerce.number().int().positive().optional(),
+  actualWeight: z.coerce.number().min(0).optional(),
+  boxes: z.array(BoxSchema).optional(),
+  items: z.array(ItemSchema).optional(),
+  declaredValue: z.coerce.number().min(0).optional(),
+  currency: z.string().length(3).optional(),
+  contents: z.string().trim().max(300).optional(),
+  paymentMode: z.enum(['CREDIT', 'CASH', 'TOPAY']).optional(),
+});
+export type UpdateShipmentInput = z.infer<typeof UpdateShipmentSchema>;
+
+export const ListShipmentsSchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(500).default(50),
+  q: z.string().trim().optional(), // AWB / forwarding / reference / consignee name
+  customerId: z.string().optional(),
+  serviceId: z.string().optional(),
+  hubId: z.string().optional(),
+  status: z.string().optional(), // comma-separated
+  destCountry: z.string().optional(),
+  from: z.coerce.date().optional(),
+  to: z.coerce.date().optional(),
+  invoiced: z.enum(['true', 'false']).optional(),
+  manifested: z.enum(['true', 'false']).optional(),
+});

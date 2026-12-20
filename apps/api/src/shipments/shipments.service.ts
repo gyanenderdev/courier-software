@@ -1,0 +1,340 @@
+import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { AuthUser } from '../auth/decorators';
+import { hasPermission } from '../auth/permissions';
+import { CarriersService } from '../carriers/carriers.service';
+import { Address, CarrierShipment } from '../carriers/types';
+import { audit } from '../common/audit';
+import { D } from '../common/money';
+import { nextNumber } from '../common/sequence';
+import { Prisma } from '../generated/prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import { RatesService } from '../rates/rates.module';
+import { CreateShipmentInput, UpdateShipmentInput } from './shipments.schemas';
+
+type Tx = Prisma.TransactionClient;
+const DEFAULT_AWB_PREFIX = process.env.AWB_PREFIX ?? 'CC';
+
+/** Fields hidden from users without awb.vendor:view. */
+const VENDOR_FIELDS = ['purchaseAmount', 'forwardingNo', 'carrierStatus', 'carrierLogs'] as const;
+
+@Injectable()
+export class ShipmentsService {
+  private readonly logger = new Logger(ShipmentsService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly rates: RatesService,
+    private readonly carriers: CarriersService,
+  ) {}
+
+  nextAwbNo(tx: Tx, prefix = DEFAULT_AWB_PREFIX): Promise<string> {
+    return nextNumber(tx, prefix, 8);
+  }
+
+  redact<T extends Record<string, any>>(shipment: T, user: AuthUser): T {
+    if (hasPermission(user.permissions, 'awb.vendor:view')) return shipment;
+    const copy: Record<string, any> = { ...shipment };
+    for (const f of VENDOR_FIELDS) delete copy[f];
+    if (copy.rateBreakup) copy.rateBreakup = { ...copy.rateBreakup, purchase: undefined };
+    return copy as T;
+  }
+
+  /** Users tied to hubs only see their hubs' shipments. */
+  hubScope(user: AuthUser): Prisma.ShipmentWhereInput {
+    if (user.permissions.includes('*') || user.hubIds.length === 0) return {};
+    return { OR: [{ hubId: { in: user.hubIds } }, { hubId: null }] };
+  }
+
+  private validateServiceRules(service: { maxPieces: number | null; maxWeightPerPiece: any; minWeightPerPiece: any; name: string }, pieces: number, boxes: { weight: number }[]) {
+    if (service.maxPieces && pieces > service.maxPieces) throw new BadRequestException(`${service.name} allows max ${service.maxPieces} pieces`);
+    for (const b of boxes) {
+      if (service.maxWeightPerPiece && D(b.weight).gt(service.maxWeightPerPiece))
+        throw new BadRequestException(`${service.name}: a box is over ${service.maxWeightPerPiece} kg`);
+      if (service.minWeightPerPiece && D(b.weight).lt(service.minWeightPerPiece))
+        throw new BadRequestException(`${service.name}: a box is under ${service.minWeightPerPiece} kg`);
+    }
+  }
+
+  private async price(input: { customerId: string; serviceId: string; destCountry: string; docType: string; actualWeight?: number; boxes: any[]; at: Date }) {
+    const q = await this.rates.quoteService(input);
+    if (!q.sale) throw new BadRequestException(q.error ?? 'No sale rate found');
+    return {
+      weights: q.weights,
+      data: {
+        actualWeight: q.weights.actualWeight,
+        volumetricWeight: q.weights.volumetricWeight,
+        chargeableWeight: q.weights.chargeableWeight,
+        freight: q.sale.freight,
+        fuelSurcharge: q.sale.fuelSurcharge,
+        otherCharges: q.sale.otherCharges,
+        taxableAmount: q.sale.taxableAmount,
+        purchaseAmount: q.purchase?.taxableAmount ?? null,
+        rateBreakup: JSON.parse(JSON.stringify({ sale: q.sale, purchase: q.purchase })),
+      },
+    };
+  }
+
+  async create(input: CreateShipmentInput, user: AuthUser) {
+    const [customer, service] = await Promise.all([
+      this.prisma.customer.findUnique({ where: { id: input.customerId } }),
+      this.prisma.service.findUnique({ where: { id: input.serviceId }, include: { vendor: true } }),
+    ]);
+    if (!customer || !customer.active) throw new BadRequestException('Customer not found or inactive');
+    if (!service || !service.active) throw new BadRequestException('Service not found or inactive');
+    if (user.customerId && user.customerId !== customer.id) throw new ForbiddenException();
+    if (input.hubId && user.hubIds.length && !user.permissions.includes('*') && !user.hubIds.includes(input.hubId)) {
+      throw new ForbiddenException('You are not assigned to this hub');
+    }
+
+    const pieces = input.pieces ?? Math.max(input.boxes.length, 1);
+    this.validateServiceRules(service, pieces, input.boxes);
+    const bookingDate = input.bookingDate ?? new Date();
+    const priced = await this.price({
+      customerId: customer.id,
+      serviceId: service.id,
+      destCountry: input.consignee.country,
+      docType: input.docType,
+      actualWeight: input.actualWeight,
+      boxes: input.boxes,
+      at: bookingDate,
+    });
+
+    const shipment = await this.prisma.$transaction(async (tx) => {
+      const awbNo = input.awbNo?.toUpperCase() ?? (await this.nextAwbNo(tx));
+      if (input.awbNo && (await tx.shipment.findUnique({ where: { awbNo } }))) {
+        throw new BadRequestException(`AWB ${awbNo} already exists`);
+      }
+      return tx.shipment.create({
+        data: {
+          awbNo,
+          bookingDate,
+          customerId: customer.id,
+          serviceId: service.id,
+          hubId: input.hubId,
+          docType: input.docType,
+          referenceNo: input.referenceNo,
+          shipper: input.shipper,
+          consignee: input.consignee,
+          originCountry: input.shipper.country,
+          destCountry: input.consignee.country,
+          destCity: input.consignee.city,
+          destPincode: input.consignee.pincode,
+          pieces,
+          declaredValue: input.declaredValue,
+          currency: input.currency,
+          contents: input.contents,
+          paymentMode: input.paymentMode,
+          createdById: user.id,
+          ...priced.data,
+          boxes: { create: input.boxes },
+          items: { create: input.items },
+          events: {
+            create: { code: 'BOOKED', description: 'Shipment booked', eventAt: bookingDate, source: 'SYSTEM', createdById: user.id },
+          },
+        },
+      });
+    });
+    await audit(this.prisma, user.id, 'shipment', shipment.id, 'create');
+
+    let carrierError: string | undefined;
+    if (input.bookWithCarrier ?? service.autoBook) {
+      try {
+        await this.bookWithCarrier(shipment.id, user);
+      } catch (e) {
+        carrierError = (e as Error).message;
+        this.logger.warn(`Carrier booking failed for ${shipment.awbNo}: ${carrierError}`);
+      }
+    }
+    const full = await this.get(shipment.id, user);
+    return carrierError ? { ...full, carrierError } : full;
+  }
+
+  async get(idOrAwb: string, user: AuthUser) {
+    const s = await this.prisma.shipment.findFirst({
+      where: { AND: [{ OR: [{ id: idOrAwb }, { awbNo: idOrAwb.toUpperCase() }] }, this.hubScope(user)] },
+      include: {
+        customer: { select: { id: true, code: true, name: true } },
+        service: { include: { vendor: { select: { id: true, code: true, name: true, carrierCode: true } } } },
+        hub: true,
+        boxes: true,
+        items: true,
+        events: { orderBy: { eventAt: 'desc' } },
+        bag: { select: { id: true, bagNo: true, manifest: { select: { id: true, manifestNo: true } } } },
+        invoice: { select: { id: true, invoiceNo: true } },
+        carrierLogs: { orderBy: { createdAt: 'desc' }, take: 20 },
+      },
+      omit: { labelData: true },
+    });
+    if (!s) throw new NotFoundException('Shipment not found');
+    if (user.customerId && s.customerId !== user.customerId) throw new NotFoundException('Shipment not found');
+    const out: Record<string, any> = this.redact(s, user);
+    if (!hasPermission(user.permissions, 'awb.vendor:view')) {
+      out.service = { id: s.service.id, code: s.service.code, name: s.service.name };
+    }
+    return out;
+  }
+
+  private assertEditable(s: { invoiceId: string | null; bagId: string | null; status: string }, user: AuthUser) {
+    if (s.status === 'CANCELLED') throw new BadRequestException('Shipment is cancelled');
+    if ((s.invoiceId || s.bagId) && !hasPermission(user.permissions, 'awb:unlock')) {
+      throw new ForbiddenException('Shipment is invoiced or bagged. Needs awb:unlock permission to edit.');
+    }
+  }
+
+  async update(id: string, input: UpdateShipmentInput, user: AuthUser) {
+    const s = await this.prisma.shipment.findUnique({ where: { id }, include: { boxes: true } });
+    if (!s) throw new NotFoundException();
+    this.assertEditable(s, user);
+    if (s.invoiceId && (input.boxes || input.actualWeight !== undefined || input.serviceId || input.consignee)) {
+      throw new BadRequestException('Shipment is already invoiced. Cancel the invoice before changing weight, service or destination.');
+    }
+    if (input.serviceId && input.serviceId !== s.serviceId && !hasPermission(user.permissions, 'awb.vendor:edit')) {
+      throw new ForbiddenException('Changing service needs awb.vendor:edit');
+    }
+    if (s.inScannedAt && (input.boxes || input.actualWeight !== undefined) && !hasPermission(user.permissions, 'awb.weight:edit_after_inscan')) {
+      throw new ForbiddenException('Weight can not be changed after in-scan');
+    }
+
+    const serviceId = input.serviceId ?? s.serviceId;
+    const consignee = (input.consignee ?? s.consignee) as unknown as Address;
+    const boxes = input.boxes ?? s.boxes.map((b) => ({ length: b.length.toNumber(), breadth: b.breadth.toNumber(), height: b.height.toNumber(), weight: b.weight.toNumber() }));
+    const service = await this.prisma.service.findUniqueOrThrow({ where: { id: serviceId } });
+    const pieces = input.pieces ?? (input.boxes ? Math.max(input.boxes.length, 1) : s.pieces);
+    this.validateServiceRules(service, pieces, boxes);
+
+    const priced = await this.price({
+      customerId: s.customerId,
+      serviceId,
+      destCountry: consignee.country,
+      docType: input.docType ?? s.docType,
+      actualWeight: input.actualWeight ?? (input.boxes ? undefined : s.inScanWeight?.toNumber() ?? s.actualWeight.toNumber()),
+      boxes,
+      at: s.bookingDate,
+    });
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      if (input.boxes) await tx.shipmentBox.deleteMany({ where: { shipmentId: id } });
+      if (input.items) await tx.shipmentItem.deleteMany({ where: { shipmentId: id } });
+      return tx.shipment.update({
+        where: { id },
+        data: {
+          serviceId,
+          hubId: input.hubId,
+          docType: input.docType,
+          referenceNo: input.referenceNo,
+          shipper: input.shipper,
+          consignee: input.consignee,
+          destCountry: consignee.country,
+          destCity: consignee.city,
+          destPincode: consignee.pincode,
+          pieces,
+          declaredValue: input.declaredValue,
+          currency: input.currency,
+          contents: input.contents,
+          paymentMode: input.paymentMode,
+          ...priced.data,
+          boxes: input.boxes ? { create: input.boxes } : undefined,
+          items: input.items ? { create: input.items } : undefined,
+        },
+      });
+    });
+    await audit(this.prisma, user.id, 'shipment', id, 'update', input);
+    return this.get(updated.id, user);
+  }
+
+  async inScan(idOrAwb: string, weight: number | undefined, user: AuthUser) {
+    const s = await this.prisma.shipment.findFirst({ where: { OR: [{ id: idOrAwb }, { awbNo: idOrAwb.toUpperCase() }] } });
+    if (!s) throw new NotFoundException('Shipment not found');
+    if (s.status === 'CANCELLED') throw new BadRequestException('Shipment is cancelled');
+    if (s.inScannedAt) throw new BadRequestException(`Already in-scanned at ${s.inScannedAt.toISOString()}`);
+    await this.prisma.shipment.update({
+      where: { id: s.id },
+      data: {
+        status: ['BOOKED', 'PICKED_UP'].includes(s.status) ? 'IN_SCANNED' : undefined,
+        inScannedAt: new Date(),
+        inScanWeight: weight,
+        events: { create: { code: 'IN_SCANNED', description: 'Received at hub', eventAt: new Date(), source: 'SYSTEM', createdById: user.id } },
+      },
+    });
+    // A heavier scale weight re-rates the shipment (until it is invoiced).
+    if (weight && D(weight).gt(s.actualWeight) && !s.invoiceId) {
+      await this.update(s.id, { actualWeight: weight }, { ...user, permissions: [...user.permissions, 'awb.weight:edit_after_inscan', 'awb:unlock'] });
+    }
+    return this.get(s.id, user);
+  }
+
+  async bookWithCarrier(id: string, user: AuthUser) {
+    const s = await this.prisma.shipment.findUnique({
+      where: { id },
+      include: { service: { include: { vendor: true } }, boxes: true, items: true },
+    });
+    if (!s) throw new NotFoundException();
+    if (s.status === 'CANCELLED') throw new BadRequestException('Shipment is cancelled');
+    if (s.forwardingNo) throw new BadRequestException(`Already booked with carrier: ${s.forwardingNo}`);
+
+    const payload: CarrierShipment = {
+      awbNo: s.awbNo,
+      bookingDate: s.bookingDate,
+      serviceCode: s.service.carrierServiceCode ?? s.service.code,
+      docType: s.docType === 'DOX' ? 'DOX' : 'NDOX',
+      shipper: s.shipper as unknown as Address,
+      consignee: s.consignee as unknown as Address,
+      pieces: s.pieces,
+      actualWeight: s.actualWeight.toNumber(),
+      chargeableWeight: s.chargeableWeight.toNumber(),
+      boxes: s.boxes.map((b) => ({ length: b.length.toNumber(), breadth: b.breadth.toNumber(), height: b.height.toNumber(), weight: b.weight.toNumber() })),
+      items: s.items.map((i) => ({ description: i.description, hsCode: i.hsCode ?? undefined, quantity: i.quantity, unitValue: i.unitValue.toNumber() })),
+      declaredValue: s.declaredValue.toNumber(),
+      currency: s.currency,
+      contents: s.contents ?? undefined,
+      referenceNo: s.referenceNo ?? undefined,
+    };
+    const result = await this.carriers.book(s.id, s.service, payload);
+    const label = result.labels[0];
+    await this.prisma.shipment.update({
+      where: { id },
+      data: {
+        forwardingNo: result.forwardingNo,
+        labelFormat: label?.format,
+        labelData: label?.data,
+        events: {
+          create: { code: 'CARRIER_BOOKED', description: `Booked with ${s.service.vendor.name}`, eventAt: new Date(), source: 'SYSTEM', createdById: user.id },
+        },
+      },
+    });
+    await audit(this.prisma, user.id, 'shipment', id, 'carrier_book', { forwardingNo: result.forwardingNo });
+    return this.get(id, user);
+  }
+
+  async setForwardingNo(id: string, forwardingNo: string, user: AuthUser) {
+    const s = await this.prisma.shipment.findUnique({ where: { id } });
+    if (!s) throw new NotFoundException();
+    await this.prisma.shipment.update({ where: { id }, data: { forwardingNo } });
+    await audit(this.prisma, user.id, 'shipment', id, 'forwarding_no', { from: s.forwardingNo, to: forwardingNo });
+    return this.get(id, user);
+  }
+
+  async label(id: string, user: AuthUser) {
+    const s = await this.prisma.shipment.findFirst({ where: { AND: [{ OR: [{ id }, { awbNo: id.toUpperCase() }] }, this.hubScope(user)] } });
+    if (!s) throw new NotFoundException();
+    if (!s.labelData) throw new NotFoundException('No carrier label for this shipment');
+    return { format: s.labelFormat ?? 'PDF', data: Buffer.from(s.labelData, 'base64'), awbNo: s.awbNo };
+  }
+
+  async cancel(id: string, reason: string, user: AuthUser) {
+    const s = await this.prisma.shipment.findUnique({ where: { id } });
+    if (!s) throw new NotFoundException();
+    if (s.status === 'CANCELLED') throw new BadRequestException('Already cancelled');
+    if (s.invoiceId) throw new BadRequestException('Shipment is invoiced. Cancel the invoice first.');
+    if (s.bagId) throw new BadRequestException('Remove the shipment from its bag first.');
+    await this.prisma.shipment.update({
+      where: { id },
+      data: {
+        status: 'CANCELLED',
+        events: { create: { code: 'CANCELLED', description: `Cancelled: ${reason}`, eventAt: new Date(), source: 'MANUAL', createdById: user.id } },
+      },
+    });
+    await audit(this.prisma, user.id, 'shipment', id, 'cancel', { reason });
+    return this.get(id, user);
+  }
+}

@@ -1,0 +1,78 @@
+'use client';
+
+import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
+import { useEffect, useState } from 'react';
+import { can, session, SessionUser } from '@/lib/api';
+
+const NAV: { group: string; items: { href: string; label: string; perm: string }[] }[] = [
+  { group: 'Operations', items: [
+    { href: '/', label: 'Dashboard', perm: 'awb:view' },
+    { href: '/shipments/new', label: 'New booking', perm: 'awb:create' },
+    { href: '/shipments', label: 'All AWBs', perm: 'awb:view' },
+    { href: '/inscan', label: 'In-scan', perm: 'awb:inscan' },
+    { href: '/bags', label: 'Bagging', perm: 'manifest:view' },
+    { href: '/manifests', label: 'Manifests', perm: 'manifest:view' },
+  ] },
+  { group: 'Billing', items: [
+    { href: '/invoices', label: 'Invoices', perm: 'invoice:view' },
+    { href: '/rates', label: 'Rate calculator', perm: 'contracts:view' },
+    { href: '/contracts', label: 'Rate contracts', perm: 'contracts:view' },
+  ] },
+  { group: 'Masters', items: [
+    { href: '/customers', label: 'Customers', perm: 'customers:view' },
+    { href: '/services', label: 'Vendors & services', perm: 'services:view' },
+    { href: '/users', label: 'Users & roles', perm: 'users:view' },
+  ] },
+];
+
+export default function Shell({ children, title }: { children: React.ReactNode; title?: string }) {
+  const path = usePathname();
+  const router = useRouter();
+  const [user, setUser] = useState<SessionUser | null>(null);
+
+  useEffect(() => {
+    const u = session.user();
+    if (!u || !session.token()) router.replace('/login');
+    else setUser(u);
+  }, [router]);
+
+  useEffect(() => {
+    if (title) document.title = `${title} · Courier Admin`;
+  }, [title]);
+
+  if (!user) return null;
+  const active = (href: string) => (href === '/' ? path === '/' : path === href || (path.startsWith(href + '/') && href !== '/shipments') || (href === '/shipments' && /^\/shipments\/(?!new)/.test(path)));
+
+  return (
+    <div className="shell">
+      <nav className="side">
+        <div className="brand">Courier Admin</div>
+        {NAV.map((g) => {
+          const items = g.items.filter((i) => can(i.perm));
+          if (!items.length) return null;
+          return (
+            <div key={g.group}>
+              <div className="group">{g.group}</div>
+              {items.map((i) => (
+                <Link key={i.href} href={i.href} className={active(i.href) ? 'on' : ''}>
+                  {i.label}
+                </Link>
+              ))}
+            </div>
+          );
+        })}
+        <div className="who">
+          {user.name}
+          <br />
+          <span className="muted">{user.role}</span>
+          <br />
+          <button className="link" style={{ color: '#9cc8e8', marginTop: 6 }} onClick={() => { session.clear(); router.replace('/login'); }}>
+            Log out
+          </button>
+        </div>
+      </nav>
+      <main className="main">{children}</main>
+    </div>
+  );
+}

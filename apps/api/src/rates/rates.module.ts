@@ -1,0 +1,226 @@
+import { BadRequestException, Controller, Get, Injectable, Module, NotFoundException, Param, Patch, Post } from '@nestjs/common';
+import { z } from 'zod';
+import { AuthUser, CurrentUser, RequirePermission } from '../auth/decorators';
+import { hasPermission } from '../auth/permissions';
+import { audit } from '../common/audit';
+import { ZodBody, ZodQuery } from '../common/zod';
+import { PrismaService } from '../prisma/prisma.service';
+import { Box, computeRate, computeWeights, RateError, RateResult, WeightResult } from './rate-engine';
+
+export const BoxSchema = z.object({
+  length: z.coerce.number().min(0),
+  breadth: z.coerce.number().min(0),
+  height: z.coerce.number().min(0),
+  weight: z.coerce.number().min(0),
+});
+
+const QuoteSchema = z.object({
+  customerId: z.string(),
+  serviceId: z.string().optional(), // omit to quote every service that has a rate
+  destCountry: z.string().length(2).transform((s) => s.toUpperCase()),
+  docType: z.enum(['DOX', 'NDOX']).default('NDOX'),
+  actualWeight: z.coerce.number().min(0).optional(),
+  boxes: z.array(BoxSchema).default([]),
+  date: z.coerce.date().optional(),
+});
+
+const SlabSchema = z.object({
+  fromWeight: z.coerce.number().min(0),
+  toWeight: z.coerce.number().positive(),
+  type: z.enum(['FLAT', 'PER_KG', 'ADDITIONAL']),
+  rate: z.coerce.number().min(0),
+  step: z.coerce.number().positive().optional(),
+});
+const ChargeSchema = z.object({
+  code: z.string().min(1),
+  name: z.string().min(1),
+  basis: z.enum(['FIXED', 'PER_KG', 'PERCENT']).default('FIXED'),
+  amount: z.coerce.number(),
+  applyFsc: z.boolean().default(false),
+});
+const ContractSchema = z
+  .object({
+    name: z.string().min(1),
+    kind: z.enum(['CUSTOMER', 'VENDOR']),
+    customerId: z.string().optional().nullable(),
+    vendorId: z.string().optional().nullable(),
+    serviceId: z.string(),
+    destZoneId: z.string(),
+    basis: z.enum(['WEIGHT', 'BOX']).default('WEIGHT'),
+    docType: z.enum(['ALL', 'DOX', 'NDOX']).default('ALL'),
+    currency: z.string().default('INR'),
+    minFreight: z.coerce.number().min(0).default(0),
+    fscPercent: z.coerce.number().min(0).max(100).optional().nullable(),
+    effectiveFrom: z.coerce.date(),
+    effectiveTo: z.coerce.date().optional().nullable(),
+    active: z.boolean().default(true),
+    slabs: z.array(SlabSchema).min(1),
+    charges: z.array(ChargeSchema).default([]),
+  })
+  .superRefine((c, ctx) => {
+    const sorted = [...c.slabs].sort((a, b) => a.fromWeight - b.fromWeight);
+    if (sorted[0].fromWeight !== 0) ctx.addIssue({ code: 'custom', path: ['slabs'], message: 'First slab must start at 0 kg' });
+    for (let i = 0; i < sorted.length; i++) {
+      if (sorted[i].toWeight <= sorted[i].fromWeight)
+        ctx.addIssue({ code: 'custom', path: ['slabs', i], message: 'toWeight must be greater than fromWeight' });
+      if (i > 0 && sorted[i].fromWeight !== sorted[i - 1].toWeight)
+        ctx.addIssue({ code: 'custom', path: ['slabs', i], message: 'Slabs must be continuous (each starts where the previous ends)' });
+    }
+    if (c.kind === 'VENDOR' && !c.vendorId) ctx.addIssue({ code: 'custom', path: ['vendorId'], message: 'Vendor contract needs vendorId' });
+  });
+type ContractInput = z.infer<typeof ContractSchema>;
+
+export interface ServiceQuote {
+  serviceId: string;
+  serviceCode: string;
+  serviceName: string;
+  weights: WeightResult;
+  sale: (RateResult & { contractId: string }) | null;
+  purchase: (RateResult & { contractId: string }) | null;
+  error?: string;
+}
+
+@Injectable()
+export class RatesService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async vendorFsc(vendorId: string, at: Date) {
+    const f = await this.prisma.fuelSurcharge.findFirst({
+      where: { vendorId, effectiveFrom: { lte: at } },
+      orderBy: { effectiveFrom: 'desc' },
+    });
+    return f?.percent ?? 0;
+  }
+
+  /**
+   * Picks the contract for a shipment. For sale rates a customer-specific
+   * contract wins over the general tariff (customerId = null).
+   */
+  async findContract(kind: 'CUSTOMER' | 'VENDOR', opts: { customerId?: string; vendorId?: string; serviceId: string; destCountry: string; docType: string; at: Date }) {
+    const zones = await this.prisma.zoneCountry.findMany({ where: { countryCode: opts.destCountry }, select: { zoneId: true } });
+    if (!zones.length) return null;
+    const base = {
+      kind,
+      active: true,
+      serviceId: opts.serviceId,
+      destZoneId: { in: zones.map((z) => z.zoneId) },
+      docType: { in: ['ALL', opts.docType] },
+      effectiveFrom: { lte: opts.at },
+      OR: [{ effectiveTo: null }, { effectiveTo: { gte: opts.at } }],
+    };
+    const include = { slabs: true, charges: true } as const;
+    const orderBy = { effectiveFrom: 'desc' } as const;
+    if (kind === 'VENDOR') return this.prisma.rateContract.findFirst({ where: { ...base, vendorId: opts.vendorId }, include, orderBy });
+    return (
+      (await this.prisma.rateContract.findFirst({ where: { ...base, customerId: opts.customerId }, include, orderBy })) ??
+      (await this.prisma.rateContract.findFirst({ where: { ...base, customerId: null }, include, orderBy }))
+    );
+  }
+
+  async quoteService(input: { customerId: string; serviceId: string; destCountry: string; docType: string; actualWeight?: number; boxes: Box[]; at: Date }): Promise<ServiceQuote> {
+    const service = await this.prisma.service.findUnique({ where: { id: input.serviceId } });
+    if (!service) throw new NotFoundException('Service not found');
+    const weights = computeWeights({
+      boxes: input.boxes,
+      actualWeight: input.actualWeight,
+      volumetricDivisor: service.volumetricDivisor,
+      rounding: service.weightRounding,
+    });
+    const result: ServiceQuote = { serviceId: service.id, serviceCode: service.code, serviceName: service.name, weights, sale: null, purchase: null };
+    if (weights.chargeableWeight.lte(0)) {
+      result.error = 'Enter weight or box dimensions';
+      return result;
+    }
+    const fsc = await this.vendorFsc(service.vendorId, input.at);
+    const q = { serviceId: service.id, destCountry: input.destCountry, docType: input.docType, at: input.at };
+    try {
+      const sale = await this.findContract('CUSTOMER', { ...q, customerId: input.customerId });
+      if (sale) result.sale = { ...computeRate(sale as any, weights, fsc), contractId: sale.id };
+      else result.error = 'No sale rate contract for this customer, service and destination';
+      const purchase = await this.findContract('VENDOR', { ...q, vendorId: service.vendorId });
+      if (purchase) result.purchase = { ...computeRate(purchase as any, weights, fsc), contractId: purchase.id };
+    } catch (e) {
+      if (e instanceof RateError) result.error = e.message;
+      else throw e;
+    }
+    return result;
+  }
+}
+
+@Controller('rates')
+export class RatesController {
+  constructor(
+    private readonly rates: RatesService,
+    private readonly prisma: PrismaService,
+  ) {}
+
+  /** Rate calculator: one service, or every active service when serviceId is omitted. */
+  @Post('quote')
+  @RequirePermission('contracts:view')
+  async quote(@ZodBody(QuoteSchema) b: z.infer<typeof QuoteSchema>, @CurrentUser() u: AuthUser) {
+    const at = b.date ?? new Date();
+    const serviceIds = b.serviceId
+      ? [b.serviceId]
+      : (await this.prisma.service.findMany({ where: { active: true }, select: { id: true } })).map((s) => s.id);
+    const quotes = await Promise.all(serviceIds.map((serviceId) => this.rates.quoteService({ ...b, serviceId, at })));
+    const showPurchase = hasPermission(u.permissions, 'awb.vendor:view');
+    return quotes
+      .map((q) => (showPurchase ? q : { ...q, purchase: undefined }))
+      .sort((a, b) => (a.sale?.taxableAmount.toNumber() ?? Infinity) - (b.sale?.taxableAmount.toNumber() ?? Infinity));
+  }
+
+  @Get('contracts')
+  @RequirePermission('contracts:view')
+  list(@ZodQuery(z.object({ kind: z.enum(['CUSTOMER', 'VENDOR']).optional(), customerId: z.string().optional(), serviceId: z.string().optional() })) q: any) {
+    return this.prisma.rateContract.findMany({
+      where: q,
+      include: { service: true, destZone: true, customer: { select: { code: true, name: true } }, vendor: { select: { code: true, name: true } } },
+      orderBy: [{ kind: 'asc' }, { effectiveFrom: 'desc' }],
+    });
+  }
+
+  @Get('contracts/:id')
+  @RequirePermission('contracts:view')
+  async get(@Param('id') id: string) {
+    const c = await this.prisma.rateContract.findUnique({ where: { id }, include: { slabs: { orderBy: { fromWeight: 'asc' } }, charges: true } });
+    if (!c) throw new NotFoundException();
+    return c;
+  }
+
+  @Post('contracts')
+  @RequirePermission('contracts:create')
+  async create(@ZodBody(ContractSchema) b: ContractInput, @CurrentUser() u: AuthUser) {
+    const { slabs, charges, ...data } = b;
+    if (data.kind === 'CUSTOMER') data.vendorId = null;
+    const c = await this.prisma.rateContract.create({
+      data: { ...data, slabs: { create: slabs }, charges: { create: charges } },
+      include: { slabs: true, charges: true },
+    });
+    await audit(this.prisma, u.id, 'contract', c.id, 'create');
+    return c;
+  }
+
+  /** Replaces the whole contract including slabs and charges. */
+  @Patch('contracts/:id')
+  @RequirePermission('contracts:update')
+  async update(@Param('id') id: string, @ZodBody(ContractSchema) b: ContractInput, @CurrentUser() u: AuthUser) {
+    const { slabs, charges, ...data } = b;
+    const c = await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.rateContract.findUnique({ where: { id } });
+      if (!existing) throw new NotFoundException();
+      if (existing.kind !== data.kind) throw new BadRequestException('Contract kind cannot change');
+      await tx.rateSlab.deleteMany({ where: { contractId: id } });
+      await tx.contractCharge.deleteMany({ where: { contractId: id } });
+      return tx.rateContract.update({
+        where: { id },
+        data: { ...data, slabs: { create: slabs }, charges: { create: charges } },
+        include: { slabs: true, charges: true },
+      });
+    });
+    await audit(this.prisma, u.id, 'contract', id, 'update');
+    return c;
+  }
+}
+
+@Module({ providers: [RatesService], controllers: [RatesController], exports: [RatesService] })
+export class RatesModule {}
