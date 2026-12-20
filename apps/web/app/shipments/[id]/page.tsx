@@ -22,6 +22,51 @@ function Addr({ a }: { a: any }) {
   );
 }
 
+const ACTION_LABEL: Record<string, string> = {
+  create: 'Booked', update: 'Edited', cancel: 'Cancelled', hold: 'Put on hold', unhold: 'Hold released', inscan: 'In-scanned',
+  forwarding_no: 'Forwarding no. set', carrier_book: 'Booked with carrier',
+};
+
+function History({ id }: { id: string }) {
+  const [open, setOpen] = useState(false);
+  const { data } = useApi<{ rows: any[] }>(open ? `/shipments/${id}/history` : null);
+  return (
+    <div className="panel">
+      <div className="row">
+        <h2 style={{ margin: 0 }}>History</h2>
+        <span className="muted">every edit, hold and status change with who did it</span>
+        <div className="spacer" />
+        <button onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Show history'}</button>
+      </div>
+      {open && data && (
+        <table style={{ marginTop: 10 }}>
+          <thead><tr><th>When</th><th>What</th><th>Details</th><th>By</th></tr></thead>
+          <tbody>
+            {data.rows.map((r, i) => (
+              <tr key={i}>
+                <td>{fmt.dateTime(r.at)}</td>
+                <td>{r.kind === 'change' ? <b>{ACTION_LABEL[r.action] ?? r.action.replace(/_/g, ' ')}</b> : <Badge value={r.action} />}</td>
+                <td className="muted">{r.kind === 'tracking' ? `${r.detail?.description ?? ''}${r.detail?.location ? ` · ${r.detail.location}` : ''}` : summary(r.detail)}</td>
+                <td>{r.by || '–'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
+function summary(d: any): string {
+  if (!d || typeof d !== 'object') return '';
+  if (d.reason) return `Reason: ${d.reason}`;
+  return Object.entries(d)
+    .filter(([, v]) => v !== null && v !== undefined && typeof v !== 'object')
+    .slice(0, 6)
+    .map(([k, v]) => `${k}: ${v}`)
+    .join(' · ');
+}
+
 function Detail() {
   const { id } = useParams<{ id: string }>();
   const sp = useSearchParams();
@@ -50,13 +95,25 @@ function Detail() {
         <Badge value={s.status} />
         <div className="spacer" />
         {s.forwardingNo && s.service?.vendor && <span className="muted">{s.service.vendor.name}: <b>{s.forwardingNo}</b></span>}
-        {can('awb:carrier_book') && !s.forwardingNo && s.status !== 'CANCELLED' && (
+        {can('awb:carrier_book') && !s.forwardingNo && !s.onHold && s.status !== 'CANCELLED' && (
           <button className="primary" disabled={act.busy} onClick={() => act.run(async () => setData(await api(`/shipments/${s.id}/carrier-book`, { method: 'POST' })))}>Book with carrier</button>
         )}
         {can('crm:create') && <Link className="button" href={`/tickets?awb=${s.awbNo}`}>Raise complaint</Link>}
         {can('customs:view') && (s.originCountry === 'IN') !== (s.destCountry === 'IN') && <Link className="button" href={`/customs/${s.awbNo}`}>Customs</Link>}
         {s.forwardingNo && <button onClick={() => act.run(() => openFile(`/shipments/${s.id}/label`))}>Label</button>}
         {s.podPath && <button onClick={() => act.run(() => openFile(`/shipments/${s.id}/pod`))}>POD</button>}
+        {can('awb:hold') && s.status !== 'CANCELLED' && !s.onHold && !s.invoice && (
+          <button disabled={act.busy} onClick={() => {
+            const reason = window.prompt('Reason for putting this AWB on hold?');
+            if (reason) void act.run(async () => setData(await api(`/shipments/${s.id}/hold`, { body: { reason } })));
+          }}>Put on hold</button>
+        )}
+        {can('awb:hold') && s.onHold && (
+          <button className="primary" disabled={act.busy} onClick={() => {
+            const reason = window.prompt('Release note (optional)', '');
+            if (reason !== null) void act.run(async () => setData(await api(`/shipments/${s.id}/unhold`, { body: { reason: reason || undefined } })));
+          }}>Release hold</button>
+        )}
         {can('awb:delete') && !['CANCELLED', 'DELIVERED'].includes(s.status) && !s.invoice && !s.bag && (
           <button className="danger" disabled={act.busy} onClick={() => {
             const reason = window.prompt('Reason for cancelling this AWB?');
@@ -64,6 +121,15 @@ function Detail() {
           }}>Cancel AWB</button>
         )}
       </div>
+      {s.onHold && (
+        <div className="hold-banner">
+          <b>On hold</b> since {fmt.dateTime(s.heldAt)}: {s.holdReason}
+          <span className="muted"> · not bagged, put on a DRS, sent to the carrier or invoiced until released</span>
+        </div>
+      )}
+      {s.status === 'CANCELLED' && s.cancelReason && (
+        <div className="hold-banner cancelled"><b>Cancelled</b> {s.cancelledAt ? `on ${fmt.dateTime(s.cancelledAt)}` : ''}: {s.cancelReason}</div>
+      )}
       {sp.get('carrierError') && <div className="error">Booking saved, but the carrier API failed: {sp.get('carrierError')}</div>}
       <ErrorBox error={act.error} />
       <div className="grid2">
@@ -153,6 +219,7 @@ function Detail() {
           </form>
         </div>
       )}
+      <History id={s.id} key={`${s.status}-${s.onHold}`} />
       {can('notifications:view') && <ShipmentAlerts shipmentId={s.id} />}
       {s.carrierLogs?.length > 0 && (
         <div className="panel">

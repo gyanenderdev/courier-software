@@ -5,7 +5,8 @@ import { CarriersService } from '../carriers/carriers.service';
 import { Address, CarrierShipment } from '../carriers/types';
 import { audit } from '../common/audit';
 import { D, money } from '../common/money';
-import { customerExposure } from '../accounts/accounts.module';
+import { customerExposure, invoiceOutstanding } from '../accounts/accounts.module';
+import { billingSettings } from '../billing/billing';
 import { nextNumber } from '../common/sequence';
 import { Prisma } from '../generated/prisma/client';
 import { settleShipment } from '../wallet/ledger';
@@ -104,7 +105,7 @@ export class ShipmentsService {
     // Prepaid customers: a normal (credit) booking is paid from the wallet.
     const paymentMode = customer.walletEnabled && input.paymentMode === 'CREDIT' ? 'WALLET' : input.paymentMode;
     if (paymentMode === 'WALLET' && !customer.walletEnabled) throw new BadRequestException(`Wallet is not switched on for ${customer.code}`);
-    await this.checkCreditLimit(customer, paymentMode, priced.data.taxableAmount, user);
+    const holdReason = await this.checkLimits(customer, paymentMode, priced.data.taxableAmount, user);
 
     const shipment = await this.prisma.$transaction(async (tx) => {
       const awbNo = input.awbNo?.toUpperCase() ?? (await this.nextAwbNo(tx));
@@ -132,6 +133,7 @@ export class ShipmentsService {
           contents: input.contents,
           paymentMode,
           createdById: user.id,
+          ...(holdReason ? { onHold: true, holdReason, heldAt: new Date() } : {}),
           ...priced.data,
           boxes: { create: input.boxes },
           items: { create: input.items },
@@ -159,17 +161,63 @@ export class ShipmentsService {
   }
 
   /**
-   * Blocks a CREDIT booking that would take the customer over their credit limit
-   * (0 = no limit). Users with accounts:credit_override can still book.
+   * Credit limit (CREDIT bookings; 0 = no limit) and aging limit (oldest unpaid
+   * invoice). Crossing either blocks the booking, or books it on hold when the
+   * customer is set to HOLD. Users with accounts:credit_override are not stopped.
+   * Returns the hold reason, if any.
    */
-  private async checkCreditLimit(customer: { id: string; code: string; creditLimit: unknown }, paymentMode: string, taxable: unknown, user: AuthUser) {
+  private async checkLimits(customer: { id: string; code: string; creditLimit: unknown; settings: unknown }, paymentMode: string, taxable: unknown, user: AuthUser): Promise<string | null> {
+    if (hasPermission(user.permissions, 'accounts:credit_override')) return null;
+    const cfg = billingSettings(customer.settings);
+    const problems: string[] = [];
     const limit = D(customer.creditLimit as any);
-    if (paymentMode !== 'CREDIT' || limit.lte(0) || hasPermission(user.permissions, 'accounts:credit_override')) return;
-    const { exposure } = await customerExposure(this.prisma, customer.id);
-    const after = exposure.add(D(taxable as any).mul(1 + Number(process.env.GST_RATE ?? 18) / 100));
-    if (after.gt(limit)) {
-      throw new BadRequestException(`Credit limit crossed for ${customer.code}: limit ${money(limit)}, outstanding + unbilled after this booking ${money(after)}. Ask accounts to collect payment or raise the limit.`);
+    if (paymentMode === 'CREDIT' && limit.gt(0)) {
+      const { exposure } = await customerExposure(this.prisma, customer.id);
+      const after = exposure.add(D(taxable as any).mul(1 + Number(process.env.GST_RATE ?? 18) / 100));
+      if (after.gt(limit)) problems.push(`Credit limit crossed for ${customer.code}: limit ${money(limit)}, outstanding + unbilled after this booking ${money(after)}`);
     }
+    if (cfg.agingLimitDays > 0 && paymentMode !== 'WALLET') {
+      const open = (await invoiceOutstanding(this.prisma, { customerId: customer.id })).filter((i) => i.outstanding.gt(0));
+      const oldest = open.reduce<Date | null>((m, i) => (!m || i.invoiceDate < m ? i.invoiceDate : m), null);
+      const age = oldest ? Math.floor((Date.now() - oldest.getTime()) / 86_400_000) : 0;
+      if (oldest && age > cfg.agingLimitDays) problems.push(`Unpaid invoice ${age} days old for ${customer.code} (limit ${cfg.agingLimitDays} days)`);
+    }
+    if (!problems.length) return null;
+    if (cfg.limitAction === 'HOLD') return problems.join('; ');
+    throw new BadRequestException(`${problems.join('; ')}. Ask accounts to collect payment or raise the limit.`);
+  }
+
+  /** Office hold: the AWB is not bagged, put on a DRS, booked with the carrier or invoiced until released. */
+  async hold(id: string, on: boolean, reason: string | undefined, user: AuthUser) {
+    const found = await this.get(id, user);
+    const s = await this.prisma.shipment.findUniqueOrThrow({ where: { id: found.id } });
+    if (s.status === 'CANCELLED') throw new BadRequestException('Shipment is cancelled');
+    if (on && s.onHold) throw new BadRequestException(`Already on hold: ${s.holdReason ?? ''}`);
+    if (!on && !s.onHold) throw new BadRequestException('Not on hold');
+    if (on && s.invoiceId) throw new BadRequestException('Already invoiced; cancel the invoice first');
+    await this.prisma.shipment.update({
+      where: { id: s.id },
+      data: on
+        ? { onHold: true, holdReason: reason, heldAt: new Date(), heldById: user.id, events: { create: { code: 'HOLD', description: `Held by office: ${reason}`, eventAt: new Date(), source: 'MANUAL', createdById: user.id } } }
+        : { onHold: false, events: { create: { code: 'RELEASED', description: `Hold released${reason ? `: ${reason}` : ''}`, eventAt: new Date(), source: 'MANUAL', createdById: user.id } } },
+    });
+    await audit(this.prisma, user.id, 'shipment', s.id, on ? 'hold' : 'unhold', { reason, previousReason: s.holdReason });
+    return this.get(s.id, user);
+  }
+
+  /** Everything that happened to an AWB: tracking events and the office audit trail, newest first. */
+  async history(id: string, user: AuthUser) {
+    const s = await this.get(id, user);
+    const logs = await this.prisma.auditLog.findMany({ where: { entity: 'shipment', entityId: s.id }, orderBy: { createdAt: 'desc' } });
+    const ids = [...new Set([...logs.map((l) => l.userId), ...(s.events as { createdById?: string | null }[]).map((e) => e.createdById)].filter(Boolean) as string[])];
+    const users = new Map((await this.prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
+    const rows = [
+      ...logs.map((l) => ({ at: l.createdAt, kind: 'change' as const, action: l.action, by: l.userId ? users.get(l.userId) ?? '' : 'System', detail: l.data })),
+      ...(s.events as { eventAt: Date; code: string; description: string; location?: string | null; source: string; createdById?: string | null }[]).map((e) => ({
+        at: e.eventAt, kind: 'tracking' as const, action: e.code, by: e.createdById ? users.get(e.createdById) ?? '' : e.source === 'CARRIER' ? 'Carrier' : 'System', detail: { description: e.description, location: e.location },
+      })),
+    ].sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
+    return { awbNo: s.awbNo, rows };
   }
 
   async get(idOrAwb: string, user: AuthUser) {
@@ -298,6 +346,7 @@ export class ShipmentsService {
       include: { service: { include: { vendor: true } }, boxes: true, items: true },
     });
     if (!s) throw new NotFoundException();
+    if (s.onHold) throw new BadRequestException(`AWB ${s.awbNo} is on hold: ${s.holdReason ?? ''}`);
     if (s.status === 'CANCELLED') throw new BadRequestException('Shipment is cancelled');
     if (s.forwardingNo) throw new BadRequestException(`Already booked with carrier: ${s.forwardingNo}`);
 
@@ -361,6 +410,10 @@ export class ShipmentsService {
         where: { id },
         data: {
           status: 'CANCELLED',
+          onHold: false,
+          cancelReason: reason,
+          cancelledAt: new Date(),
+          cancelledById: user.id,
           events: { create: { code: 'CANCELLED', description: `Cancelled: ${reason}`, eventAt: new Date(), source: 'MANUAL', createdById: user.id } },
         },
       });

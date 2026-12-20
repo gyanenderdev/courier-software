@@ -341,6 +341,14 @@ model Shipment {
   hubId            String?
   hub              Hub?            @relation(fields: [hubId], references: [id])
   status           ShipmentStatus  @default(BOOKED)
+  // Office hold: not bagged, sent out, booked with the carrier or invoiced until released.
+  onHold           Boolean         @default(false)
+  holdReason       String?
+  heldAt           DateTime?
+  heldById         String?
+  cancelReason     String?
+  cancelledAt      DateTime?
+  cancelledById    String?
   docType          String          @default("NDOX")
   referenceNo      String?
   // Shipper / consignee address blocks: { name, company, phone, email, line1, line2, city, state, pincode, country, taxId }
@@ -397,6 +405,7 @@ model Shipment {
 
   @@index([customerId, bookingDate])
   @@index([status])
+  @@index([onHold])
   @@index([forwardingNo])
   @@index([invoiceId])
 }

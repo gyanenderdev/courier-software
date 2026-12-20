@@ -30,6 +30,7 @@ export class InvoicesService {
       customerId: p.customerId,
       invoiceId: null,
       status: { not: 'CANCELLED' },
+      onHold: false,
       bookingDate: { gte: p.from, lte: endOfDay(p.to) },
       serviceId: p.serviceId,
       id: p.shipmentIds ? { in: p.shipmentIds } : undefined,

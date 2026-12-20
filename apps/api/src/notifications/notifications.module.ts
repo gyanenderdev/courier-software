@@ -5,6 +5,7 @@ import { audit } from '../common/audit';
 import { money } from '../common/money';
 import { ZodBody, ZodQuery } from '../common/zod';
 import { Prisma } from '../generated/prisma/client';
+import { invoiceOutstanding } from '../accounts/accounts.module';
 import { PrismaService } from '../prisma/prisma.service';
 import { providersFromEnv, Provider, SendError } from './providers';
 import { isEmail, MAX_ATTEMPTS, normalizePhone, orderedParams, placeholders, render, RETRY_MINUTES } from './render';
@@ -35,6 +36,16 @@ const istTime = (d: Date | null | undefined) =>
   d ? d.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
 const istDate = (d: Date | null | undefined) => (d ? d.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric' }) : '');
 const nice = (code: string) => code.charAt(0) + code.slice(1).toLowerCase().replace(/_/g, ' ');
+
+/** The Monday 10:00 IST (04:30 UTC) inside (since, until], if any. */
+export function weeklyMoment(since: Date, until: Date): Date | null {
+  const t = new Date(until);
+  t.setUTCHours(4, 30, 0, 0);
+  const back = (t.getUTCDay() + 6) % 7; // days since Monday
+  t.setUTCDate(t.getUTCDate() - back);
+  if (t > until) t.setUTCDate(t.getUTCDate() - 7);
+  return t > since ? t : null;
+}
 
 export function isMuted(settings: unknown, event: string, channel: string): boolean {
   const off = ((settings as { notify?: NotifySettings } | null)?.notify?.off ?? []).map((s) => s.toUpperCase());
@@ -93,6 +104,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       ['receipt', (a, b) => this.fromReceipts(a, b)],
       ['ticket', (a, b) => this.fromTickets(a, b)],
       ['wallet', (a, b) => this.fromWallet(a, b)],
+      ['outstanding', (a, b) => this.fromOutstanding(a, b)],
     ];
     const templates = await this.prisma.notificationTemplate.findMany({ where: { active: true } });
     let queued = 0;
@@ -196,6 +208,37 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       customer: t.customer,
       vars: { balance: money(t.balanceAfter).toFixed(2), lowAlert: money(t.customer.walletLowAlert).toFixed(2), awbNo: t.awbNo ?? '', customerName: t.customer.name, companyName: t.customer.billingCompany?.name ?? fallback },
     }));
+  }
+
+  /**
+   * Weekly statement, Monday 10:00 India time, for customers who switched on
+   * "email outstanding" in their billing settings and owe something.
+   */
+  private async fromOutstanding(since: Date, until: Date): Promise<Happening[]> {
+    const run = weeklyMoment(since, until);
+    if (!run) return [];
+    const customers = await this.prisma.customer.findMany({ where: { active: true, settings: { path: ['billing', 'emailOutstanding'], equals: true } }, select: this.customerSelect });
+    if (!customers.length) return [];
+    const open = (await invoiceOutstanding(this.prisma, { customerId: { in: customers.map((c) => c.id) } })).filter((i) => i.outstanding.gt(0));
+    const fallback = await this.companyFallback();
+    const week = run.toISOString().slice(0, 10);
+    return customers.flatMap((c) => {
+      const mine = open.filter((i) => i.customerId === c.id);
+      if (!mine.length) return [];
+      const total = mine.reduce((s, i) => s.add(i.outstanding), money(0));
+      const oldest = mine[0];
+      return [{
+        event: 'OUTSTANDING_STATEMENT' as const,
+        key: `OUTSTANDING_STATEMENT:${c.id}:${week}`,
+        customer: c,
+        vars: {
+          asOn: istDate(run), outstanding: total.toFixed(2), invoiceCount: mine.length, oldestInvoice: oldest.invoiceNo,
+          oldestDays: Math.floor((run.getTime() - oldest.invoiceDate.getTime()) / 86_400_000),
+          invoiceList: mine.slice(0, 30).map((i) => `${i.invoiceNo}  ${istDate(i.invoiceDate)}  Rs ${i.outstanding.toFixed(2)}`).join('\n'),
+          customerName: c.name, companyName: c.billingCompany?.name ?? fallback,
+        },
+      }];
+    });
   }
 
   private async fromTickets(since: Date, until: Date): Promise<Happening[]> {

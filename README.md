@@ -288,6 +288,15 @@ staff with `drs:update` also see "Field app (phone)" in the menu.
 - Keys only from env: `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`. Start with `rzp_test_...` keys. Without keys online recharge is off; `PAYMENT_TEST_MODE=true` gives a fake gateway for trying the flow (never on a live server). Limits: `ONLINE_TOPUP_MIN` / `ONLINE_TOPUP_MAX`.
 - Office: Accounts → Online payments lists every attempt (paid, failed, not finished) with order / payment ids.
 
+## Phase 12: AWB control and customer billing settings
+
+- **Hold / release** (`awb:hold`): `POST /shipments/:id/hold {reason}` and `/unhold`. A held AWB is not bagged, put on a DRS, booked with the carrier or invoiced. List filter `onHold=true|false`.
+- **History**: `GET /shipments/:id/history` merges the audit trail and tracking events with user names. Cancel now stores `cancelReason`, `cancelledAt`, `cancelledById`.
+- **Cancelled / deleted records report**: `GET /reports/deleted-records` (+ `.csv`) lists cancelled AWBs, invoices, receipts, notes, pickups, purchase bills, vendor payments and AWBs/bags taken out, with reason and user.
+- **Customer billing settings** (`GET/PUT /customers/:id/billing-settings`, kept in `Customer.settings.billing`): invoice cycle (weekly / fortnightly / monthly), auto invoice, invoice series, aging limit in days, and what to do when the credit or aging limit is crossed (stop the booking, or book it on hold). Users with `accounts:credit_override` are not stopped.
+- **Auto invoice**: an hourly job raises one invoice per customer per closed period (`AUTO_INVOICE_WORKER=false` turns it off, `AUTO_INVOICE_INTERVAL_MS` changes the interval). `POST /invoices/auto-run {today?}` runs it now.
+- **Weekly outstanding email**: Monday 10:00 IST to customers with "email outstanding" on (template `OUTSTANDING_STATEMENT`, editable in Alerts).
+
 ## Carriers
 
 Every carrier is one class implementing `CarrierAdapter`

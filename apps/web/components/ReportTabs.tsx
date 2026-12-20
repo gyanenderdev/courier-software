@@ -9,6 +9,7 @@ const TABS = [
   { href: '/reports/register', label: 'AWB register', perm: 'reports:view' },
   { href: '/reports/sales', label: 'Sales register', perm: 'reports:view' },
   { href: '/reports/pending', label: 'Pending AWBs', perm: 'reports:view' },
+  { href: '/reports/deleted', label: 'Cancelled / deleted', perm: 'reports:view' },
   { href: '/accounts', label: 'Outstanding', perm: 'accounts:view' },
 ];
 

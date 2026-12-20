@@ -37,6 +37,7 @@ export const SPECIAL_PERMISSIONS = {
   'awb:unlock': 'Edit an AWB that is invoiced or manifested',
   'awb:carrier_book': 'Push an AWB to the carrier / aggregator API',
   'awb.label:reprint': 'Reprint label',
+  'awb:hold': 'Put AWBs on hold and release them',
   'manifest:unlock': 'Reopen a closed manifest',
   'invoice:unlock': 'Cancel / unlock an invoice',
   'reports:profitability': 'See profit (sale - purchase) reports',
@@ -91,7 +92,7 @@ export const DEFAULT_ROLES: Record<string, { description: string; permissions: s
       ...crud('awb'), 'awb:export', 'awb:import', ...crud('manifest'), 'manifest:export', ...crud('tracking'),
       ...crud('pickup'), ...crud('drs'), ...crud('transfer'), 'drs:pod_upload', ...crud('crm'), ...crud('customs'), 'customs:export',
       ...view('customers', 'services', 'zones', 'hubs', 'reports'),
-      'awb.vendor:view', 'awb:inscan', 'awb.weight:edit_after_inscan', 'awb:carrier_book', 'awb.label:reprint',
+      'awb.vendor:view', 'awb:inscan', 'awb.weight:edit_after_inscan', 'awb:carrier_book', 'awb.label:reprint', 'awb:hold',
     ],
   },
   Operation: {

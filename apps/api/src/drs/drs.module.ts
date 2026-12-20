@@ -72,6 +72,7 @@ export class DrsService {
     const s = await this.prisma.shipment.findUnique({ where: { awbNo: awbNo.toUpperCase() } });
     if (!s) throw new NotFoundException(`AWB ${awbNo} not found`);
     if (!(DELIVERABLE as readonly string[]).includes(s.status)) throw new BadRequestException(`AWB ${s.awbNo} is ${s.status}`);
+    if (s.onHold) throw new BadRequestException(`AWB ${s.awbNo} is on hold: ${s.holdReason ?? ''}`);
     const onOther = await this.prisma.drsItem.findFirst({ where: { shipmentId: s.id, result: 'PENDING', drs: { status: { not: 'CLOSED' } } }, include: { drs: true } });
     if (onOther) throw new BadRequestException(`AWB ${s.awbNo} is already on ${onOther.drs.drsNo}`);
     await this.prisma.drsItem.create({ data: { drsId: d.id, shipmentId: s.id } });

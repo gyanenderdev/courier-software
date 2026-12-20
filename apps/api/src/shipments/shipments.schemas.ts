@@ -81,4 +81,5 @@ export const ListShipmentsSchema = z.object({
   to: z.coerce.date().optional(),
   invoiced: z.enum(['true', 'false']).optional(),
   manifested: z.enum(['true', 'false']).optional(),
+  onHold: z.enum(['true', 'false']).optional(),
 });

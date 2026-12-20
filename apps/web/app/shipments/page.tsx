@@ -12,7 +12,7 @@ const STATUS = ['', 'BOOKED', 'PICKED_UP', 'IN_SCANNED', 'BAGGED', 'MANIFESTED',
 function List() {
   const router = useRouter();
   const sp = useSearchParams();
-  const [f, setF] = useState({ q: sp.get('q') ?? '', status: sp.get('status') ?? '', customerId: sp.get('customerId') ?? '', from: sp.get('from') ?? '', to: sp.get('to') ?? '' });
+  const [f, setF] = useState({ q: sp.get('q') ?? '', status: sp.get('status') ?? '', customerId: sp.get('customerId') ?? '', from: sp.get('from') ?? '', to: sp.get('to') ?? '', onHold: sp.get('onHold') ?? '' });
   const page = Number(sp.get('page') ?? 1);
   const qs = new URLSearchParams(Object.entries({ ...Object.fromEntries(sp.entries()), pageSize: '50' }).filter(([, v]) => v)).toString();
   const { data, error, loading } = useApi<{ items: any[]; total: number; pageSize: number }>(`/shipments?${qs}`);
@@ -43,6 +43,7 @@ function List() {
         <label>Status<select value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}>{STATUS.map((s) => <option key={s} value={s}>{s || 'All'}</option>)}</select></label>
         <label>From<input type="date" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} /></label>
         <label>To<input type="date" value={f.to} onChange={(e) => setF({ ...f, to: e.target.value })} /></label>
+        <label>Hold<select value={f.onHold} onChange={(e) => setF({ ...f, onHold: e.target.value })}><option value="">All</option><option value="true">On hold only</option><option value="false">Not on hold</option></select></label>
         <button className="primary">Filter</button>
       </form>
       <ErrorBox error={error} />
@@ -66,7 +67,7 @@ function List() {
                 <td className="r">{Number(s.chargeableWeight)}</td>
                 <td className="r">{fmt.money(s.taxableAmount)}</td>
                 <td>{s.invoice?.invoiceNo ?? ''}</td>
-                <td><Badge value={s.status} /></td>
+                <td><Badge value={s.status} />{s.onHold && <span className="tag-hold" title={s.holdReason}>HOLD</span>}</td>
               </tr>
             ))}
           </tbody>
