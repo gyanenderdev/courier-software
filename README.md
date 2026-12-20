@@ -169,6 +169,38 @@ Days and months follow India time.
 CSV cells that look like formulas are still escaped, but plain negative
 numbers (credit notes) now stay numbers.
 
+## Phase 7: SMS / WhatsApp / email alerts
+
+Menu **Alerts** (`notifications:view`; changing templates and sending again
+needs `notifications:update`). After upgrading run
+`npm run db:seed -- --sync-roles` once.
+
+- **What triggers an alert**: AWB booked, picked up, first in-transit update,
+  out for delivery, delivered, on hold / RTO (from tracking, so manual, DRS and
+  carrier updates all count), invoice raised, payment received, complaint
+  registered, staff reply on a complaint (not internal notes) and complaint
+  resolved.
+- **How**: a background job (every `NOTIFY_INTERVAL_MS`, default 15 s) reads
+  new records, fills the active templates and sends. Each alert goes once per
+  AWB / invoice / reply and template, even if a carrier repeats a status.
+  Failures retry after 1, 5, 15 and 60 minutes; permanent errors (bad address,
+  missing template id) stop at once. The first run starts from "now", so
+  switching alerts on does not send old history.
+- **Templates** (`/alerts/templates`): per event, channel and recipient
+  (customer, consignee, shipper); on/off, text with `{{placeholders}}`, test
+  send. SMS needs the MSG91 / DLT template id and WhatsApp the approved
+  template name; variables are sent in the order they appear in the text.
+- **Alert log** (`/alerts`): every message with result, search by AWB, email or
+  mobile, "Send again" for failed ones. The AWB page also lists its alerts.
+- **Per customer** (Customers -> Alerts): extra alert email(s) / mobile and
+  which channels or alerts to switch off (also stops messages to their
+  consignees).
+- **Providers** are set in `.env` only (see `.env.example`): email over SMTP,
+  SMS via MSG91, WhatsApp via Meta Cloud API, or `log` for test mode where
+  messages are recorded but not sent. A channel with no driver is off. Phone
+  numbers need a country code unless they are Indian mobiles.
+  The MSG91 and WhatsApp senders are drafts until tested with a real account.
+
 ## Carriers
 
 Every carrier is one class implementing `CarrierAdapter`
@@ -188,5 +220,5 @@ in the database or code; every API call is logged with secrets masked.
 
 ## Planned next
 
-SMS / WhatsApp / email, customs (CSB / EDI), Tally export, and
+Customs (CSB / EDI), Tally export, and
 data migration from the ITD panel.

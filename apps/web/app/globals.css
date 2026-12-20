@@ -169,3 +169,9 @@ a.btn:hover { text-decoration: none; filter: brightness(.97); }
 .bar { height: 6px; border-radius: 3px; background: linear-gradient(90deg, #18a7a0, #0f5c8c); margin-top: 4px; min-width: 2px; }
 tr.total td { font-weight: 600; background: #f3f7fa; border-top: 2px solid var(--line); }
 td.neg, b.neg { color: var(--bad); }
+
+/* alerts */
+.chip { font-size: 11px; padding: 2px 6px; margin: 2px 3px 2px 0; border-radius: 10px; background: #eef4f8; border: 1px solid #d5e3ee; color: #0f5c8c; }
+.badge.SENT { background: #e3f4ea; color: var(--ok); }
+.badge.QUEUED { background: #eaf2fb; color: #0f5c8c; }
+.badge.SKIPPED { background: #fff1dc; color: var(--warn); }

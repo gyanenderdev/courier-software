@@ -44,6 +44,10 @@ const NAV: { group: string; items: { href: string; label: string; perm: string }
     { href: '/reports/sales', label: 'Sales register', perm: 'reports:view' },
     { href: '/reports/pending', label: 'Pending AWBs', perm: 'reports:view' },
   ] },
+  { group: 'Alerts', items: [
+    { href: '/alerts', label: 'Alert log', perm: 'notifications:view' },
+    { href: '/alerts/templates', label: 'Message templates', perm: 'notifications:view' },
+  ] },
   { group: 'Masters', items: [
     { href: '/customers', label: 'Customers', perm: 'customers:view' },
     { href: '/services', label: 'Vendors & services', perm: 'services:view' },
@@ -68,7 +72,7 @@ export default function Shell({ children, title }: { children: React.ReactNode; 
   }, [title]);
 
   if (!user) return null;
-  const active = (href: string) => (href === '/' ? path === '/' : path === href || (path.startsWith(href + '/') && href !== '/shipments' && href !== '/reports') || (href === '/shipments' && /^\/shipments\/(?!new|import)/.test(path)));
+  const active = (href: string) => (href === '/' ? path === '/' : path === href || (path.startsWith(href + '/') && href !== '/shipments' && href !== '/reports' && href !== '/alerts') || (href === '/shipments' && /^\/shipments\/(?!new|import)/.test(path)));
 
   return (
     <div className="shell">
