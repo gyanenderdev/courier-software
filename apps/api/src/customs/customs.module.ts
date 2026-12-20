@@ -161,7 +161,8 @@ export class CustomsService {
     const cu = s.customer;
     const inr = s.currency === 'INR';
     const lutValid = cu.lutNo && (!cu.lutValidTill || istDay(cu.lutValidTill) >= istDay(new Date()));
-    const form = suggestForm({
+    const picked = (s as any).csbForm as SaveInput['form'] | null;
+    const form = picked && dir === 'EXPORT' ? picked : suggestForm({
       originCountry: s.originCountry,
       destCountry: s.destCountry,
       docType: s.docType,
@@ -170,8 +171,8 @@ export class CustomsService {
     })!;
     return {
       form,
-      invoiceNo: s.referenceNo ?? null,
-      invoiceDate: istDay(s.bookingDate),
+      invoiceNo: (s as any).commercialInvoiceNo ?? s.referenceNo ?? null,
+      invoiceDate: (s as any).commercialInvoiceDate ? istDay((s as any).commercialInvoiceDate) : istDay(s.bookingDate),
       currency: s.currency,
       exchangeRate: 1,
       invoiceValueFc: n(s.declaredValue),
@@ -180,12 +181,12 @@ export class CustomsService {
       gstin: dir === 'EXPORT' ? cu.gstin : (consignee.taxId ?? null),
       kycType: null as string | null,
       kycNo: null as string | null,
-      taxStatus: (form === 'CSB_V' ? (lutValid ? 'LUT' : 'IGST_PAID') : 'NOT_APPLICABLE') as SaveInput['taxStatus'],
+      taxStatus: (form === 'CSB_V' ? (lutValid && !(s as any).igstPaid ? 'LUT' : 'IGST_PAID') : 'NOT_APPLICABLE') as SaveInput['taxStatus'],
       lutNo: form === 'CSB_V' && lutValid ? cu.lutNo : null,
-      igstAmount: 0,
+      igstAmount: ((s as any).items ?? []).reduce((t: number, i: any) => t + Number(i.igstAmount ?? 0), 0),
       stateOfOrigin: dir === 'EXPORT' ? (shipper.state ?? null) : null,
       districtOfOrigin: dir === 'EXPORT' ? (shipper.city ?? null) : null,
-      ecommerce: false,
+      ecommerce: (s as any).exportType === 'ECOMMERCE',
       dutyAmount: 0,
       remarks: null as string | null,
     };

@@ -476,6 +476,12 @@ model Shipment {
   isOda            Boolean         @default(false) // destination pincode is out of delivery area
   pickupAt         DateTime? // when the parcel is to be picked up (9 AM to 7 PM, later rolls to next day)
   alertEmails      String? // extra emails for alerts, comma separated
+  // Export details (commercial invoice, CSB form)
+  exportType       String? // COMMERCIAL | SAMPLE | GIFT | PERSONAL | ECOMMERCE | DOCUMENT
+  csbForm          String? // CSB_III | CSB_IV | CSB_V (picked at booking; customs entry starts from it)
+  incoterm         String? // DAP | DDP | EXW | FOB | CIF ...
+  exportReason     String?
+  igstPaid         Boolean         @default(false) // CSB V without LUT: IGST paid on the goods
   paymentMode      String          @default("CREDIT") // CREDIT | CASH | TOPAY
   // Sale side
   freight          Decimal         @default(0) @db.Decimal(12, 2)
@@ -554,6 +560,10 @@ model ShipmentItem {
   quantity    Int      @default(1)
   unit        String   @default("PCS")
   unitValue   Decimal  @default(0) @db.Decimal(12, 2)
+  weight      Decimal? @db.Decimal(10, 3) // net weight of this line, kg
+  countryOfOrigin String? @default("IN")
+  igstRate    Decimal? @db.Decimal(5, 2) // % when IGST is paid on export (no LUT)
+  igstAmount  Decimal? @db.Decimal(12, 2)
 }
 
 enum EventSource {

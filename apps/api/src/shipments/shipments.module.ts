@@ -10,6 +10,7 @@ import { Prisma } from '../generated/prisma/client';
 import { ShipmentStatus } from '../generated/prisma/enums';
 import { PrismaService } from '../prisma/prisma.service';
 import { RatesModule } from '../rates/rates.module';
+import { commercialInvoiceHtml } from './commercial-invoice';
 import { CreateShipmentInput, CreateShipmentSchema, ListShipmentsSchema, UpdateShipmentInput, UpdateShipmentSchema, SalesBillingInput, SalesBillingSchema } from './shipments.schemas';
 import { ShipmentsService } from './shipments.service';
 
@@ -159,6 +160,17 @@ export class ShipmentsController {
     res.setHeader('Content-Type', type);
     res.setHeader('Content-Disposition', `inline; filename="${l.awbNo}.${l.format.toLowerCase()}"`);
     res.send(l.data);
+  }
+
+  /** Commercial / proforma invoice for export paperwork (HTML, print to PDF). */
+  @Get(':id/commercial-invoice')
+  @RequirePermission('awb:view')
+  async commercialInvoice(@Param('id') id: string, @CurrentUser() user: AuthUser, @Res() res: Response) {
+    const s = await this.shipments.get(id, user);
+    const c = await this.prisma.customer.findUniqueOrThrow({ where: { id: s.customerId }, select: { name: true, iec: true, gstin: true, adCode: true, lutNo: true } });
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
+    res.send(commercialInvoiceHtml(s, c));
   }
 
   @Post(':id/hold')

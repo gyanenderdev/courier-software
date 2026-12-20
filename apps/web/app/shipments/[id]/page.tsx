@@ -115,6 +115,7 @@ function Detail() {
           <button className="primary" disabled={act.busy} onClick={() => act.run(async () => setData(await api(`/shipments/${s.id}/carrier-book`, { method: 'POST' })))}>Book with carrier</button>
         )}
         {can('crm:create') && <Link className="button" href={`/tickets?awb=${s.awbNo}`}>Raise complaint</Link>}
+        {s.originCountry !== s.destCountry && <button onClick={() => act.run(() => openFile(`/shipments/${s.id}/commercial-invoice`))}>Commercial invoice</button>}
         {can('customs:view') && (s.originCountry === 'IN') !== (s.destCountry === 'IN') && <Link className="button" href={`/customs/${s.awbNo}`}>Customs</Link>}
         {s.forwardingNo && <button onClick={() => act.run(() => openFile(`/shipments/${s.id}/label`))}>Label</button>}
         {s.podPath && <button onClick={() => act.run(() => openFile(`/shipments/${s.id}/pod`))}>POD</button>}
@@ -167,6 +168,7 @@ function Detail() {
             {s.isOda && <><div>Delivery area</div><div><span className="badge ON_HOLD">ODA</span> out of delivery area pincode</div></>}
             {s.alertEmails && <><div>Alert emails</div><div>{s.alertEmails}</div></>}
             {s.remarks && <><div>Remarks</div><div>{s.remarks}</div></>}
+            {(s.exportType || s.csbForm) && <><div>Export</div><div>{[s.exportType, s.csbForm?.replace('_', '-'), s.incoterm, s.igstPaid ? 'IGST paid' : null].filter(Boolean).join(' · ')}</div></>}
             <div>Pieces</div><div>{s.pieces}</div>
             <div>Weight</div><div>Actual {Number(s.actualWeight)} · Vol {Number(s.volumetricWeight)} · <b>Chargeable {Number(s.chargeableWeight)} kg</b></div>
             {s.inScannedAt && <><div>In-scan</div><div>{fmt.dateTime(s.inScannedAt)} {s.inScanWeight ? `(${Number(s.inScanWeight)} kg)` : ''}</div></>}
