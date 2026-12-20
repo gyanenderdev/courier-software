@@ -5,7 +5,8 @@ import { hasPermission } from '../auth/permissions';
 import { audit } from '../common/audit';
 import { ZodBody, ZodQuery } from '../common/zod';
 import { PrismaService } from '../prisma/prisma.service';
-import { D } from '../common/money';
+import { D, money } from '../common/money';
+import { RuleContext, RulesService } from '../masters/rules';
 import { Box, computeRate, computeWeights, RateError, RateResult, WeightResult } from './rate-engine';
 
 export const BoxSchema = z.object({
@@ -90,12 +91,17 @@ export interface ServiceQuote {
   weights: WeightResult;
   sale: (RateResult & { contractId: string }) | null;
   purchase: (RateResult & { contractId: string }) | null;
+  /** Vendor whose purchase rate was used (vendor mapping may change it). */
+  vendorId?: string;
   error?: string;
 }
 
 @Injectable()
 export class RatesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly rules: RulesService,
+  ) {}
 
   async vendorFsc(vendorId: string, at: Date) {
     const f = await this.prisma.fuelSurcharge.findFirst({
@@ -142,9 +148,19 @@ export class RatesService {
     return [...rules, ...any].sort((a, b) => score(b) - score(a))[0] ?? null;
   }
 
+  /** Adds rate-modifier charges (Master > Rate modifier) to a computed rate. */
+  private async withModifiers<T extends RateResult>(r: T, ctx: RuleContext, side: 'SALES' | 'PURCHASE'): Promise<T> {
+    const extra = await this.rules.modifierCharges(ctx, side, r.freight, r.fuelSurcharge);
+    if (!extra.length) return r;
+    const add = extra.reduce((s, c) => s.add(c.amount), D(0));
+    return { ...r, charges: [...r.charges, ...extra], otherCharges: money(r.otherCharges.add(add)), taxableAmount: money(r.taxableAmount.add(add)) };
+  }
+
   async quoteService(input: {
     customerId: string; serviceId: string; destCountry: string; docType: string; actualWeight?: number; boxes: Box[]; at: Date;
     consignerWeight?: number | null; addWeight?: number | null; weightOverride?: WeightOverride | null;
+    /** Extra AWB details used by the rule masters (vendor mapping, rate modifier). */
+    rule?: Partial<RuleContext>;
   }): Promise<ServiceQuote> {
     const service = await this.prisma.service.findUnique({ where: { id: input.serviceId } });
     if (!service) throw new NotFoundException('Service not found');
@@ -177,14 +193,24 @@ export class RatesService {
       result.error = 'Enter weight or box dimensions';
       return result;
     }
+    const boxes = (input.boxes ?? []).flatMap((b) => Array.from({ length: b.count ?? 1 }, () => ({ weight: Number(b.weight), maxSide: Math.max(Number(b.length), Number(b.breadth), Number(b.height)) })));
+    const ctx: RuleContext = {
+      at: input.at, customerId: input.customerId, serviceId: service.id, vendorId: service.vendorId, destCountry: input.destCountry, docType: input.docType,
+      pieces: boxes.length || undefined, actualWeight: weights.actualWeight.toNumber(), chargeableWeight: weights.chargeableWeight.toNumber(), boxes, ...input.rule,
+    };
+    // Vendor mapping can send this route through another vendor (purchase side).
+    const vendorId = (await this.rules.mappedVendor(ctx)) ?? service.vendorId;
+    ctx.vendorId = vendorId;
+    result.vendorId = vendorId;
     const fsc = await this.vendorFsc(service.vendorId, input.at);
     const q = { serviceId: service.id, destCountry: input.destCountry, docType: input.docType, at: input.at };
     try {
       const sale = await this.findContract('CUSTOMER', { ...q, customerId: input.customerId });
-      if (sale) result.sale = { ...computeRate(sale as any, weights, fsc), contractId: sale.id };
+      if (sale) result.sale = await this.withModifiers({ ...computeRate(sale as any, weights, fsc), contractId: sale.id }, ctx, 'SALES');
       else result.error = 'No sale rate contract for this customer, service and destination';
-      const purchase = await this.findContract('VENDOR', { ...q, vendorId: service.vendorId });
-      if (purchase) result.purchase = { ...computeRate(purchase as any, weights, fsc), contractId: purchase.id };
+      const purchaseFsc = vendorId === service.vendorId ? fsc : await this.vendorFsc(vendorId, input.at);
+      const purchase = await this.findContract('VENDOR', { ...q, vendorId });
+      if (purchase) result.purchase = await this.withModifiers({ ...computeRate(purchase as any, weights, purchaseFsc), contractId: purchase.id }, ctx, 'PURCHASE');
     } catch (e) {
       if (e instanceof RateError) result.error = e.message;
       else throw e;
@@ -268,5 +294,5 @@ export class RatesController {
   }
 }
 
-@Module({ providers: [RatesService], controllers: [RatesController], exports: [RatesService] })
+@Module({ providers: [RatesService, RulesService], controllers: [RatesController], exports: [RatesService, RulesService] })
 export class RatesModule {}

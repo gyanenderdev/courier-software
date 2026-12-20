@@ -5,7 +5,15 @@
  * The web screen reads this list from GET /masters/types, so adding a master here adds it
  * to the screen too.
  */
-export type FieldKind = 'text' | 'textarea' | 'number' | 'bool' | 'date' | 'select' | 'ref' | 'hub' | 'email';
+export type FieldKind =
+  | 'text' | 'textarea' | 'number' | 'bool' | 'date' | 'select' | 'ref' | 'email'
+  // links to the main tables (stored as id; CSV uses the code)
+  | 'hub' | 'customer' | 'service' | 'vendor' | 'zone' | 'charge'
+  // comma separated codes (countries, pincodes ...), stored as a list
+  | 'list';
+
+/** Field kinds that point to another record. */
+export const LINK_KINDS = ['ref', 'hub', 'customer', 'service', 'vendor', 'zone', 'charge'] as const;
 
 export interface MasterField {
   key: string;
@@ -38,6 +46,13 @@ const num = (key: string, label: string, extra: Partial<MasterField> = {}): Mast
 const yes = (key: string, label: string, extra: Partial<MasterField> = {}): MasterField => ({ key, label, kind: 'bool', ...extra });
 const date = (key: string, label: string, extra: Partial<MasterField> = {}): MasterField => ({ key, label, kind: 'date', ...extra });
 const ref = (key: string, label: string, to: string, extra: Partial<MasterField> = {}): MasterField => ({ key, label, kind: 'ref', ref: to, list: true, ...extra });
+const link = (kind: FieldKind) => (key: string, label: string, extra: Partial<MasterField> = {}): MasterField => ({ key, label, kind, list: true, ...extra });
+const hub = link('hub');
+const customer = link('customer');
+const service = link('service');
+const vendor = link('vendor');
+const zone = link('zone');
+const listOf = (key: string, label: string, extra: Partial<MasterField> = {}): MasterField => ({ key, label, kind: 'list', ...extra });
 const email = (key: string, label: string, extra: Partial<MasterField> = {}): MasterField => ({ key, label, kind: 'email', ...extra });
 const contact = [email('email', 'Email', { list: true }), t('phone', 'Contact no.', { list: true }), { key: 'address', label: 'Address', kind: 'textarea' } as MasterField];
 
@@ -168,6 +183,75 @@ export const MASTER_TYPES: MasterType[] = [
   {
     type: 'dashboard-slider', label: 'Dashboard slider', group: 'CRM', code: 'none', nameLabel: 'Title',
     fields: [t('imageUrl', 'Image link'), date('from', 'From date', { list: true }), date('till', 'Till date', { list: true })],
+  },
+  // Rules (ITD Master: Location, Pickup address, Project, TAT, Vendor / Service mapping, Rate modifier)
+  {
+    type: 'location', label: 'Location', group: 'Rules', hint: 'Booking locations with their hubs and zone.',
+    fields: [
+      t('locationType', 'Location type', { list: true }), ref('city', 'City', 'city'), t('franchise', 'Franchise'), t('branch', 'Branch'),
+      hub('districtHub', 'District hub'), hub('routingHub', 'Routing hub', { list: false }), hub('zonalHub', 'Zonal hub', { list: false }),
+      zone('zone', 'Zone'), t('iso3', 'ISO3 code'), t('intlCode', 'International express location code'), num('latitude', 'Latitude'), num('longitude', 'Longitude'),
+    ],
+  },
+  {
+    type: 'pickup-address', label: 'Pickup address', group: 'Rules', nameLabel: 'Company name',
+    fields: [
+      t('person', 'Person name', { list: true }), t('phone', 'Contact', { list: true }), email('email', 'Email'), t('pincode', 'Pincode', { list: true }),
+      { key: 'gstinType', label: 'GSTIN type', kind: 'select', options: ['GSTIN', 'UNREGISTERED', 'OTHER'] }, t('gstin', 'GSTIN no.'),
+      t('address1', 'Address line 1', { required: true }), t('address2', 'Address line 2'), t('address3', 'Address line 3'),
+      t('city', 'City', { list: true }), t('state', 'State'), t('country', 'Country'),
+    ],
+  },
+  {
+    type: 'project', label: 'Project', group: 'Rules', hint: 'Customer projects; the booking form can carry the project code.',
+    fields: [customer('customer', 'Customer', { required: true }), t('reportHead', 'Report head'), email('email', 'Email'), t('ccEmail', 'CC email'), t('poNo', 'PO no.', { list: true }), yes('sendAllocationSheet', 'Send allocation sheet')],
+  },
+  {
+    type: 'tat', label: 'TAT', group: 'Rules', code: 'none', nameLabel: 'Remarks',
+    hint: 'Delivery days. The most specific rule that matches an AWB sets its expected delivery date (TAT holidays are skipped).',
+    fields: [
+      num('days', 'TAT (days)', { required: true, list: true }), date('from', 'Effective from', { required: true, list: true }), date('till', 'Effective till'),
+      customer('customer', 'Customer'), service('service', 'Service'), vendor('vendor', 'Vendor', { list: false }), ref('product', 'Product', 'product', { list: false }),
+      hub('originHub', 'Origin hub', { list: false }), zone('destZone', 'Destination zone'), listOf('destCountries', 'Destination countries (codes)', { list: true }),
+      listOf('destPincodes', 'Destination pincodes'), yes('originOda', 'Is origin ODA'), yes('destOda', 'Is destination ODA'),
+    ],
+  },
+  {
+    type: 'service-mapping', label: 'Service mapping', group: 'Rules', code: 'none', nameLabel: 'Remarks',
+    hint: 'Which customers may book a service. When a service has mappings, a booking must match one of them.',
+    fields: [
+      service('service', 'Service', { required: true }), date('from', 'From date', { required: true, list: true }), date('till', 'Till date', { list: true }),
+      customer('customer', 'Customer'), hub('originHub', 'Origin hub', { list: false }), ref('product', 'Product', 'product', { list: false }),
+      zone('destZone', 'Destination zone'), listOf('destCountries', 'Destination countries (codes)', { list: true }),
+      num('minPieces', 'Min pieces'), num('maxPieces', 'Max pieces'), num('minWeight', 'Min weight (kg)'), num('maxWeight', 'Max weight (kg)'), t('groupCode', 'Group code'),
+    ],
+  },
+  {
+    type: 'vendor-mapping', label: 'Vendor mapping', group: 'Rules', code: 'none', nameLabel: 'Remarks',
+    hint: 'Which vendor a service goes through for a route, weight and piece count (shown as the suggested vendor on booking).',
+    fields: [
+      service('service', 'Service', { required: true }), vendor('vendor', 'Vendor', { required: true }), date('from', 'From date', { required: true, list: true }), date('till', 'Till date'),
+      hub('originHub', 'Origin hub', { list: false }), zone('destZone', 'Destination zone'), listOf('destCountries', 'Destination countries (codes)', { list: true }),
+      num('minPieces', 'Min pieces'), num('maxPieces', 'Max pieces'), num('minWeight', 'Min weight (kg)'), num('maxWeight', 'Max weight (kg)'), t('groupCode', 'Group code'),
+    ],
+  },
+  {
+    type: 'rate-modifier', label: 'Rate modifier', group: 'Rules', code: 'none', nameLabel: 'Remarks',
+    hint: 'Extra charge rules added on top of the contract rate when an AWB matches (ITD Rate Modifier).',
+    fields: [
+      { key: 'charge', label: 'Charge', kind: 'charge', required: true, list: true },
+      { key: 'billingType', label: 'Billing type', kind: 'select', options: ['SALES', 'PURCHASE'], required: true, list: true },
+      date('from', 'Effective from', { required: true, list: true }), date('till', 'Effective to'),
+      num('fixedAmount', 'Fixed amount'), { key: 'ratePer', label: 'Fixed amount per', kind: 'select', options: ['AWB', 'PCS', 'KG', 'HALF_KG'] },
+      num('pctFreight', '% on freight'), num('pctFreightFsc', '% on freight + FSC'), num('pctValue', '% on shipment value'), num('minAmount', 'Min amount'),
+      customer('customer', 'Customer'), service('service', 'Service'), vendor('vendor', 'Vendor', { list: false }), ref('product', 'Product', 'product', { list: false }),
+      hub('originHub', 'Origin hub', { list: false }), zone('destZone', 'Destination zone', { list: false }), listOf('destCountries', 'Destination countries (codes)'),
+      listOf('destPincodes', 'Destination pincodes'), listOf('contents', 'Content words'),
+      num('minChargeable', 'Min chargeable wt'), num('maxChargeable', 'Max chargeable wt'), num('minActual', 'Min actual wt'), num('maxActual', 'Max actual wt'),
+      num('minPieces', 'Min boxes'), num('maxPieces', 'Max boxes'), num('minBoxWeight', 'Min per-box weight'), num('maxBoxWeight', 'Max per-box weight'),
+      num('minDimension', 'Min dimension (cm)'), num('maxDimension', 'Max dimension (cm)'), num('minValue', 'Min shipment value'), num('maxValue', 'Max shipment value'),
+      yes('destOda', 'Only destination ODA'), yes('commercial', 'Only commercial'),
+    ],
   },
 ];
 
