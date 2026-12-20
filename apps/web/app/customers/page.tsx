@@ -10,7 +10,7 @@ import { api, can, fmt } from '@/lib/api';
 const FIELDS = [
   ['code', 'Code *'], ['name', 'Name *'], ['contactPerson', 'Contact person'], ['email', 'Email'], ['phone', 'Phone'],
   ['address', 'Address'], ['city', 'City'], ['state', 'State (for GST)'], ['pincode', 'Pincode'], ['gstin', 'GSTIN'],
-  ['pan', 'PAN'], ['iec', 'IEC'], ['creditLimit', 'Credit limit'],
+  ['pan', 'PAN'], ['iec', 'IEC'], ['adCode', 'AD code (export bank)'], ['lutNo', 'LUT no.'], ['lutValidTill', 'LUT valid till'], ['creditLimit', 'Credit limit'],
 ] as const;
 
 export default function Customers() {
@@ -28,6 +28,7 @@ export default function Customers() {
     e.preventDefault();
     const body: Record<string, unknown> = Object.fromEntries(Object.entries(f).filter(([, v]) => v !== ''));
     if (body.creditLimit) body.creditLimit = Number(body.creditLimit);
+    if (typeof body.lutValidTill === 'string') body.lutValidTill = body.lutValidTill.slice(0, 10);
     const r = await act.run(() => (editId ? api(`/customers/${editId}`, { method: 'PATCH', body }) : api('/customers', { body })));
     if (r) {
       setOpen(false);
@@ -48,7 +49,7 @@ export default function Customers() {
         <form className="panel" onSubmit={save}>
           <div className="grid4">
             {FIELDS.map(([k, label]) => (
-              <label key={k}>{label}<input value={f[k] ?? ''} required={label.endsWith('*')} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></label>
+              <label key={k}>{label}<input type={k === 'lutValidTill' ? 'date' : 'text'} value={k === 'lutValidTill' ? (f[k] ?? '').slice(0, 10) : (f[k] ?? '')} required={label.endsWith('*')} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></label>
             ))}
             <label>Billing company<select value={f.billingCompanyId ?? ''} onChange={(e) => setF({ ...f, billingCompanyId: e.target.value })}><option value="">–</option>{companies.data?.map((c) => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}</select></label>
           </div>

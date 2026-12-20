@@ -175,3 +175,17 @@ td.neg, b.neg { color: var(--bad); }
 .badge.SENT { background: #e3f4ea; color: var(--ok); }
 .badge.QUEUED { background: #eaf2fb; color: #0f5c8c; }
 .badge.SKIPPED { background: #fff1dc; color: var(--warn); }
+
+/* Customs */
+.badge.READY { background: #e4f0fa; color: var(--brand); }
+.badge.FILED { background: #efe9fb; color: #5b3fa3; }
+.badge.CLEARED { background: #e3f4ea; color: var(--ok); }
+.badge.HELD { background: #fff1dc; color: var(--warn); }
+.badge.DRAFT { background: #f2f4f7; color: #667085; }
+.checks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.checks li { padding: 6px 10px; border-radius: 6px; font-size: 13px; }
+.checks li.error { background: #fde8e6; color: var(--bad); }
+.checks li.warning { background: #fff1dc; color: var(--warn); }
+.checks li.ok { background: #e3f4ea; color: var(--ok); }
+.sec-title { font-size: 13px; font-weight: 600; color: #0f5c8c; text-transform: none; margin: 0 0 10px; }
+input.bad, select.bad { border-color: var(--bad); }

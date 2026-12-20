@@ -201,6 +201,31 @@ needs `notifications:update`). After upgrading run
   numbers need a country code unless they are Indian mobiles.
   The MSG91 and WhatsApp senders are drafts until tested with a real account.
 
+## Phase 8: customs (CSB / CBE)
+
+Courier customs under the Courier Imports and Exports (Electronic Declaration
+and Processing) Regulations, filed on ECCS. Shipments leaving India are exports
+(CSB-III documents, CSB-IV gifts / samples, CSB-V commercial up to ₹10 lakh);
+shipments arriving are imports (CBE-XI documents, CBE-XII gifts / samples up to
+₹10,000, CBE-XIII dutiable).
+
+- **Worklist** (`/customs`): every international AWB, tabs To fill / Ready to
+  file / Filed / On hold / Cleared. The AWB page has a "Customs" button.
+- **Customs details** (`/customs/<awb>`): form, export invoice, currency and
+  exchange rate (FOB / assessable value in ₹), IEC, AD code, GSTIN, KYC, LUT or
+  IGST paid, state / district of origin, items with 8-digit HS codes. Filled in
+  from the AWB and the customer master (IEC, AD code, LUT and its validity are
+  on the customer). Checks run on every save; an entry is READY only when no
+  check fails.
+- **Batches** (`/customs/batches`): READY AWBs for one flight / MAWB, picked on
+  the worklist or taken from a manifest. Per batch: ECCS file (CSV, one row per
+  item), printable CSB / CBE for all AWBs, "Mark filed" with the ECCS numbers,
+  then cleared / held per AWB. Filed entries are locked.
+- **Settings** (`/customs/settings`): courier registration no., port codes,
+  terminal name, per billing company.
+- The ECCS file columns are our own layout until matched to the exact upload
+  template in use. Permissions: `customs:*` (export needs `customs:export`).
+
 ## Carriers
 
 Every carrier is one class implementing `CarrierAdapter`
@@ -220,5 +245,5 @@ in the database or code; every API call is logged with secrets masked.
 
 ## Planned next
 
-Customs (CSB / EDI), Tally export, and
+Tally export, mobile app for pickup / delivery staff, and
 data migration from the ITD panel.
