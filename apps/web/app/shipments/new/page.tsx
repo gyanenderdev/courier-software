@@ -5,7 +5,7 @@ import { FormEvent, useEffect, useState } from 'react';
 import Shell from '@/components/Shell';
 import { ErrorBox, useAction, useApi } from '@/components/ui';
 import { api, can, fmt } from '@/lib/api';
-import { Addr, AddressFields, BoxRow, clean, emptyAddr, ItemRow } from '@/components/booking';
+import { Addr, AddressFields, BoxRow, clean, emptyAddr, ItemRow, volKg } from '@/components/booking';
 
 export default function NewBooking() {
   const router = useRouter();
@@ -78,9 +78,10 @@ export default function NewBooking() {
   return (
     <Shell title="New booking">
       <h1>New booking</h1>
-      <form onSubmit={submit}>
+      <form className="booking" onSubmit={submit}>
         <ErrorBox error={customers.error || services.error} />
-        <div className="panel">
+        <div className="panel sec tone-blue">
+          <h2>Booking details</h2>
           <div className="grid4">
             <label>Customer *
               <select value={customerId} onChange={(e) => setCustomerId(e.target.value)} required>
@@ -107,31 +108,35 @@ export default function NewBooking() {
           </div>
         </div>
         <div className="grid2">
-          <AddressFields title="Shipper" value={shipper} onChange={setShipper} />
-          <AddressFields title="Consignee" value={consignee} onChange={setConsignee} />
+          <AddressFields title="Shipper" value={shipper} onChange={setShipper} tone="tone-teal" />
+          <AddressFields title="Consignee" value={consignee} onChange={setConsignee} tone="tone-violet" />
         </div>
-        <div className="panel">
+        <div className="panel sec tone-orange">
           <h2>Weight & boxes</h2>
-          <table>
-            <thead><tr><th>#</th><th>Length (cm)</th><th>Breadth (cm)</th><th>Height (cm)</th><th>Weight (kg)</th><th></th></tr></thead>
-            <tbody>
-              {boxes.map((b, i) => (
-                <tr key={i}>
-                  <td>{i + 1}</td>
-                  {(['length', 'breadth', 'height', 'weight'] as const).map((k) => (
-                    <td key={k}><input type="number" step="0.01" min="0" value={b[k]} onChange={(e) => setBox(i, k, e.target.value)} style={{ width: 110 }} /></td>
-                  ))}
-                  <td>{boxes.length > 1 && <button type="button" className="link" onClick={() => setBoxes(boxes.filter((_, j) => j !== i))}>Remove</button>}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <div className="row" style={{ marginTop: 8 }}>
-            <button type="button" onClick={() => setBoxes([...boxes, { length: '', breadth: '', height: '', weight: '' }])}>Add box</button>
-            <label>Total actual weight (kg, optional)<input type="number" step="0.01" min="0" value={actualWeight} onChange={(e) => setActualWeight(e.target.value)} style={{ width: 160 }} /></label>
+          <div className="boxes">
+            {boxes.map((b, i) => (
+              <div className="box-row" key={i}>
+                <span className="box-no">Box {i + 1}</span>
+                {(['length', 'breadth', 'height'] as const).map((k, j) => (
+                  <span key={k} className="dim">
+                    {j > 0 && <i>×</i>}
+                    <input type="number" step="0.01" min="0" placeholder={k[0].toUpperCase()} title={`${k} (cm)`} value={b[k]} onChange={(e) => setBox(i, k, e.target.value)} />
+                  </span>
+                ))}
+                <span className="unit">cm</span>
+                <span className="dim wt"><input type="number" step="0.01" min="0" placeholder="Wt" title="weight (kg)" value={b.weight} onChange={(e) => setBox(i, 'weight', e.target.value)} /></span>
+                <span className="unit">kg</span>
+                {volKg(b) > 0 && <span className="vol">Vol {volKg(b)} kg</span>}
+                {boxes.length > 1 && <button type="button" className="link" onClick={() => setBoxes(boxes.filter((_, j) => j !== i))}>Remove</button>}
+              </div>
+            ))}
+          </div>
+          <div className="row" style={{ marginTop: 10 }}>
+            <button type="button" onClick={() => setBoxes([...boxes, { length: '', breadth: '', height: '', weight: '' }])}>+ Add box</button>
+            <label>Total actual weight (kg, optional)<input type="number" step="0.01" min="0" value={actualWeight} onChange={(e) => setActualWeight(e.target.value)} style={{ width: 140 }} /></label>
           </div>
         </div>
-        <div className="panel">
+        <div className="panel sec tone-green">
           <h2>Contents</h2>
           <table>
             <thead><tr><th>Description</th><th>HS code</th><th>Qty</th><th>Unit value</th><th></th></tr></thead>
@@ -148,12 +153,12 @@ export default function NewBooking() {
             </tbody>
           </table>
           <div className="row" style={{ marginTop: 8 }}>
-            <button type="button" onClick={() => setItems([...items, { description: '', hsCode: '', quantity: '1', unitValue: '' }])}>Add item</button>
+            <button type="button" onClick={() => setItems([...items, { description: '', hsCode: '', quantity: '1', unitValue: '' }])}>+ Add item</button>
             <label>Declared value<input type="number" min="0" step="0.01" value={declaredValue} onChange={(e) => setDeclaredValue(e.target.value)} style={{ width: 140 }} /></label>
             <label>Currency<input value={currency} maxLength={3} onChange={(e) => setCurrency(e.target.value.toUpperCase())} style={{ width: 80 }} /></label>
           </div>
         </div>
-        <div className="panel">
+        <div className="panel sec tone-pink">
           <div className="row">
             <h2 style={{ margin: 0 }}>Rates</h2>
             <button type="button" onClick={getQuotes} disabled={quote.busy}>{quote.busy ? 'Calculating…' : 'Compare service rates'}</button>
@@ -186,7 +191,7 @@ export default function NewBooking() {
           )}
         </div>
         <ErrorBox error={save.error} />
-        <div className="row" style={{ marginBottom: 40 }}>
+        <div className="row save-bar" style={{ marginBottom: 40 }}>
           {can('awb:carrier_book') && (
             <label style={{ flexDirection: 'row', alignItems: 'center', gap: 6, color: 'var(--text)' }}>
               <input type="checkbox" checked={bookWithCarrier} onChange={(e) => setBookWithCarrier(e.target.checked)} /> Also book with carrier API now

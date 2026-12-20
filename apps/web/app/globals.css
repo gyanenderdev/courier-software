@@ -317,3 +317,26 @@ tr.muted-row td { background: #f7f9fb; color: var(--muted); font-weight: 600; }
 .hold-banner.cancelled { background: #fdf0ef; border-color: #f5c9c4; border-left-color: var(--bad); color: #7a1d14; }
 .tag-hold { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 8px; background: #ffe7bf; color: #8a5300; margin-left: 4px; }
 h3.sub { font-size: 12px; text-transform: none; letter-spacing: 0; color: var(--brand, #2563eb); margin: 14px 0 6px; border-bottom: 1px dashed var(--line); padding-bottom: 4px; }
+
+/* Colour-coded form sections (booking form) */
+.panel.sec { border-top: 4px solid var(--tone); background: linear-gradient(180deg, var(--tone-bg) 0, #fff 64px); }
+.panel.sec h2 { color: var(--tone-ink); }
+.panel.sec h2::before { background: var(--tone); }
+.panel.sec label { color: var(--tone-ink); }
+.panel.sec input:focus, .panel.sec select:focus { outline-color: var(--tone-bg); border-color: var(--tone); }
+.tone-blue { --tone: #2f80c9; --tone-bg: #eaf3fc; --tone-ink: #1d5a8f; }
+.tone-teal { --tone: #18a7a0; --tone-bg: #e5f7f5; --tone-ink: #0f6f6a; }
+.tone-violet { --tone: #7c5cd6; --tone-bg: #f1ecfd; --tone-ink: #5a3fae; }
+.tone-orange { --tone: #e88a1a; --tone-bg: #fff3e3; --tone-ink: #a35c08; }
+.tone-green { --tone: #3a9d4f; --tone-bg: #eaf7ec; --tone-ink: #22713a; }
+.tone-pink { --tone: #d94f86; --tone-bg: #fdecf3; --tone-ink: #a2305e; }
+.boxes { display: flex; flex-direction: column; gap: 8px; }
+.box-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 10px; background: #fffaf2; border: 1px solid #f6dfbd; border-radius: var(--radius); width: fit-content; }
+.box-row .box-no { font-weight: 600; color: #a35c08; font-size: 12px; min-width: 42px; }
+.box-row .dim { display: inline-flex; align-items: center; gap: 6px; }
+.box-row .dim i { color: #b9a68c; font-style: normal; }
+.box-row .dim input { width: 64px; padding: 5px 6px; text-align: center; }
+.box-row .dim.wt { margin-left: 10px; }
+.box-row .unit { color: #8a7a66; font-size: 12px; }
+.box-row .vol { font-size: 12px; background: #ffe7bf; color: #8a5300; padding: 2px 8px; border-radius: 10px; margin-left: 6px; }
+.save-bar { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; }

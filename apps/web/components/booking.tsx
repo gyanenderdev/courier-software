@@ -5,12 +5,12 @@ export const emptyAddr = (country = ''): Addr => ({ name: '', company: '', phone
 export type BoxRow = { length: string; breadth: string; height: string; weight: string };
 export type ItemRow = { description: string; hsCode: string; quantity: string; unitValue: string };
 
-export function AddressFields({ title, value, onChange }: { title: string; value: Addr; onChange: (a: Addr) => void }) {
+export function AddressFields({ title, value, onChange, tone }: { title: string; value: Addr; onChange: (a: Addr) => void; tone?: string }) {
   const f = (k: keyof Addr, label: string, props: Record<string, unknown> = {}) => (
     <label>{label}<input value={value[k]} onChange={(e) => onChange({ ...value, [k]: k === 'country' ? e.target.value.toUpperCase() : e.target.value })} {...props} /></label>
   );
   return (
-    <div className="panel">
+    <div className={tone ? `panel sec ${tone}` : 'panel'}>
       <h2>{title}</h2>
       <div className="grid2">
         {f('name', 'Name *', { required: true })}
@@ -37,3 +37,9 @@ export function AddressFields({ title, value, onChange }: { title: string; value
 
 export const clean = (a: Addr) => Object.fromEntries(Object.entries(a).filter(([, v]) => v !== '')) as Partial<Addr>;
 
+
+/** Volumetric weight of one box (cm, divisor 5000), for display only. */
+export const volKg = (b: BoxRow) => {
+  const v = (Number(b.length) || 0) * (Number(b.breadth) || 0) * (Number(b.height) || 0) / 5000;
+  return v ? Math.round(v * 100) / 100 : 0;
+};
