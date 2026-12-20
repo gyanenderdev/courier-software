@@ -374,6 +374,12 @@ model Shipment {
   rateBreakup      Json?
   // Purchase side (only visible with awb.vendor:view)
   purchaseAmount   Decimal?        @db.Decimal(12, 2)
+  // Actual vendor side, from the vendor's bill, an import or manual entry (overrides purchaseAmount in profit)
+  vendorWeight     Decimal?        @db.Decimal(10, 3)
+  vendorCharges    Json? // [{ name, amount }]
+  vendorCost       Decimal?        @db.Decimal(12, 2)
+  vendorCostSource String? // MANUAL | IMPORT | BILL
+  vendorCostAt     DateTime?
   // Carrier side
   forwardingNo     String?
   carrierStatus    String?
