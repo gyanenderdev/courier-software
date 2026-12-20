@@ -25,6 +25,7 @@ export default function NewBooking() {
   const [dispatchType, setDispatchType] = useState('');
   const [insuranceBy, setInsuranceBy] = useState('');
   const [referenceNo, setReferenceNo] = useState('');
+  const [spotRequestNo, setSpotRequestNo] = useState(() => (typeof window === 'undefined' ? '' : new URLSearchParams(window.location.search).get('spot') ?? ''));
   const [awbNo, setAwbNo] = useState('');
   const [shipper, setShipper] = useState<Addr>(emptyAddr('IN'));
   const [consignee, setConsignee] = useState<Addr>(emptyAddr());
@@ -81,6 +82,7 @@ export default function NewBooking() {
       dispatchType: dispatchType || undefined,
       insuranceBy: insuranceBy || undefined,
       referenceNo: referenceNo || undefined,
+      spotRequestNo: spotRequestNo || undefined,
       shipper: clean(shipper),
       consignee: clean(consignee),
       boxes: boxBody(),
@@ -151,6 +153,7 @@ export default function NewBooking() {
             <label>Type<select disabled={!!productCode} value={docType} onChange={(e) => setDocType(e.target.value as 'DOX' | 'NDOX')}><option value="NDOX">Non-document</option><option value="DOX">Document</option></select></label>
             <label>AWB no.<input placeholder="auto" value={awbNo} onChange={(e) => setAwbNo(e.target.value.toUpperCase())} /></label>
             <label>Reference no.<input value={referenceNo} onChange={(e) => setReferenceNo(e.target.value)} /></label>
+            <label title="Accepted spot rate: the AWB is billed at that quote">Spot rate no.<input value={spotRequestNo} onChange={(e) => setSpotRequestNo(e.target.value.toUpperCase())} placeholder="SR000001" /></label>
             <label>Payment<select value={paymentMode} onChange={(e) => setPaymentMode(e.target.value)}><option>CREDIT</option><option>CASH</option><option>TOPAY</option></select></label>
           </div>
         </div>

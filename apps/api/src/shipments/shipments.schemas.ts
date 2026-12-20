@@ -48,6 +48,8 @@ const BookingHeader = {
   commercialInvoiceDate: z.coerce.date().optional(),
   ewayBillNo: z.string().trim().regex(EWAY_RE, 'E-way bill no. must be 12 digits').optional().or(z.literal('').transform(() => undefined)),
   salesmanId: z.string().optional(),
+  /** accepted spot rate request to bill this AWB at */
+  spotRequestNo: opt(30),
   poNumber: opt(40),
   projectCode: opt(40),
   productCode: opt(60),
