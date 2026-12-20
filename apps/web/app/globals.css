@@ -476,3 +476,12 @@ tr.sel td { background: #eef8f7; }
 .fr-nav button:hover { background: #f1f5f9; }
 .fr-nav button.on { background: #e8f6f5; color: var(--brand); font-weight: 600; }
 @media (max-width: 1000px) { .fr { grid-template-columns: 1fr; } .fr-nav { position: static; } }
+
+/* Spot rates, weight bags, comparisons */
+.dim-row { display: inline-flex; gap: 4px; align-items: center; }
+.dim-row input { width: 62px; }
+.quote-box { background: #f6fafb; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-top: 8px; }
+.quote-box .row label input { width: 100px; }
+.sum-line { display: flex; gap: 18px; flex-wrap: wrap; font-size: 13px; margin-top: 6px; }
+.sum-line b { font-weight: 600; }
+a.button.primary { background: var(--brand); border-color: var(--brand); color: #fff; }

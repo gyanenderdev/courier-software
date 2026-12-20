@@ -14,6 +14,7 @@ export default function PortalBook() {
   const services = useApi<any[]>('/portal/services');
   const [docType, setDocType] = useState<'NDOX' | 'DOX'>('NDOX');
   const [referenceNo, setReferenceNo] = useState('');
+  const [spotRequestNo, setSpotRequestNo] = useState(() => (typeof window === 'undefined' ? '' : new URLSearchParams(window.location.search).get('spot') ?? ''));
   const [shipper, setShipper] = useState<Addr>(emptyAddr('IN'));
   const [consignee, setConsignee] = useState<Addr>(emptyAddr());
   const [boxes, setBoxes] = useState<BoxRow[]>([{ ...emptyBox }]);
@@ -44,6 +45,7 @@ export default function PortalBook() {
     e.preventDefault();
     const body = {
       serviceId, docType, referenceNo: referenceNo || undefined,
+      spotRequestNo: spotRequestNo || undefined,
       shipper: clean(shipper), consignee: clean(consignee), boxes: boxBody(),
       items: items.filter((i) => i.description).map((i) => ({ description: i.description, hsCode: i.hsCode || undefined, quantity: Number(i.quantity || 1), unitValue: Number(i.unitValue || 0) })),
       declaredValue: Number(declaredValue || 0), currency,
@@ -67,6 +69,7 @@ export default function PortalBook() {
             <h2 style={{ margin: 0 }}>Boxes</h2>
             <label>Type<select value={docType} onChange={(e) => { setDocType(e.target.value as 'DOX' | 'NDOX'); setQuotes(null); }}><option value="NDOX">Parcel (non-document)</option><option value="DOX">Document</option></select></label>
             <label>Your reference<input value={referenceNo} onChange={(e) => setReferenceNo(e.target.value)} placeholder="Order no. etc." /></label>
+            <label>Spot rate no. (accepted quote)<input value={spotRequestNo} onChange={(e) => setSpotRequestNo(e.target.value.toUpperCase())} placeholder="SR000001" /></label>
           </div>
           <table>
             <thead><tr><th>#</th><th>Length (cm)</th><th>Breadth (cm)</th><th>Height (cm)</th><th>Weight (kg) *</th><th></th></tr></thead>

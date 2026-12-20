@@ -223,6 +223,22 @@ export class ShipmentsService {
     if (format === 'DOX' || format === 'NDOX') input.docType = format;
   }
 
+  /** An accepted spot rate (ITD Spot Rate Requests) becomes the AWB's sales billing. */
+  private async spotRate(requestNo: string, customerId: string, serviceId: string, destCountry: string) {
+    const r = await this.prisma.spotRateRequest.findUnique({ where: { requestNo: requestNo.trim().toUpperCase() } });
+    if (!r || r.customerId !== customerId) throw new BadRequestException(`Spot rate ${requestNo} not found for this customer`);
+    if (r.status !== 'ACCEPTED') throw new BadRequestException(`Spot rate ${r.requestNo} is ${r.status.toLowerCase()}; only an accepted quote can be used`);
+    if (r.validTill && r.validTill < new Date()) throw new BadRequestException(`Spot rate ${r.requestNo} expired on ${r.validTill.toISOString().slice(0, 10)}`);
+    if (r.serviceId && r.serviceId !== serviceId) throw new BadRequestException(`Spot rate ${r.requestNo} was quoted for another service`);
+    if (r.destCountry !== destCountry) throw new BadRequestException(`Spot rate ${r.requestNo} was quoted for ${r.destCountry}`);
+    const other = Number(r.otherCharges ?? 0);
+    const override: SalesOverride = {
+      freightPerKg: Number(r.freightPerKg ?? 0), fscPercent: Number(r.fscPercent ?? 0),
+      charges: other > 0 ? [{ code: 'SPOT', name: `Spot rate ${r.requestNo} other charges`, amount: other, applyFsc: false, taxable: true }] : [],
+    };
+    return { id: r.id, requestNo: r.requestNo, override };
+  }
+
   async create(input: CreateShipmentInput, user: AuthUser) {
     await this.productFormat(input);
     const [customer, service] = await Promise.all([
@@ -242,8 +258,10 @@ export class ShipmentsService {
     this.validateServiceRules(service, pieces, input.boxes);
     const bookingDate = input.bookingDate ?? new Date();
     const header = await this.header(input, customer, user, input.consignee, input.shipper.country, input.declaredValue);
-    const salesOverride = input.salesBilling ?? null;
+    let salesOverride: SalesOverride | null = input.salesBilling ?? null;
     if (salesOverride && !hasPermission(user.permissions, 'awb.sales:edit')) throw new ForbiddenException('Changing sales billing needs awb.sales:edit');
+    const spot = input.spotRequestNo ? await this.spotRate(input.spotRequestNo, customer.id, service.id, input.consignee.country) : null;
+    if (spot) salesOverride = spot.override;
     const priced = await this.price({
       customerId: customer.id,
       serviceId: service.id,
@@ -316,7 +334,8 @@ export class ShipmentsService {
       if (paymentMode === 'WALLET') await settleShipment(tx, created.id, user.id, hasPermission(user.permissions, 'accounts:credit_override'));
       return created;
     });
-    await audit(this.prisma, user.id, 'shipment', shipment.id, 'create');
+    await audit(this.prisma, user.id, 'shipment', shipment.id, 'create', spot ? { spotRequestNo: spot.requestNo } : undefined);
+    if (spot) await this.prisma.spotRateRequest.update({ where: { id: spot.id }, data: { status: 'USED', shipmentId: shipment.id } });
     await this.saveAddresses(customer.id, input);
 
     let carrierError: string | undefined;

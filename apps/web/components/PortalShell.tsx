@@ -11,6 +11,7 @@ const NAV = [
   { href: '/portal/book', label: 'Book shipment' },
   { href: '/portal/shipments', label: 'My shipments' },
   { href: '/portal/pickups', label: 'Pickups' },
+  { href: '/portal/spot-rates', label: 'Spot rates' },
   { href: '/portal/invoices', label: 'Invoices & ledger' },
   { href: '/portal/reports', label: 'Reports' },
   { href: '/portal/wallet', label: 'Wallet' },

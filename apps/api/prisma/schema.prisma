@@ -662,6 +662,8 @@ model Bag {
   destination String?
   status      BagStatus  @default(OPEN)
   weight      Decimal?   @db.Decimal(10, 3)
+  scaleWeight Decimal?   @db.Decimal(10, 3) // weighed again at the airport / mobile app (ITD Weight Bags)
+  scaleAt     DateTime?
   manifestId  String?
   manifest    Manifest?  @relation(fields: [manifestId], references: [id])
   createdAt   DateTime   @default(now())
@@ -1691,4 +1693,72 @@ model SavedReport {
   createdById String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+}
+
+/** ITD AWB Entries > Spot Rate Requests: a one-off rate asked by a customer and quoted by us. */
+model SpotRateRequest {
+  id               String    @id @default(cuid())
+  requestNo        String    @unique
+  customerId       String
+  serviceId        String?
+  destCountry      String
+  destPincode      String?
+  destCity         String?
+  destState        String?
+  docType          String    @default("NDOX")
+  pieces           Int
+  actualWeight     Decimal   @db.Decimal(10, 3)
+  volumetricWeight Decimal   @default(0) @db.Decimal(10, 3)
+  chargeableWeight Decimal   @db.Decimal(10, 3)
+  dimensions       Json? // [{ length, breadth, height, count }]
+  requiredTotal    Decimal?  @db.Decimal(12, 2) // rate the customer asked for
+  remarks          String?
+  status           String    @default("REQUESTED") // REQUESTED | QUOTED | ACCEPTED | REJECTED | USED | CANCELLED
+  freightPerKg     Decimal?  @db.Decimal(12, 2)
+  fscPercent       Decimal?  @db.Decimal(5, 2)
+  gstPercent       Decimal?  @db.Decimal(5, 2)
+  otherCharges     Decimal?  @db.Decimal(12, 2)
+  quotedTotal      Decimal?  @db.Decimal(12, 2) // incl. GST
+  purchaseTotal    Decimal?  @db.Decimal(12, 2)
+  validTill        DateTime?
+  quoteNote        String?
+  quotedById       String?
+  quotedAt         DateTime?
+  decidedAt        DateTime?
+  shipmentId       String?   @unique // AWB that used this rate
+  createdById      String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([customerId, createdAt])
+  @@index([status])
+}
+
+/** ITD Manifest > Master Tracking Event: one event on a MAWB / master number, copied to all its AWBs. */
+model MasterTrackingEvent {
+  id          String   @id @default(cuid())
+  masterNo    String
+  eventAt     DateTime
+  description String
+  location    String?
+  awbCount    Int      @default(0)
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  @@index([masterNo])
+}
+
+/** ITD Vendor Reco > Weight / Charge Comparison: a vendor CSV checked against our AWBs. */
+model VendorComparison {
+  id          String   @id @default(cuid())
+  kind        String // WEIGHT | CHARGE
+  referenceNo String
+  vendorId    String?
+  notes       String?
+  lines       Json // [{ ref, awbNo, shipmentId, ours, theirs, diff, status }]
+  summary     Json
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  @@index([kind, createdAt])
 }
