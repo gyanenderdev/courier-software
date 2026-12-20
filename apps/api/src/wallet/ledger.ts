@@ -2,6 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import { D, Decimal, money } from '../common/money';
 import { yymmdd } from '../common/scope';
 import { nextNumber } from '../common/sequence';
+import { isSqlite } from '../common/db';
 import { Prisma } from '../generated/prisma/client';
 
 type Tx = Prisma.TransactionClient;
@@ -34,7 +35,15 @@ export interface MoveInput {
 export async function moveWallet(tx: Tx, m: MoveInput) {
   const amount = money(m.amount);
   if (amount.isZero()) return null;
-  const rows = await tx.$queryRaw<{ balance: Prisma.Decimal; low: Prisma.Decimal; code: string }[]>`
+  type Row = { balance: Prisma.Decimal | number; low: Prisma.Decimal | number; code: string };
+  const rows = isSqlite()
+    ? await tx.$queryRawUnsafe<Row[]>(
+        `UPDATE "Customer" SET "walletBalance" = ROUND("walletBalance" + ?, 2)
+         WHERE "id" = ? AND (? >= 0 OR ? OR "walletBalance" + ? >= 0)
+         RETURNING "walletBalance" AS balance, "walletLowAlert" AS low, "code"`,
+        amount.toNumber(), m.customerId, amount.toNumber(), m.allowNegative ? 1 : 0, amount.toNumber(),
+      )
+    : await tx.$queryRaw<Row[]>`
     UPDATE "Customer" SET "walletBalance" = "walletBalance" + ${amount}::numeric
     WHERE "id" = ${m.customerId} AND (${amount}::numeric >= 0 OR ${!!m.allowNegative} OR "walletBalance" + ${amount}::numeric >= 0)
     RETURNING "walletBalance" AS balance, "walletLowAlert" AS low, "code"`;

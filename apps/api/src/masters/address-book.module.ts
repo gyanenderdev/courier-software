@@ -12,6 +12,7 @@ import { customerExposure } from '../accounts/accounts.module';
 import { billingSettings } from '../billing/billing';
 import { checkKyc, KYC_TYPES } from '../shipments/validation';
 import { MAX_UPLOAD_BYTES, StorageService } from '../storage/storage.service';
+import { ci } from '../common/db';
 
 const EntrySchema = AddressSchema.extend({
   kind: z.enum(['SHIPPER', 'CONSIGNEE']),
@@ -62,7 +63,7 @@ export class AddressBookController {
     return this.prisma.addressBook.findMany({
       where: {
         customerId: id, kind: q.kind, active: true,
-        OR: t ? ['code', 'name', 'company', 'phone', 'city'].map((f) => ({ [f]: { contains: t, mode: 'insensitive' as const } })) : undefined,
+        OR: t ? ['code', 'name', 'company', 'phone', 'city'].map((f) => ({ [f]: { contains: t, ...ci() } })) : undefined,
       },
       orderBy: [{ useCount: 'desc' }, { name: 'asc' }],
       take: t ? 20 : 200,
@@ -165,7 +166,7 @@ export class AddressBookController {
     return this.prisma.pincode.findMany({
       where: {
         oda: q.oda ? q.oda === 'true' : undefined,
-        OR: q.q ? [{ pincode: { startsWith: q.q.toUpperCase() } }, { city: { contains: q.q, mode: 'insensitive' } }] : undefined,
+        OR: q.q ? [{ pincode: { startsWith: q.q.toUpperCase() } }, { city: { contains: q.q, ...ci() } }] : undefined,
       },
       orderBy: [{ country: 'asc' }, { pincode: 'asc' }],
       take: 200,

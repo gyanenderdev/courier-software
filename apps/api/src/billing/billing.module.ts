@@ -8,6 +8,7 @@ import { ZodBody, ZodQuery } from '../common/zod';
 import { InvoicesModule, InvoicesService } from '../invoices/invoices.module';
 import { PrismaService } from '../prisma/prisma.service';
 import { BillingSettingsSchema, billingSettings, lastClosedPeriod, todayIst } from './billing';
+import { isSqlite, settingOn } from '../common/db';
 
 type AutoResult = { customer: string; period?: string; invoiceNo?: string; skipped?: string; error?: string };
 
@@ -38,11 +39,13 @@ export class AutoInvoiceService implements OnModuleInit, OnModuleDestroy {
     if (this.busy) return [];
     this.busy = true;
     try {
-      const customers = await this.prisma.customer.findMany({
-        where: { active: true, settings: { path: ['billing', 'autoInvoice'], equals: true } },
-        select: { id: true, code: true, settings: true, billingCompanyId: true },
-        orderBy: { code: 'asc' },
-      });
+      const customers = (
+        await this.prisma.customer.findMany({
+          where: { active: true, ...(isSqlite() ? {} : ({ settings: { path: ['billing', 'autoInvoice'], equals: true } } as any)) },
+          select: { id: true, code: true, settings: true, billingCompanyId: true },
+          orderBy: { code: 'asc' },
+        })
+      ).filter((c) => settingOn(c.settings, ['billing', 'autoInvoice']));
       const out: AutoResult[] = [];
       for (const c of customers) {
         const cfg = billingSettings(c.settings);

@@ -9,5 +9,5 @@ export async function nextNumber(tx: Prisma.TransactionClient, prefix: string, w
   const rows = await tx.$queryRaw<{ no: number; width: number }[]>`
     UPDATE "AwbSeries" SET "nextNo" = "nextNo" + 1 WHERE "prefix" = ${prefix} RETURNING "nextNo" - 1 AS no, "width"`;
   const { no, width: w } = rows[0];
-  return prefix + String(no).padStart(w, '0');
+  return prefix + String(Number(no)).padStart(Number(w), '0');
 }

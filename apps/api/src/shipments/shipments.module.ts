@@ -13,6 +13,7 @@ import { RatesModule } from '../rates/rates.module';
 import { commercialInvoiceHtml } from './commercial-invoice';
 import { CreateShipmentInput, CreateShipmentSchema, ListShipmentsSchema, UpdateShipmentInput, UpdateShipmentSchema, SalesBillingInput, SalesBillingSchema } from './shipments.schemas';
 import { ShipmentsService } from './shipments.service';
+import { ci, jsonNameContains } from '../common/db';
 
 @Controller('shipments')
 export class ShipmentsController {
@@ -30,10 +31,10 @@ export class ShipmentsController {
       const term = q.q;
       and.push({
         OR: [
-          { awbNo: { contains: term, mode: 'insensitive' } },
-          { forwardingNo: { contains: term, mode: 'insensitive' } },
-          { referenceNo: { contains: term, mode: 'insensitive' } },
-          { consignee: { path: ['name'], string_contains: term } },
+          { awbNo: { contains: term, ...ci() } },
+          { forwardingNo: { contains: term, ...ci() } },
+          { referenceNo: { contains: term, ...ci() } },
+          ...(jsonNameContains('consignee', term) as Prisma.ShipmentWhereInput[]),
         ],
       });
     }

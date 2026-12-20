@@ -10,6 +10,7 @@ import { ZodBody, ZodQuery } from '../common/zod';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { EInvoiceModule, EInvoiceService } from '../einvoice/einvoice.module';
+import { lockRows } from '../common/db';
 import { computeGst } from '../rates/rate-engine';
 import { moveWallet } from '../wallet/ledger';
 import { ageing, LedgerEntry, statement } from './ledger';
@@ -125,7 +126,7 @@ export class AccountsService {
     const receipt = await this.prisma.$transaction(async (tx) => {
       if (ids.length) {
         // Lock the invoices so two receipts can't over-pay the same one.
-        await tx.$executeRaw`SELECT 1 FROM "Invoice" WHERE "id" = ANY(${ids}) FOR UPDATE`;
+        await lockRows(tx, 'Invoice', ids);
         const open = new Map((await invoiceOutstanding(tx, { id: { in: ids }, customerId: customer.id, companyId: company.id })).map((o) => [o.id, o]));
         for (const a of b.allocations) {
           const o = open.get(a.invoiceId);
@@ -180,7 +181,7 @@ export class AccountsService {
     let sameState = !!customer.state && norm(customer.state) === norm(defaultCompany.state);
     const note = await this.prisma.$transaction(async (tx) => {
       if (b.invoiceId) {
-        await tx.$executeRaw`SELECT 1 FROM "Invoice" WHERE "id" = ${b.invoiceId} FOR UPDATE`;
+        await lockRows(tx, 'Invoice', [b.invoiceId]);
         const inv = await tx.invoice.findUnique({ where: { id: b.invoiceId }, include: { company: true } });
         if (!inv || inv.customerId !== customer.id || inv.status !== 'FINAL') throw new BadRequestException('Invoice not found for this customer, or it is cancelled');
         // A note follows the tax treatment of the invoice it corrects.

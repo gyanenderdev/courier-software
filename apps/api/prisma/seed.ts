@@ -7,13 +7,13 @@
  *   npm run db:seed -- --sync-roles   (after an upgrade that adds permissions)
  */
 import 'dotenv/config';
-import { PrismaPg } from '@prisma/adapter-pg';
+import { prismaAdapter } from '../src/prisma/adapter';
 import * as bcrypt from 'bcryptjs';
 import { DEFAULT_ROLES } from '../src/auth/permissions';
 import { DEFAULT_CHARGES } from '../src/rates/default-charges';
 import { PrismaClient } from '../src/generated/prisma/client';
 
-const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL! }) });
+const prisma = new PrismaClient({ adapter: prismaAdapter() });
 
 async function main() {
   for (const [name, r] of Object.entries(DEFAULT_ROLES)) {

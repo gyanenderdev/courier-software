@@ -9,6 +9,7 @@ import { nextNumber } from '../common/sequence';
 import { ZodBody, ZodQuery } from '../common/zod';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { ci } from '../common/db';
 
 // ---------- constants ----------
 
@@ -133,7 +134,7 @@ export class TicketsService {
         q.unassigned ? { assignedToId: null } : {},
         q.overdue ? { dueAt: { lt: now }, status: { in: OPEN_TICKET } } : {},
         q.q
-          ? { OR: [{ ticketNo: { contains: q.q, mode: 'insensitive' } }, { subject: { contains: q.q, mode: 'insensitive' } }, { shipment: { awbNo: { contains: q.q.toUpperCase() } } }, { customer: { name: { contains: q.q, mode: 'insensitive' } } }] }
+          ? { OR: [{ ticketNo: { contains: q.q, ...ci() } }, { subject: { contains: q.q, ...ci() } }, { shipment: { awbNo: { contains: q.q.toUpperCase() } } }, { customer: { name: { contains: q.q, ...ci() } } }] }
           : {},
       ],
     };
@@ -279,7 +280,7 @@ export class InquiriesService {
       where: {
         status: q.status ? { in: q.status } : undefined,
         assignedToId: q.mine ? user.id : q.assignedToId,
-        OR: q.q ? [{ companyName: { contains: q.q, mode: 'insensitive' } }, { contactName: { contains: q.q, mode: 'insensitive' } }, { phone: { contains: q.q } }, { inquiryNo: { contains: q.q, mode: 'insensitive' } }] : undefined,
+        OR: q.q ? [{ companyName: { contains: q.q, ...ci() } }, { contactName: { contains: q.q, ...ci() } }, { phone: { contains: q.q } }, { inquiryNo: { contains: q.q, ...ci() } }] : undefined,
       },
       orderBy: { createdAt: 'desc' },
       take: 500,
