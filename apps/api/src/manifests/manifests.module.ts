@@ -1,4 +1,5 @@
-import { BadRequestException, Controller, ForbiddenException, Get, Injectable, Module, NotFoundException, Param, Post, Res } from '@nestjs/common';
+import { BadRequestException, Controller, Delete, ForbiddenException, Get, Injectable, Module, NotFoundException, Param, Patch, Post, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, RequirePermission } from '../auth/decorators';
@@ -9,6 +10,10 @@ import { csvCell } from '../common/csv';
 import { nextNumber } from '../common/sequence';
 import { ZodBody, ZodQuery } from '../common/zod';
 import { PrismaService } from '../prisma/prisma.service';
+import { ci } from '../common/db';
+import { istEnd, istStart, istToday } from '../common/dates';
+import { MAX_UPLOAD_BYTES, StorageService } from '../storage/storage.service';
+import { Prisma } from '../generated/prisma/client';
 
 const BagSchema = z.object({ hubId: z.string(), destination: z.string().trim().max(60).optional() });
 const ScanSchema = z.object({ awbNo: z.string().trim().min(1) });
@@ -21,11 +26,53 @@ const ManifestSchema = z.object({
   runNo: z.string().trim().max(30).optional(),
   departureAt: z.coerce.date().optional(),
   remarks: z.string().trim().max(300).optional(),
+  manifestDate: z.coerce.date().optional(),
+  airline: z.string().trim().max(60).optional(),
+  vehicleNo: z.string().trim().max(20).optional(),
+  lineHaulVendorId: z.string().optional(),
+  forwarder: z.string().trim().max(80).optional(),
+  iataAgent: z.string().trim().max(80).optional(),
+  cdNo: z.string().trim().max(40).optional(),
+  masterEdiBagNo: z.string().trim().max(40).optional(),
+  destHubId: z.string().optional(),
+  destination: z.string().trim().max(60).optional(),
+  arrivalAt: z.coerce.date().optional(),
+  vendorWeight: z.coerce.number().min(0).max(1_000_000).optional(),
+  noOfBoxes: z.coerce.number().int().min(0).max(100_000).optional(),
+  dispatchedBy: z.enum(['FLIGHT', 'TRAIN', 'BUS', 'VEHICLE']).optional(),
+  transporterCnote: z.string().trim().max(40).optional(),
+  comment: z.string().trim().max(500).optional(),
 });
+// Hub and vendor decide which bags fit, so they only change while the manifest is open and empty.
+const ManifestUpdateSchema = ManifestSchema.partial().extend({
+  departureAt: z.coerce.date().nullable().optional(),
+  arrivalAt: z.coerce.date().nullable().optional(),
+  vendorWeight: z.coerce.number().min(0).max(1_000_000).nullable().optional(),
+});
+const ChargeSchema = z.object({
+  name: z.string().trim().min(1).max(60),
+  amount: z.coerce.number().min(-10_000_000).max(10_000_000),
+  gstPercent: z.coerce.number().min(0).max(28).default(0),
+  remarks: z.string().trim().max(200).optional(),
+});
+const ListSchema = z.object({
+  status: z.enum(['OPEN', 'CLOSED', 'DISPATCHED']).optional(),
+  hubId: z.string().optional(),
+  vendorId: z.string().optional(),
+  lineHaulVendorId: z.string().optional(),
+  q: z.string().trim().max(40).optional(), // manifest / MAWB / run / vehicle / CD / EDI bag no.
+  awbNo: z.string().trim().max(30).optional(),
+  from: z.coerce.date().optional(),
+  to: z.coerce.date().optional(),
+});
+type ListQ = z.infer<typeof ListSchema>;
 
 @Injectable()
 export class ManifestsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly storage: StorageService,
+  ) {}
 
   private yymmdd() {
     return new Date().toISOString().slice(2, 10).replace(/-/g, '');
@@ -90,8 +137,131 @@ export class ManifestsService {
   createManifest(b: z.infer<typeof ManifestSchema>, user: AuthUser) {
     return this.prisma.$transaction(async (tx) => {
       const manifestNo = await nextNumber(tx, `MF${this.yymmdd()}`, 3);
-      return tx.manifest.create({ data: { ...b, manifestNo, createdById: user.id } });
+      // Charges marked "default" in the Manifest charge master start on every manifest at 0.
+      const defaults = await tx.masterRecord.findMany({ where: { type: 'manifest-charge', active: true } });
+      const charges = defaults.filter((d) => (d.data as any)?.default === true).map((d) => ({ name: d.name, amount: 0, createdById: user.id }));
+      return tx.manifest.create({ data: { ...b, manifestDate: b.manifestDate ?? istToday(), manifestNo, createdById: user.id, charges: { create: charges } } });
     });
+  }
+
+  async update(id: string, b: z.infer<typeof ManifestUpdateSchema>, user: AuthUser) {
+    const m = await this.manifest(id);
+    if ((b.hubId && b.hubId !== m.hubId) || (b.vendorId && b.vendorId !== m.vendorId)) {
+      if (m.status !== 'OPEN' || m.bags.length) throw new BadRequestException('Hub and vendor can only change on an open manifest with no bags');
+    }
+    await this.prisma.manifest.update({ where: { id: m.id }, data: b });
+    await audit(this.prisma, user.id, 'manifest', m.id, 'update', b);
+    return this.manifest(m.id);
+  }
+
+  async addCharge(id: string, b: z.infer<typeof ChargeSchema>, user: AuthUser) {
+    const m = await this.manifest(id);
+    await this.prisma.manifestCharge.create({ data: { ...b, manifestId: m.id, createdById: user.id } });
+    await audit(this.prisma, user.id, 'manifest', m.id, 'add_charge', b);
+    return this.manifest(m.id);
+  }
+
+  async updateCharge(id: string, chargeId: string, b: Partial<z.infer<typeof ChargeSchema>>, user: AuthUser) {
+    const m = await this.manifest(id);
+    if (!m.charges.some((c) => c.id === chargeId)) throw new NotFoundException('Charge not found');
+    await this.prisma.manifestCharge.update({ where: { id: chargeId }, data: b });
+    await audit(this.prisma, user.id, 'manifest', m.id, 'update_charge', { chargeId, ...b });
+    return this.manifest(m.id);
+  }
+
+  async removeCharge(id: string, chargeId: string, user: AuthUser) {
+    const m = await this.manifest(id);
+    const c = m.charges.find((x) => x.id === chargeId);
+    if (!c) throw new NotFoundException('Charge not found');
+    await this.prisma.manifestCharge.delete({ where: { id: chargeId } });
+    await audit(this.prisma, user.id, 'manifest', m.id, 'remove_charge', { name: c.name, amount: c.amount });
+    return this.manifest(m.id);
+  }
+
+  async saveImage(id: string, kind: 'cd' | 'mawb', file: Express.Multer.File | undefined, user: AuthUser) {
+    if (!file) throw new BadRequestException('Attach a file (field name "file")');
+    const m = await this.manifest(id);
+    const path = await this.storage.save('docs', file.buffer);
+    await this.prisma.manifest.update({ where: { id: m.id }, data: kind === 'cd' ? { cdImagePath: path } : { mawbImagePath: path } });
+    await audit(this.prisma, user.id, 'manifest', m.id, `${kind}_image`);
+    return this.manifest(m.id);
+  }
+
+  async image(id: string, kind: 'cd' | 'mawb') {
+    const m = await this.prisma.manifest.findFirst({ where: { OR: [{ id }, { manifestNo: id.toUpperCase() }] }, select: { manifestNo: true, cdImagePath: true, mawbImagePath: true } });
+    const path = kind === 'cd' ? m?.cdImagePath : m?.mawbImagePath;
+    if (!m || !path) throw new NotFoundException('No image uploaded');
+    return { ...(await this.storage.read(path)), name: `${m.manifestNo}-${kind}` };
+  }
+
+  where(q: ListQ): Prisma.ManifestWhereInput {
+    const has = (t: string) => ({ contains: t, ...ci() });
+    return {
+      status: q.status,
+      hubId: q.hubId,
+      vendorId: q.vendorId,
+      lineHaulVendorId: q.lineHaulVendorId,
+      manifestDate: q.from || q.to ? { gte: q.from ? istStart(q.from) : undefined, lte: q.to ? istEnd(q.to) : undefined } : undefined,
+      OR: q.q ? [{ manifestNo: has(q.q.toUpperCase()) }, { mawbNo: has(q.q) }, { runNo: has(q.q) }, { vehicleNo: has(q.q) }, { cdNo: has(q.q) }, { masterEdiBagNo: has(q.q) }] : undefined,
+      bags: q.awbNo ? { some: { shipments: { some: { OR: [{ awbNo: q.awbNo.toUpperCase() }, { forwardingNo: q.awbNo }] } } } } : undefined,
+    };
+  }
+
+  /** List rows with the ITD totals: bags, AWBs, pieces, weights, charges. */
+  async list(q: ListQ) {
+    const rows = await this.prisma.manifest.findMany({
+      where: this.where(q),
+      orderBy: { createdAt: 'desc' },
+      take: 500,
+      include: {
+        hub: { select: { code: true, name: true } },
+        vendor: { select: { code: true, name: true } },
+        charges: { select: { amount: true, gstPercent: true } },
+        bags: { select: { weight: true, shipments: { select: { pieces: true, actualWeight: true, volumetricWeight: true, chargeableWeight: true } } } },
+      },
+    });
+    const ids = [...new Set(rows.flatMap((r) => [r.lineHaulVendorId, r.destHubId]).filter((x): x is string => !!x))];
+    const [vendors, hubs] = await Promise.all([
+      this.prisma.vendor.findMany({ where: { id: { in: ids } }, select: { id: true, code: true } }),
+      this.prisma.hub.findMany({ where: { id: { in: ids } }, select: { id: true, code: true } }),
+    ]);
+    const code = new Map([...vendors, ...hubs].map((x) => [x.id, x.code]));
+    return rows.map(({ bags, charges, ...m }) => {
+      const ships = bags.flatMap((b) => b.shipments);
+      const sum = (k: 'actualWeight' | 'volumetricWeight' | 'chargeableWeight') => Math.round(ships.reduce((t, s) => t + Number(s[k] ?? 0), 0) * 1000) / 1000;
+      return {
+        ...m,
+        lineHaulVendorCode: m.lineHaulVendorId ? code.get(m.lineHaulVendorId) ?? null : null,
+        destHubCode: m.destHubId ? code.get(m.destHubId) ?? null : null,
+        bagCount: bags.length,
+        awbCount: ships.length,
+        pieces: ships.reduce((n, s) => n + s.pieces, 0),
+        bagWeight: Math.round(bags.reduce((t, b) => t + Number(b.weight ?? 0), 0) * 1000) / 1000,
+        actualWeight: sum('actualWeight'),
+        volumetricWeight: sum('volumetricWeight'),
+        chargeableWeight: sum('chargeableWeight'),
+        chargeTotal: Math.round(charges.reduce((t, c) => t + Number(c.amount) * (1 + Number(c.gstPercent) / 100), 0) * 100) / 100,
+      };
+    });
+  }
+
+  /** ITD "Export Billing": one row per manifest with weights and vendor charges. */
+  async billingCsv(q: ListQ) {
+    const rows = await this.list(q);
+    const charges = await this.prisma.manifestCharge.findMany({ where: { manifestId: { in: rows.map((r) => r.id) } } });
+    const names = [...new Set(charges.map((c) => c.name))].sort();
+    const header = ['Manifest', 'Manifest date', 'Hub', 'Vendor', 'Line haul vendor', 'MAWB', 'Run no.', 'Flight', 'Vehicle', 'CD no.', 'Bags', 'AWBs', 'Pcs', 'Actual wt', 'Vol. wt', 'Chg wt', 'Vendor wt', ...names, 'Charges incl. GST', 'Status'];
+    const lines = [header.map(csvCell).join(',')];
+    for (const r of rows) {
+      const mine = charges.filter((c) => c.manifestId === r.id);
+      const byName = names.map((n) => mine.filter((c) => c.name === n).reduce((t, c) => t + Number(c.amount), 0));
+      lines.push(
+        [r.manifestNo, r.manifestDate?.toISOString().slice(0, 10), r.hub.code, r.vendor.code, r.lineHaulVendorCode, r.mawbNo, r.runNo, r.flightNo, r.vehicleNo, r.cdNo, r.bagCount, r.awbCount, r.pieces, r.actualWeight, r.volumetricWeight, r.chargeableWeight, r.vendorWeight, ...byName, r.chargeTotal, r.status]
+          .map(csvCell)
+          .join(','),
+      );
+    }
+    return lines.join('\r\n');
   }
 
   async manifest(id: string) {
@@ -100,6 +270,7 @@ export class ManifestsService {
       include: {
         hub: true,
         vendor: true,
+        charges: { orderBy: { createdAt: 'asc' } },
         bags: {
           include: {
             shipments: {
@@ -110,7 +281,12 @@ export class ManifestsService {
       },
     });
     if (!m) throw new NotFoundException('Manifest not found');
-    return m;
+    const [lineHaulVendor, destHub] = await Promise.all([
+      m.lineHaulVendorId ? this.prisma.vendor.findUnique({ where: { id: m.lineHaulVendorId }, select: { id: true, code: true, name: true } }) : null,
+      m.destHubId ? this.prisma.hub.findUnique({ where: { id: m.destHubId }, select: { id: true, code: true, name: true } }) : null,
+    ]);
+    const { cdImagePath, mawbImagePath, ...rest } = m;
+    return { ...rest, lineHaulVendor, destHub, hasCdImage: !!cdImagePath, hasMawbImage: !!mawbImagePath };
   }
 
   async addBag(manifestId: string, bagNo: string) {
@@ -226,13 +402,43 @@ export class ManifestsController {
 
   @Get('manifests')
   @RequirePermission('manifest:view')
-  manifests(@ZodQuery(z.object({ status: z.enum(['OPEN', 'CLOSED', 'DISPATCHED']).optional(), hubId: z.string().optional(), vendorId: z.string().optional() })) q: any) {
-    return this.prisma.manifest.findMany({ where: q, orderBy: { createdAt: 'desc' }, take: 200, include: { hub: true, vendor: true, _count: { select: { bags: true } } } });
+  manifests(@ZodQuery(ListSchema) q: ListQ) {
+    return this.svc.list(q);
+  }
+  @Get('manifests/billing.csv') @RequirePermission('manifest:export')
+  async billing(@ZodQuery(ListSchema) q: ListQ, @Res() res: Response) {
+    const body = await this.svc.billingCsv(q);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="manifest-billing.csv"');
+    res.send('\uFEFF' + body);
   }
   @Post('manifests') @RequirePermission('manifest:create')
   create(@ZodBody(ManifestSchema) b: z.infer<typeof ManifestSchema>, @CurrentUser() u: AuthUser) { return this.svc.createManifest(b, u); }
   @Get('manifests/:id') @RequirePermission('manifest:view')
   get(@Param('id') id: string) { return this.svc.manifest(id); }
+  @Patch('manifests/:id') @RequirePermission('manifest:update')
+  update(@Param('id') id: string, @ZodBody(ManifestUpdateSchema) b: z.infer<typeof ManifestUpdateSchema>, @CurrentUser() u: AuthUser) { return this.svc.update(id, b, u); }
+  @Post('manifests/:id/charges') @RequirePermission('manifest:update')
+  addCharge(@Param('id') id: string, @ZodBody(ChargeSchema) b: z.infer<typeof ChargeSchema>, @CurrentUser() u: AuthUser) { return this.svc.addCharge(id, b, u); }
+  @Patch('manifests/:id/charges/:cid') @RequirePermission('manifest:update')
+  updateCharge(@Param('id') id: string, @Param('cid') cid: string, @ZodBody(ChargeSchema.partial()) b: Partial<z.infer<typeof ChargeSchema>>, @CurrentUser() u: AuthUser) { return this.svc.updateCharge(id, cid, b, u); }
+  @Delete('manifests/:id/charges/:cid') @RequirePermission('manifest:update')
+  removeCharge(@Param('id') id: string, @Param('cid') cid: string, @CurrentUser() u: AuthUser) { return this.svc.removeCharge(id, cid, u); }
+  @Post('manifests/:id/images/:kind') @RequirePermission('manifest:update')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 } }))
+  saveImage(@Param('id') id: string, @Param('kind') kind: string, @UploadedFile() file: Express.Multer.File | undefined, @CurrentUser() u: AuthUser) {
+    if (kind !== 'cd' && kind !== 'mawb') throw new NotFoundException();
+    return this.svc.saveImage(id, kind, file, u);
+  }
+  @Get('manifests/:id/images/:kind') @RequirePermission('manifest:view')
+  async image(@Param('id') id: string, @Param('kind') kind: string, @Res() res: Response) {
+    if (kind !== 'cd' && kind !== 'mawb') throw new NotFoundException();
+    const f = await this.svc.image(id, kind);
+    res.setHeader('Content-Type', f.mime);
+    res.setHeader('Content-Disposition', `inline; filename="${f.name}"`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(f.data);
+  }
   @Post('manifests/:id/bags') @RequirePermission('manifest:update')
   addBag(@Param('id') id: string, @ZodBody(z.object({ bagNo: z.string().min(1) })) b: { bagNo: string }) { return this.svc.addBag(id, b.bagNo); }
   @Post('manifests/:id/bags/remove') @RequirePermission('manifest:update')

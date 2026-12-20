@@ -543,3 +543,8 @@ form.booking .inline-check input[type=checkbox] { width: 15px; height: 15px; fle
 .pu-boxes .row { gap: 8px; align-items: end; }
 .pu-box label { width: 90px; font-size: 12px; }
 .pu-box input { width: 100%; }
+.grid6 { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px 10px; }
+.grid6 label { font-size: 12px; }
+.grid6 input, .grid6 select { width: 100%; }
+.btn-cell { justify-content: flex-end; }
+.mf-charges input { width: 100%; }

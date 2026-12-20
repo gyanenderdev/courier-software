@@ -5,7 +5,8 @@ import { useParams } from 'next/navigation';
 import { FormEvent, useState } from 'react';
 import Shell from '@/components/Shell';
 import { Badge, ErrorBox, useAction, useApi } from '@/components/ui';
-import { api, can, fmt, openFile } from '@/lib/api';
+import { api, can, fmt, openFile, upload } from '@/lib/api';
+import ManifestDetails, { ManifestCharges } from '@/components/ManifestDetails';
 
 export default function ManifestPage() {
   const { id } = useParams<{ id: string }>();
@@ -39,14 +40,28 @@ export default function ManifestPage() {
         {m.status === 'CLOSED' && can('manifest:unlock') && <button disabled={act.busy} onClick={() => call('/reopen')}>Reopen</button>}
       </div>
       <ErrorBox error={act.error} />
-      <div className="panel kv">
-        <div>Hub</div><div>{m.hub.name}</div>
-        <div>Vendor</div><div>{m.vendor.name}</div>
-        <div>Mode / flight</div><div>{m.mode} {m.flightNo ?? ''}</div>
-        <div>MAWB / run</div><div>{m.mawbNo ?? '–'} / {m.runNo ?? '–'}</div>
-        <div>Departure</div><div>{fmt.dateTime(m.departureAt) || '–'}</div>
-        <div>Totals</div><div>{m.bags.length} bags · {awbs} AWBs · {weight.toFixed(2)} kg</div>
+      <div className="panel">
+        <div className="row" style={{ marginBottom: 8 }}>
+          <span><b>{m.hub.code}</b> → {m.destHub?.code ?? m.destination ?? '–'} · {m.vendor.name}{m.lineHaulVendor && ` · line haul ${m.lineHaulVendor.code}`}</span>
+          <div className="spacer" />
+          <span className="muted">{m.bags.length} bags · {awbs} AWBs · {weight.toFixed(2)} kg{m.vendorWeight != null && ` · vendor ${Number(m.vendorWeight)} kg`}</span>
+        </div>
+        <ManifestDetails m={m} onSaved={setData} />
+        <div className="row" style={{ marginTop: 10 }}>
+          {(['cd', 'mawb'] as const).map((k) => (
+            <span key={k} className="row" style={{ gap: 6 }}>
+              <b>{k === 'cd' ? 'CD image' : 'MAWB image'}</b>
+              {(k === 'cd' ? m.hasCdImage : m.hasMawbImage) ? <button className="link" onClick={() => act.run(() => openFile(`/manifests/${m.id}/images/${k}`))}>View</button> : <span className="muted">none</span>}
+              {can('manifest:update') && (
+                <label className="link" style={{ cursor: 'pointer' }}>Upload
+                  <input type="file" accept=".jpg,.jpeg,.png,.pdf" hidden onChange={(e) => { const file = e.target.files?.[0]; if (file) void act.run(async () => setData(await upload(`/manifests/${m.id}/images/${k}`, file))); }} />
+                </label>
+              )}
+            </span>
+          ))}
+        </div>
       </div>
+      <ManifestCharges m={m} onSaved={setData} />
       {open && (
         <form className="panel row" onSubmit={addBag}>
           <label>Add closed bag<input value={bagNo} onChange={(e) => setBagNo(e.target.value.toUpperCase())} list="closed-bags" required /></label>
