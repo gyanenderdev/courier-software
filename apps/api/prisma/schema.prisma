@@ -114,6 +114,20 @@ model User {
   customerId   String?
   customer     Customer?     @relation(fields: [customerId], references: [id])
   lastLoginAt  DateTime?
+  lastLogoutAt DateTime?
+  // ITD New User form
+  companyId    String?
+  birthDate    DateTime?     @db.Date
+  joiningDate  DateTime?     @db.Date
+  kycType      String? // AADHAAR | PAN | PASSPORT | DL | VOTER
+  kycNo        String?
+  kycDocPath   String?
+  photoPath    String?
+  onLeave      Boolean       @default(false) // "Leave user": cannot log in while on leave
+  awbServiceTypes Json       @default("[]") // service modes this user may book (AIR / SURFACE / OCEAN); empty = all
+  // Per-user changes on top of the role (ITD per-user permission matrix)
+  extraPermissions  Json     @default("[]")
+  deniedPermissions Json     @default("[]")
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
   hubs         UserHub[]

@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { can, session, SessionUser } from '@/lib/api';
+import { api, can, session, SessionUser } from '@/lib/api';
 import { isPortalUser } from '@/lib/portal';
 import { isFieldUser } from '@/lib/field';
 
@@ -133,7 +133,7 @@ export default function Shell({ children, title }: { children: React.ReactNode; 
           <br />
           <span className="muted">{user.role}</span>
           <br />
-          <button className="link" style={{ color: '#9cc8e8', marginTop: 6 }} onClick={() => { session.clear(); router.replace('/login'); }}>
+          <button className="link" style={{ color: '#9cc8e8', marginTop: 6 }} onClick={async () => { await api('/auth/logout', { method: 'POST' }).catch(() => undefined); session.clear(); router.replace('/login'); }}>
             Log out
           </button>
         </div>

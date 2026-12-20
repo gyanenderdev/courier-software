@@ -248,6 +248,7 @@ export class ShipmentsService {
     if (!customer || !customer.active) throw new BadRequestException('Customer not found or inactive');
     if (!service || !service.active) throw new BadRequestException('Service not found or inactive');
     if (user.customerId && user.customerId !== customer.id) throw new ForbiddenException();
+    if (user.serviceModes?.length && !user.serviceModes.includes(service.mode)) throw new ForbiddenException(`You can only book ${user.serviceModes.join(' / ')} services`);
     if (input.hubId && user.hubIds.length && !user.permissions.includes('*') && !user.hubIds.includes(input.hubId)) {
       throw new ForbiddenException('You are not assigned to this hub');
     }
