@@ -311,3 +311,9 @@ tr.muted-row td { background: #f7f9fb; color: var(--muted); font-weight: 600; }
 .badge.CREATED { background: #eef1f5; color: #344054; }
 .notice.warn { color: #7a4b00; background: #fff6e5; border-color: #f3d9a4; }
 .panel td.r { white-space: nowrap; }
+
+/* AWB hold */
+.hold-banner { background: #fff6e5; border: 1px solid #f3c77a; border-left: 4px solid #e69500; color: #6b4300; padding: 8px 12px; border-radius: var(--radius); margin-bottom: 12px; }
+.hold-banner.cancelled { background: #fdf0ef; border-color: #f5c9c4; border-left-color: var(--bad); color: #7a1d14; }
+.tag-hold { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 8px; background: #ffe7bf; color: #8a5300; margin-left: 4px; }
+h3.sub { font-size: 12px; text-transform: none; letter-spacing: 0; color: var(--brand, #2563eb); margin: 14px 0 6px; border-bottom: 1px dashed var(--line); padding-bottom: 4px; }

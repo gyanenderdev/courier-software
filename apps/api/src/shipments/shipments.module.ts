@@ -45,6 +45,7 @@ export class ShipmentsController {
     if (q.to) and.push({ bookingDate: { lte: new Date(q.to.getTime() + 86_399_999) } });
     if (q.invoiced) and.push(q.invoiced === 'true' ? { invoiceId: { not: null } } : { invoiceId: null });
     if (q.manifested) and.push(q.manifested === 'true' ? { bagId: { not: null } } : { bagId: null });
+    if (q.onHold) and.push({ onHold: q.onHold === 'true' });
     const where = { AND: and };
     const [total, items] = await Promise.all([
       this.prisma.shipment.count({ where }),
@@ -158,6 +159,25 @@ export class ShipmentsController {
     res.setHeader('Content-Type', type);
     res.setHeader('Content-Disposition', `inline; filename="${l.awbNo}.${l.format.toLowerCase()}"`);
     res.send(l.data);
+  }
+
+  @Post(':id/hold')
+  @RequirePermission('awb:hold')
+  hold(@Param('id') id: string, @ZodBody(z.object({ reason: z.string().trim().min(3).max(200) })) b: { reason: string }, @CurrentUser() user: AuthUser) {
+    return this.shipments.hold(id, true, b.reason, user);
+  }
+
+  @Post(':id/unhold')
+  @RequirePermission('awb:hold')
+  unhold(@Param('id') id: string, @ZodBody(z.object({ reason: z.string().trim().max(200).optional() })) b: { reason?: string }, @CurrentUser() user: AuthUser) {
+    return this.shipments.hold(id, false, b.reason ?? '', user);
+  }
+
+  /** Who did what to this AWB: edits, holds, scans and status changes, newest first. */
+  @Get(':id/history')
+  @RequirePermission('awb:view')
+  history(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.shipments.history(id, user);
   }
 
   @Post(':id/cancel')

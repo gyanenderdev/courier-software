@@ -2,6 +2,7 @@
 
 import { FormEvent, useState } from 'react';
 import CustomerAlerts from '@/components/CustomerAlerts';
+import CustomerBilling from '@/components/CustomerBilling';
 import PortalLogins from '@/components/PortalLogins';
 import Shell from '@/components/Shell';
 import { ErrorBox, useAction, useApi } from '@/components/ui';
@@ -22,6 +23,7 @@ export default function Customers() {
   const [open, setOpen] = useState(false);
   const [logins, setLogins] = useState<any | null>(null);
   const [alerts, setAlerts] = useState<any | null>(null);
+  const [billing, setBilling] = useState<any | null>(null);
   const act = useAction();
 
   async function save(e: FormEvent) {
@@ -62,6 +64,7 @@ export default function Customers() {
       )}
       {logins && <PortalLogins key={logins.id} customer={logins} onClose={() => setLogins(null)} />}
       {alerts && <CustomerAlerts key={alerts.id} customer={alerts} onClose={() => setAlerts(null)} />}
+      {billing && <CustomerBilling key={billing.id} customer={billing} onClose={() => setBilling(null)} />}
       <div className="panel">
         <table>
           <thead><tr><th>Code</th><th>Name</th><th>City / state</th><th>GSTIN</th><th>Phone</th><th className="r">Credit limit</th><th>Active</th><th></th></tr></thead>
@@ -69,7 +72,7 @@ export default function Customers() {
             {list.data?.items.map((c) => (
               <tr key={c.id}>
                 <td>{c.code}</td><td>{c.name}</td><td>{c.city} {c.state}</td><td>{c.gstin}</td><td>{c.phone}</td><td className="r">{fmt.money(c.creditLimit)}</td><td>{c.active ? 'Yes' : 'No'}</td>
-                <td className="row" style={{ gap: 10 }}><button className="link" onClick={() => setLogins(c)}>Portal logins</button><button className="link" onClick={() => setAlerts(c)}>Alerts</button>{can('customers:update') && <button className="link" onClick={() => { setEditId(c.id); setF(Object.fromEntries(Object.entries(c).filter(([k, v]) => typeof v !== 'object' || v === null).map(([k, v]) => [k, v === null ? '' : String(v)])) as any); setOpen(true); }}>Edit</button>}</td>
+                <td className="row" style={{ gap: 10 }}><button className="link" onClick={() => setLogins(c)}>Portal logins</button><button className="link" onClick={() => setAlerts(c)}>Alerts</button><button className="link" onClick={() => setBilling(c)}>Billing</button>{can('customers:update') && <button className="link" onClick={() => { setEditId(c.id); setF(Object.fromEntries(Object.entries(c).filter(([k, v]) => typeof v !== 'object' || v === null).map(([k, v]) => [k, v === null ? '' : String(v)])) as any); setOpen(true); }}>Edit</button>}</td>
               </tr>
             ))}
           </tbody>

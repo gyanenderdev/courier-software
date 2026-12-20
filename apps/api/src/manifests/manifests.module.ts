@@ -54,6 +54,7 @@ export class ManifestsService {
     if (!s) throw new NotFoundException(`AWB ${awbNo} not found`);
     if (s.status === 'CANCELLED') throw new BadRequestException(`AWB ${s.awbNo} is cancelled`);
     if (s.bagId) throw new BadRequestException(`AWB ${s.awbNo} is already in a bag`);
+    if (s.onHold) throw new BadRequestException(`AWB ${s.awbNo} is on hold: ${s.holdReason ?? ''}`);
     if (!s.inScannedAt) throw new BadRequestException(`AWB ${s.awbNo} is not in-scanned yet`);
     await this.prisma.shipment.update({
       where: { id: s.id },

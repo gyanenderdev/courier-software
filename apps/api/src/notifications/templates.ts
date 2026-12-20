@@ -16,6 +16,7 @@ export const EVENTS = {
   TICKET_REPLY: { label: 'Reply on complaint', recipients: ['CUSTOMER'] },
   TICKET_RESOLVED: { label: 'Complaint resolved', recipients: ['CUSTOMER'] },
   WALLET_LOW: { label: 'Wallet balance low', recipients: ['CUSTOMER'] },
+  OUTSTANDING_STATEMENT: { label: 'Weekly outstanding (Monday 10 AM)', recipients: ['CUSTOMER'] },
 } as const satisfies Record<string, { label: string; recipients: readonly Recipient[] }>;
 export type EventKey = keyof typeof EVENTS;
 
@@ -45,6 +46,7 @@ export const EVENT_VARS: Record<EventKey, string[]> = {
   TICKET_REPLY: ['ticketNo', 'subject', 'awbNo', 'reply', 'staffName', 'customerName', 'companyName'],
   TICKET_RESOLVED: ['ticketNo', 'subject', 'awbNo', 'resolution', 'customerName', 'companyName'],
   WALLET_LOW: ['balance', 'lowAlert', 'awbNo', 'customerName', 'companyName'],
+  OUTSTANDING_STATEMENT: ['asOn', 'outstanding', 'invoiceCount', 'oldestInvoice', 'oldestDays', 'invoiceList', 'customerName', 'companyName'],
 };
 
 interface Default {
@@ -88,5 +90,6 @@ export const DEFAULT_TEMPLATES: Default[] = [
   { event: 'WALLET_LOW', channel: 'SMS', recipient: 'CUSTOMER', active: false, body: 'Wallet balance low: Rs {{balance}}. Please recharge to keep booking. - {{companyName}}' },
   { event: 'WALLET_LOW', channel: 'WHATSAPP', recipient: 'CUSTOMER', active: false, body: 'Your wallet balance is Rs {{balance}} (below Rs {{lowAlert}}). Please recharge to keep booking. - {{companyName}}' },
   { event: 'TICKET_RESOLVED', channel: 'EMAIL', recipient: 'CUSTOMER', active: true, subject: 'Complaint {{ticketNo}} resolved', body: 'Dear {{customerName}},\n\nComplaint {{ticketNo}} ({{subject}}) is resolved.\n\n{{resolution}}\n\nIf anything is still not right, reply on the portal and we will reopen it.' + sign },
+  { event: 'OUTSTANDING_STATEMENT', channel: 'EMAIL', recipient: 'CUSTOMER', active: true, subject: 'Outstanding as on {{asOn}}: Rs {{outstanding}}', body: 'Dear {{customerName}},\n\nYour outstanding as on {{asOn}} is Rs {{outstanding}} against {{invoiceCount}} invoices. The oldest unpaid invoice is {{oldestInvoice}} ({{oldestDays}} days).\n\n{{invoiceList}}\n\nPlease arrange the payment. You can see the full ledger on the customer portal under Invoices & ledger.' + sign },
   { event: 'TICKET_OPENED', channel: 'SMS', recipient: 'CUSTOMER', active: false, body: 'Complaint {{ticketNo}} registered. We will update you soon. - {{companyName}}' },
 ];

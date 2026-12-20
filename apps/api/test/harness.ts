@@ -17,6 +17,7 @@ export async function bootTestApp() {
   process.env.CARRIER_MOCK_ENABLED = 'true';
   process.env.TRACKING_POLL_MINUTES = '0';
   process.env.NOTIFY_WORKER = 'false';
+  process.env.AUTO_INVOICE_WORKER = 'false';
   process.env.UPLOAD_DIR = process.env.UPLOAD_DIR ?? '/tmp/courier-test-uploads';
   const dbName = new URL(DB).pathname.slice(1);
   if (!dbName.endsWith('_test')) throw new Error(`TEST_DATABASE_URL must point at a *_test database (got ${dbName})`);
