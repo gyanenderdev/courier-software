@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import { FormEvent, useEffect, useState } from 'react';
 import Shell from '@/components/Shell';
 import { ErrorBox, useAction, useApi } from '@/components/ui';
-import { api, can, fmt } from '@/lib/api';
+import { api, ApiError, can, fmt } from '@/lib/api';
 import { Addr, AddressFields, BoxRow, clean, emptyAddr, ItemRow, volKg } from '@/components/booking';
 import { BookingSalesBilling, emptySalesForm, SalesForm, salesFormUsed, toOverride } from '@/components/SalesBilling';
 
@@ -40,11 +40,41 @@ export default function NewBooking() {
   const [sales, setSales] = useState<SalesForm>(emptySalesForm());
   const quote = useAction();
   const save = useAction();
+  const [saving, setSaving] = useState(false);
+  // ITD header fields
+  const companies = useApi<any[]>(can('companies:view') ? '/companies' : null);
+  const staff = useApi<any[]>('/staff');
+  const istToday = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+  const [hdr, setHdr] = useState<Record<string, string>>({ bookingDate: istToday });
+  const h = (k: string, label: string, props: Record<string, unknown> = {}) => (
+    <label>{label}<input value={hdr[k] ?? ''} onChange={(e) => setHdr({ ...hdr, [k]: e.target.value })} {...props} /></label>
+  );
+  const info = useApi<any>(customerId && can('awb:create') ? `/customers/${customerId}/booking-info` : null);
+  const pickups = useApi<any[]>(customerId && can('pickup:view') ? `/pickups?customerId=${customerId}` : null);
+  // Weight extras
+  const [unit, setUnit] = useState<'KG' | 'GRAM'>('KG');
+  const [consignerWeight, setConsignerWeight] = useState('');
+  const [addWeight, setAddWeight] = useState('');
+  const [manual, setManual] = useState(false);
+  const [ovr, setOvr] = useState({ actualWeight: '', volumetricWeight: '', chargeableWeight: '' });
+  // Export
+  const [exp, setExp] = useState<Record<string, string>>({});
+  const [igstPaid, setIgstPaid] = useState(false);
+  const [saveShipperAs, setSaveShipperAs] = useState('');
+  const [saveConsigneeAs, setSaveConsigneeAs] = useState('');
+  const [confirm, setConfirm] = useState<{ code: string; message: string } | null>(null);
+  const [okValue, setOkValue] = useState(false);
+  const [okLimit, setOkLimit] = useState(false);
+  const divisor = services.data?.find((x) => x.id === serviceId)?.volumetricDivisor ?? 5000;
+  const kg = (v: string) => (unit === 'GRAM' ? (Number(v) || 0) / 1000 : Number(v) || 0);
 
   // Prefill shipper and booking defaults (customer form > Booking rules) from the customer master.
   useEffect(() => {
     const c = customers.data?.items.find((x) => x.id === customerId);
     const b = c?.settings?.booking;
+    if (c?.salesmanId) setHdr((x) => ({ ...x, salesmanId: x.salesmanId || c.salesmanId }));
+    if (c?.billingCompanyId) setHdr((x) => ({ ...x, companyId: x.companyId || c.billingCompanyId }));
+    if (c?.originHubId) setHubId((v) => v || c.originHubId);
     if (b?.defaultServiceId) setServiceId((v) => v || b.defaultServiceId);
     if (b?.defaultPaymentMode) setPaymentMode(b.defaultPaymentMode);
     if (b?.defaultProductCode) setProductCode((v) => v || b.defaultProductCode);
@@ -55,9 +85,12 @@ export default function NewBooking() {
   const boxBody = () =>
     boxes
       .filter((b) => b.weight || b.length)
-      .map((b) => ({ length: Number(b.length || 0), breadth: Number(b.breadth || 0), height: Number(b.height || 0), weight: Number(b.weight || 0) }));
+      .map((b) => ({ length: Number(b.length || 0), breadth: Number(b.breadth || 0), height: Number(b.height || 0), weight: kg(b.weight), count: Math.max(1, Number(b.count) || 1) }));
+  const piecesTotal = boxes.reduce((n, b) => n + Math.max(1, Number(b.count) || 1), 0);
   const r2 = (n: number) => Math.round(n * 100) / 100;
-  const tot = boxes.reduce((t, b) => ({ wt: t.wt + (Number(b.weight) || 0), vol: t.vol + volKg(b), chg: t.chg + Math.max(Number(b.weight) || 0, volKg(b)) }), { wt: 0, vol: 0, chg: 0 });
+  const rowWt = (b: BoxRow) => kg(b.weight) * Math.max(1, Number(b.count) || 1);
+  const tot0 = boxes.reduce((t, b) => ({ wt: t.wt + rowWt(b), vol: t.vol + volKg(b, divisor), chg: t.chg + Math.max(rowWt(b), volKg(b, divisor)) }), { wt: 0, vol: 0, chg: 0 });
+  const tot = { ...tot0, chg: Math.max(tot0.chg, Number(consignerWeight) || 0, Number(addWeight) || 0) };
   const emptyBox = (): BoxRow => ({ length: '', breadth: '', height: '', weight: '' });
   const [pcsText, setPcsText] = useState('1');
   function setPcs(v: string) {
@@ -74,9 +107,24 @@ export default function NewBooking() {
     if (r) setQuotes(r);
   }
 
-  async function submit(e: FormEvent) {
-    e.preventDefault();
+  async function submit(e?: FormEvent, extra: { confirmValue?: boolean; confirmOverLimit?: boolean } = {}) {
+    e?.preventDefault();
+    const num = (v?: string) => (v ? Number(v) : undefined);
+    const str = (v?: string) => (v ? v : undefined);
     const body = {
+      ...Object.fromEntries(['companyId', 'salesmanId', 'pickupRequestId', 'poNumber', 'projectCode', 'remarks', 'ewayBillNo', 'mawbNo', 'forwardingNo2', 'forwardingNo3', 'alertEmails'].map((k) => [k, str(hdr[k])])),
+      bookingDate: str(hdr.bookingDate),
+      pickupAt: hdr.pickupAt ? new Date(hdr.pickupAt).toISOString() : undefined,
+      codAmount: num(hdr.codAmount),
+      insuredValue: num(hdr.insuredValue),
+      consignerWeight: num(consignerWeight),
+      addWeight: num(addWeight),
+      weightOverride: manual && (ovr.actualWeight || ovr.volumetricWeight || ovr.chargeableWeight) ? { actualWeight: num(ovr.actualWeight), volumetricWeight: num(ovr.volumetricWeight), chargeableWeight: num(ovr.chargeableWeight) } : undefined,
+      exportType: str(exp.exportType), csbForm: str(exp.csbForm), incoterm: str(exp.incoterm), exportReason: str(exp.exportReason),
+      commercialInvoiceNo: str(exp.commercialInvoiceNo), commercialInvoiceDate: str(exp.commercialInvoiceDate), igstPaid: igstPaid || undefined,
+      saveShipperAs: str(saveShipperAs), saveConsigneeAs: str(saveConsigneeAs),
+      confirmValue: extra.confirmValue ?? okValue ? true : undefined,
+      confirmOverLimit: extra.confirmOverLimit ?? okLimit ? true : undefined,
       awbNo: awbNo || undefined,
       customerId,
       serviceId,
@@ -90,8 +138,8 @@ export default function NewBooking() {
       shipper: clean(shipper),
       consignee: clean(consignee),
       boxes: boxBody(),
-      pieces: boxes.length,
-      actualWeight: actualWeight ? Number(actualWeight) : undefined,
+      pieces: piecesTotal,
+      actualWeight: actualWeight ? kg(actualWeight) : undefined,
       items: items.filter((i) => i.description).map((i) => ({ description: i.description, hsCode: i.hsCode || undefined, quantity: Number(i.quantity || 1), unitValue: Number(i.unitValue || 0) })),
       declaredValue: Number(declaredValue || 0),
       currency,
@@ -100,7 +148,19 @@ export default function NewBooking() {
       bookWithCarrier,
       salesBilling: salesFormUsed(sales) ? { ...toOverride(sales), charges: sales.charges.length ? toOverride(sales).charges : null } : undefined,
     };
-    const r = await save.run(() => api('/shipments', { body }));
+    setConfirm(null);
+    save.setError(null);
+    let r: any;
+    setSaving(true);
+    try {
+      r = await api('/shipments', { body });
+    } catch (err) {
+      setSaving(false);
+      const code = err instanceof ApiError ? (err.details as any)?.code : undefined;
+      if (err instanceof ApiError && err.status === 409 && (code === 'CONFIRM_VALUE' || code === 'CONFIRM_OVER_LIMIT')) setConfirm({ code, message: err.message });
+      else save.setError(err instanceof Error ? err.message : String(err));
+      return;
+    }
     if (r) router.push(`/shipments/${r.awbNo}${r.carrierError ? '?carrierError=' + encodeURIComponent(r.carrierError) : ''}`);
   }
 
@@ -110,7 +170,7 @@ export default function NewBooking() {
 
   return (
     <Shell title="New booking">
-      <div className="row" style={{ marginBottom: 8 }}><h1 style={{ margin: 0 }}>New booking</h1><div className="spacer" /><button className="primary" form="booking-form" disabled={save.busy}>{save.busy ? 'Saving…' : 'Save booking'}</button></div>
+      <div className="row" style={{ marginBottom: 8 }}><h1 style={{ margin: 0 }}>New booking</h1><div className="spacer" /><button className="primary" form="booking-form" disabled={saving}>{saving ? 'Saving…' : 'Save booking'}</button></div>
       <form id="booking-form" className="booking" onSubmit={submit}>
         <ErrorBox error={customers.error || services.error} />
         <div className="bk-grid">
@@ -158,36 +218,51 @@ export default function NewBooking() {
             <label>AWB no.<input placeholder="auto" value={awbNo} onChange={(e) => setAwbNo(e.target.value.toUpperCase())} /></label>
             <label>Reference no.<input value={referenceNo} onChange={(e) => setReferenceNo(e.target.value)} /></label>
             <label title="Accepted spot rate: the AWB is billed at that quote">Spot rate no.<input value={spotRequestNo} onChange={(e) => setSpotRequestNo(e.target.value.toUpperCase())} placeholder="SR000001" /></label>
+            <label>Booking date<input type="date" value={hdr.bookingDate ?? ''} max={istToday} onChange={(e) => setHdr({ ...hdr, bookingDate: e.target.value })} /></label>
+            {!!companies.data?.length && <label>Company<select value={hdr.companyId ?? ''} onChange={(e) => setHdr({ ...hdr, companyId: e.target.value })}><option value="">Default</option>{companies.data.map((c) => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}</select></label>}
+            <label>Salesman<select value={hdr.salesmanId ?? ''} onChange={(e) => setHdr({ ...hdr, salesmanId: e.target.value })}><option value="">–</option>{staff.data?.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select></label>
+            {!!pickups.data?.length && <label>Pickup request<select value={hdr.pickupRequestId ?? ''} onChange={(e) => setHdr({ ...hdr, pickupRequestId: e.target.value })}><option value="">–</option>{pickups.data.filter((p) => p.status !== 'CANCELLED').map((p) => <option key={p.id} value={p.id}>{p.pickupNo} · {fmt.date(p.pickupDate)} · {p.status}</option>)}</select></label>}
             <label>Payment<select value={paymentMode} onChange={(e) => setPaymentMode(e.target.value)}><option>CREDIT</option><option>CASH</option><option>TOPAY</option><option>WALLET</option></select></label>
           </div>
         </div>
-          <AddressFields title="Shipper" value={shipper} onChange={setShipper} tone="tone-teal" />
-          <AddressFields title="Consignee" value={consignee} onChange={setConsignee} tone="tone-violet" />
+          <AddressFields title="Shipper" value={shipper} onChange={setShipper} tone="tone-teal" customerId={customerId || undefined} kind="SHIPPER" saveAs={saveShipperAs} onSaveAs={setSaveShipperAs} />
+          <AddressFields title="Consignee" value={consignee} onChange={setConsignee} tone="tone-violet" customerId={customerId || undefined} kind="CONSIGNEE" saveAs={saveConsigneeAs} onSaveAs={setSaveConsigneeAs} />
         <div className="panel sec tone-orange a-w">
           <h2>Weight & boxes</h2>
           <div className="dim-summary">
-            <label>PCS<input type="number" min="1" max="200" step="1" value={pcsText} onChange={(e) => setPcs(e.target.value)} onBlur={() => setPcsText(String(boxes.length))} /></label>
+            <label>Rows<input type="number" min="1" max="200" step="1" value={pcsText} onChange={(e) => setPcs(e.target.value)} onBlur={() => setPcsText(String(boxes.length))} /></label>
+            <div><span>PCS</span><b>{piecesTotal}</b></div>
+            <label>Unit<select value={unit} onChange={(e) => setUnit(e.target.value as 'KG' | 'GRAM')}><option value="KG">KG</option><option value="GRAM">GRAM</option></select></label>
             <div><span>Actual wt</span><b>{r2(tot.wt)} kg</b></div>
             <div><span>Volumetric wt</span><b>{r2(tot.vol)} kg</b></div>
             <div className="chg"><span>Chargeable wt</span><b>{r2(tot.chg)} kg</b></div>
             {boxes.length > 1 && <button type="button" onClick={copyFirst}>Copy box 1 to all</button>}
           </div>
           <table className="dims">
-            <thead><tr><th>Box no.</th><th>Actual wt (kg)</th><th>L (cm)</th><th>B (cm)</th><th>H (cm)</th><th className="r">Vol wt</th><th className="r">Chg wt</th></tr></thead>
+            <thead><tr><th>Row</th><th title="Same-size boxes in this row">Boxes</th><th>Wt per box ({unit === 'GRAM' ? 'g' : 'kg'})</th><th>L (cm)</th><th>B (cm)</th><th>H (cm)</th><th className="r">Vol wt</th><th className="r">Chg wt</th></tr></thead>
             <tbody>
               {boxes.map((b, i) => (
                 <tr key={i}>
                   <td className="muted">{i + 1}</td>
+                  <td><input type="number" min="1" step="1" value={b.count ?? '1'} onChange={(e) => setBox(i, 'count', e.target.value)} /></td>
                   {(['weight', 'length', 'breadth', 'height'] as const).map((k) => (
                     <td key={k}><input type="number" step="0.01" min="0" value={b[k]} onChange={(e) => setBox(i, k, e.target.value)} /></td>
                   ))}
-                  <td className="r ro">{volKg(b) ? r2(volKg(b)) : '–'}</td>
-                  <td className="r ro">{volKg(b) || Number(b.weight) ? r2(Math.max(volKg(b), Number(b.weight) || 0)) : '–'}</td>
+                  <td className={`r ro ${volKg(b, divisor) > rowWt(b) ? 'neg' : ''}`}>{volKg(b, divisor) ? r2(volKg(b, divisor)) : '–'}</td>
+                  <td className="r ro">{volKg(b, divisor) || rowWt(b) ? r2(Math.max(volKg(b, divisor), rowWt(b))) : '–'}</td>
                 </tr>
               ))}
             </tbody>
           </table>
-          <p className="muted" style={{ fontSize: 11.5, margin: '6px 0 0' }}>Vol = L × B × H ÷ 5000; box chargeable = higher of actual and vol.</p>
+          <p className="muted" style={{ fontSize: 11.5, margin: '6px 0 0' }}>Vol = L × B × H ÷ {divisor} × boxes; chargeable = highest of actual, vol, consigner and ADD weight. The server applies the customer's weight rules and rounding.</p>
+          <div className="wt-extra">
+            <label>Consigner wt (kg)<input type="number" min="0" step="0.01" value={consignerWeight} onChange={(e) => setConsignerWeight(e.target.value)} /></label>
+            <label>ADD wt (kg)<input type="number" min="0" step="0.01" value={addWeight} onChange={(e) => setAddWeight(e.target.value)} /></label>
+            {can('awb.weight:manual') && <label className="inline-check"><input type="checkbox" checked={manual} onChange={(e) => setManual(e.target.checked)} /> Edit weights by hand</label>}
+            {manual && (['actualWeight', 'volumetricWeight', 'chargeableWeight'] as const).map((k) => (
+              <label key={k}>{k === 'actualWeight' ? 'Actual' : k === 'volumetricWeight' ? 'Volumetric' : 'Chargeable'} (kg)<input type="number" min="0" step="0.001" value={ovr[k]} onChange={(e) => setOvr({ ...ovr, [k]: e.target.value })} /></label>
+            ))}
+          </div>
         </div>
         <div className="panel sec tone-green a-i">
           <h2>Contents</h2>
@@ -211,6 +286,53 @@ export default function NewBooking() {
             <label>Currency<input value={currency} maxLength={3} onChange={(e) => setCurrency(e.target.value.toUpperCase())} style={{ width: 80 }} /></label>
           </div>
         </div>
+        </div>
+        {info.data && (
+          <div className="cust-info">
+            <span><b>{info.data.code}</b> {info.data.name}</span>
+            {info.data.gstin && <span>GST {info.data.gstin}</span>}
+            {info.data.iec && <span>IEC {info.data.iec}</span>}
+            {info.data.adCode && <span>AD {info.data.adCode}</span>}
+            {info.data.lutNo && <span className={info.data.lutExpired ? 'neg' : ''}>LUT {info.data.lutNo}{info.data.lutValidTill ? ` till ${fmt.date(info.data.lutValidTill)}` : ''}{info.data.lutExpired ? ' (expired)' : ''}</span>}
+            <span>Credit limit ₹{fmt.money(info.data.creditLimit)}</span>
+            <span className={Number(info.data.exposure) > Number(info.data.creditLimit) && Number(info.data.creditLimit) > 0 ? 'neg' : ''}>Exposure ₹{fmt.money(info.data.exposure)}</span>
+            {info.data.walletEnabled && <span>Wallet ₹{fmt.money(info.data.walletBalance)}</span>}
+            {info.data.contracts?.length > 0 && <span>{info.data.contracts.length} rate contract{info.data.contracts.length > 1 ? 's' : ''}</span>}
+            {info.data.weightRules?.length > 0 && <span>Weight rules: {info.data.weightRules.map((w: any) => `${w.service?.code ?? 'all'} ÷${w.volumetricDivisor ?? '–'}${w.halfWeight ? ' half' : ''}`).join(', ')}</span>}
+          </div>
+        )}
+        <div className="bk-more">
+          <div className="panel sec tone-blue">
+            <h2>Other details</h2>
+            <div className="addr-grid">
+              {h('poNumber', 'PO no.')}
+              {h('projectCode', 'Project code')}
+              {h('ewayBillNo', 'E-way bill no.', { inputMode: 'numeric', maxLength: 12, pattern: '\\d{12}', title: '12 digits' })}
+              {h('codAmount', 'COD amount', { type: 'number', min: 0, step: '0.01' })}
+              {h('insuredValue', 'Insured value', { type: 'number', min: 0, step: '0.01' })}
+              {h('pickupAt', 'Pickup time', { type: 'datetime-local' })}
+              {h('mawbNo', 'MAWB no.')}
+              {h('forwardingNo2', 'Forwarding no. 2')}
+              {h('forwardingNo3', 'Forwarding no. 3')}
+              <div className="span2">{h('alertEmails', 'Alert emails (comma separated)')}</div>
+              <div className="span2">{h('remarks', 'Remarks')}</div>
+            </div>
+          </div>
+          {shipper.country === 'IN' && consignee.country.length === 2 && consignee.country !== 'IN' && (
+            <div className="panel sec tone-green">
+              <h2>Export & customs</h2>
+              <div className="addr-grid">
+                <label>Export type<select value={exp.exportType ?? ''} onChange={(e) => setExp({ ...exp, exportType: e.target.value })}><option value="">–</option>{['COMMERCIAL', 'SAMPLE', 'GIFT', 'PERSONAL', 'ECOMMERCE', 'DOCUMENT'].map((x) => <option key={x}>{x}</option>)}</select></label>
+                <label>CSB form<select value={exp.csbForm ?? ''} onChange={(e) => setExp({ ...exp, csbForm: e.target.value })}><option value="">Auto</option><option value="CSB_III">CSB III</option><option value="CSB_IV">CSB IV</option><option value="CSB_V">CSB V</option></select></label>
+                <label>Incoterm<select value={exp.incoterm ?? ''} onChange={(e) => setExp({ ...exp, incoterm: e.target.value })}><option value="">–</option>{['DAP', 'DDP', 'DDU', 'EXW', 'FCA', 'FOB', 'CFR', 'CIF', 'CPT', 'CIP'].map((x) => <option key={x}>{x}</option>)}</select></label>
+                <label>Export reason<input value={exp.exportReason ?? ''} onChange={(e) => setExp({ ...exp, exportReason: e.target.value })} /></label>
+                <label>Commercial invoice no.<input value={exp.commercialInvoiceNo ?? ''} onChange={(e) => setExp({ ...exp, commercialInvoiceNo: e.target.value })} /></label>
+                <label>Invoice date<input type="date" value={exp.commercialInvoiceDate ?? ''} onChange={(e) => setExp({ ...exp, commercialInvoiceDate: e.target.value })} /></label>
+                <label className="inline-check"><input type="checkbox" checked={igstPaid} onChange={(e) => setIgstPaid(e.target.checked)} /> IGST paid (export under payment of IGST)</label>
+              </div>
+              <p className="muted" style={{ fontSize: 11.5, margin: '4px 0 0' }}>CSB V (e-commerce) needs 1 piece, LUT, bank account and AD code on the customer; these are checked on save.</p>
+            </div>
+          )}
         </div>
         <div className="panel sec tone-pink">
           <div className="row">
@@ -251,6 +373,17 @@ export default function NewBooking() {
           </div>
         )}
         <ErrorBox error={save.error} />
+        {confirm && (
+          <div className="confirm-bar" role="alert">
+            <span>{confirm.message}</span>
+            <div className="spacer" />
+            <button type="button" onClick={() => setConfirm(null)}>No, let me check</button>
+            <button type="button" className="primary" disabled={saving} onClick={() => {
+              if (confirm.code === 'CONFIRM_VALUE') { setOkValue(true); void submit(undefined, { confirmValue: true }); }
+              else { setOkLimit(true); void submit(undefined, { confirmOverLimit: true }); }
+            }}>Yes, save</button>
+          </div>
+        )}
         <div className="row save-bar" style={{ marginBottom: 40 }}>
           {can('awb:carrier_book') && (
             <label style={{ flexDirection: 'row', alignItems: 'center', gap: 6, color: 'var(--text)' }}>
@@ -258,7 +391,7 @@ export default function NewBooking() {
             </label>
           )}
           <div className="spacer" />
-          <button className="primary" disabled={save.busy}>{save.busy ? 'Saving…' : 'Save booking'}</button>
+          <button className="primary" disabled={saving}>{saving ? 'Saving…' : 'Save booking'}</button>
         </div>
       </form>
     </Shell>

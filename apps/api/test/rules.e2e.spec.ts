@@ -59,6 +59,11 @@ run('Rule masters on booking (e2e)', () => {
     const nz = await h.api('post', '/shipments').send({ ...base, consignee: { ...base.consignee, country: 'NZ', city: 'Auckland', pincode: '1010' } });
     expect(nz.status, JSON.stringify(nz.body)).toBe(201);
     expect(nz.body.expectedDeliveryAt).toBeNull();
+    // editing the destination recomputes the expected delivery date
+    const moved = await h.api('patch', `/shipments/${nz.body.id}`).send({ consignee: base.consignee });
+    expect(moved.status, JSON.stringify(moved.body)).toBe(200);
+    expect(moved.body.tatDays).toBe(2);
+    expect(new Date(new Date(moved.body.expectedDeliveryAt).getTime() + 5.5 * 3600_000).toISOString().slice(0, 10)).toBe(day(3));
   });
 
   it('uses the mapped vendor for the purchase side', async () => {

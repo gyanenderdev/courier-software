@@ -1,3 +1,4 @@
+import { istEnd, istEndOpt, istStart, istStartOpt } from '../common/dates';
 import { BadRequestException, Controller, Get, Injectable, Module, NotFoundException, Param, Post } from '@nestjs/common';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, RequirePermission } from '../auth/decorators';
@@ -153,7 +154,7 @@ export class PurchaseService {
         ? await this.prisma.shipment.findMany({
             where: {
               service: { vendorId: bill.vendorId }, status: { not: 'CANCELLED' },
-              bookingDate: { gte: bill.periodFrom, lte: new Date(bill.periodTo.getTime() + 86_399_999) },
+              bookingDate: { gte: istStart(bill.periodFrom), lte: istEnd(bill.periodTo) },
               billLines: { none: { bill: { status: 'ACTIVE' } } },
             },
             select: { id: true, awbNo: true, forwardingNo: true, bookingDate: true, purchaseAmount: true },
@@ -216,7 +217,7 @@ export class PurchaseService {
     const vendor = await this.prisma.vendor.findUnique({ where: { id: vendorId }, select: { id: true, code: true, name: true } });
     if (!vendor) throw new NotFoundException('Vendor not found');
     const entries = await vendorEntries(this.prisma, vendorId);
-    const s = statement(entries, q.from, q.to ? new Date(q.to.getTime() + 86_399_999) : undefined);
+    const s = statement(entries, istStartOpt(q.from), istEndOpt(q.to));
     return { vendor, ...s, payable: money(s.closing.neg()) };
   }
 }

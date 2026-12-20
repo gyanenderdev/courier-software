@@ -10,7 +10,7 @@ import { SendError } from '../src/notifications/providers';
 import { bootTestApp, TEST_DB } from './harness';
 
 const run = TEST_DB ? describe : describe.skip;
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10); // IST date
 
 run('alerts (e2e)', () => {
   let h: Awaited<ReturnType<typeof bootTestApp>>;

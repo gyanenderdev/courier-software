@@ -1,3 +1,4 @@
+import { istEndOpt, istStartOpt } from '../common/dates';
 import { BadRequestException, Controller, Get, Injectable, Module, NotFoundException, Param, Post, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { z } from 'zod';
@@ -42,7 +43,6 @@ const Reason = z.object({ reason: z.string().trim().min(3) });
 const LedgerQuery = z.object({ from: z.coerce.date().optional(), to: z.coerce.date().optional() });
 
 const norm = (s?: string | null) => (s ?? '').trim().toLowerCase();
-const endOfDay = (d: Date) => new Date(d.getTime() + 86_399_999);
 const gstRate = () => Number(process.env.GST_RATE ?? 18);
 type Tx = Prisma.TransactionClient;
 
@@ -245,7 +245,7 @@ export class AccountsService {
   async ledger(customerId: string, q: z.infer<typeof LedgerQuery>) {
     const customer = await this.prisma.customer.findUnique({ where: { id: customerId }, select: { id: true, code: true, name: true, creditLimit: true } });
     if (!customer) throw new NotFoundException('Customer not found');
-    const s = statement(await customerEntries(this.prisma, customerId), q.from, q.to ? endOfDay(q.to) : undefined);
+    const s = statement(await customerEntries(this.prisma, customerId), istStartOpt(q.from), istEndOpt(q.to));
     return { customer, from: q.from ?? null, to: q.to ?? null, ...s };
   }
 
@@ -292,7 +292,7 @@ export class AccountsService {
 
 const ListQuery = z.object({ customerId: z.string().optional(), from: z.coerce.date().optional(), to: z.coerce.date().optional(), status: z.enum(['ACTIVE', 'CANCELLED']).optional() });
 const dateRange = (field: string, q: { from?: Date; to?: Date }) =>
-  q.from || q.to ? { [field]: { gte: q.from, lte: q.to ? endOfDay(q.to) : undefined } } : {};
+  q.from || q.to ? { [field]: { gte: istStartOpt(q.from), lte: istEndOpt(q.to) } } : {};
 
 @Controller('receipts')
 export class ReceiptsController {

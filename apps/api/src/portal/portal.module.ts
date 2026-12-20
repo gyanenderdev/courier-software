@@ -1,3 +1,4 @@
+import { istEndOpt, istStartOpt } from '../common/dates';
 import { BadRequestException, CanActivate, Controller, ExecutionContext, ForbiddenException, Get, Injectable, Module, NotFoundException, Param, Patch, Post, Res, UseGuards } from '@nestjs/common';
 import type { Response } from 'express';
 import * as bcrypt from 'bcryptjs';
@@ -198,7 +199,7 @@ export class PortalController {
     const where: Prisma.ShipmentWhereInput = {
       customerId: c.id,
       status: q.status ? { in: q.status.split(',') as any } : undefined,
-      bookingDate: q.from || q.to ? { gte: q.from, lte: q.to ? new Date(q.to.getTime() + 86_399_999) : undefined } : undefined,
+      bookingDate: q.from || q.to ? { gte: istStartOpt(q.from), lte: istEndOpt(q.to) } : undefined,
       OR: q.q
         ? [{ awbNo: { contains: q.q, ...ci() } }, { referenceNo: { contains: q.q, ...ci() } }, ...(jsonNameContains('consignee', q.q) as Prisma.ShipmentWhereInput[])]
         : undefined,

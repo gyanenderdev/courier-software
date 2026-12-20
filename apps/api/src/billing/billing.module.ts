@@ -1,3 +1,4 @@
+import { istEndOpt, istStartOpt } from '../common/dates';
 import { BadRequestException, Controller, Get, Injectable, Logger, Module, NotFoundException, OnModuleDestroy, OnModuleInit, Param, Post, Put, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { z } from 'zod';
@@ -132,7 +133,7 @@ export class BillingController {
       where: {
         action: { in: RECORD_ACTIONS },
         entity: q.entity || undefined,
-        createdAt: { gte: q.from, lte: q.to ? new Date(q.to.getTime() + 86_399_999) : undefined },
+        createdAt: { gte: istStartOpt(q.from), lte: istEndOpt(q.to) },
       },
       orderBy: { createdAt: 'desc' },
       take: 2000,

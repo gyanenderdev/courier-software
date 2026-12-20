@@ -117,7 +117,7 @@ run('courier flow (e2e)', () => {
   });
 
   it('invoices unbilled AWBs with GST, then cancels and releases them', async () => {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10); // IST date
     const period = { customerId: ids.customer, from: today, to: today };
     const pv = await api('post', '/invoices/preview').send(period);
     expect(pv.body.shipments).toHaveLength(1);

@@ -1,3 +1,4 @@
+import { istEnd, istToday } from '../common/dates';
 import { BadRequestException, Body, Controller, Get, Injectable, Logger, Module, NotFoundException, Param, Post, Put } from '@nestjs/common';
 import QRCode from 'qrcode';
 import { z } from 'zod';
@@ -155,7 +156,7 @@ export class EInvoiceService {
 
   /** Register of invoices and notes in a period with their e-invoice state. */
   async register(q: { from?: Date; to?: Date; state?: string }) {
-    const to = q.to ? new Date(q.to.getTime() + 86_400_000 - 1) : new Date();
+    const to = istEnd(q.to ?? istToday());
     const from = q.from ?? new Date(to.getTime() - 30 * 86_400_000);
     const [invs, notes] = await Promise.all([
       this.prisma.invoice.findMany({ where: { invoiceDate: { gte: from, lte: to }, status: 'FINAL' }, include: { company: true, customer: true, einvoice: true }, orderBy: { invoiceDate: 'desc' }, take: 1000 }),

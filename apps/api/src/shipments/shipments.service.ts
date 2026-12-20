@@ -595,6 +595,18 @@ export class ShipmentsService {
     }
     const header = await this.header(input as Partial<CreateShipmentInput>, cust, user, input.consignee || input.declaredValue !== undefined || input.ewayBillNo !== undefined ? consignee : null, (input.shipper?.country ?? s.originCountry), input.declaredValue ?? Number(s.declaredValue), s);
 
+    // ITD recomputes the expected delivery date when the route changes (service, destination, hub or product).
+    let expectedDeliveryAt: Date | null | undefined;
+    let tatDays: number | null | undefined;
+    if (input.serviceId || input.consignee || input.hubId || input.productCode) {
+      const tat = await this.rules.expectedDelivery({
+        at: s.bookingDate, customerId: s.customerId, serviceId, vendorId: priced.data.costVendorId ?? service.vendorId, productCode: input.productCode ?? s.productCode,
+        originHubId: input.hubId ?? s.hubId, destCountry: consignee.country, destPincode: consignee.pincode ?? null, destOda: s.isOda, pieces,
+        actualWeight: Number(priced.data.actualWeight), chargeableWeight: Number(priced.data.chargeableWeight), declaredValue: input.declaredValue ?? Number(s.declaredValue), contents: input.contents ?? s.contents, docType: input.docType ?? s.docType,
+      });
+      expectedDeliveryAt = tat?.at ?? null;
+      tatDays = tat?.days ?? null;
+    }
     if (input.paymentMode === 'WALLET' && s.paymentMode !== 'WALLET') {
       const c = await this.prisma.customer.findUniqueOrThrow({ where: { id: s.customerId }, select: { code: true, walletEnabled: true } });
       if (!c.walletEnabled) throw new BadRequestException(`Wallet is not switched on for ${c.code}`);
@@ -622,6 +634,8 @@ export class ShipmentsService {
           paymentMode: input.paymentMode,
           ...header,
           ...priced.data,
+          expectedDeliveryAt,
+          tatDays,
           boxes: input.boxes ? { create: input.boxes } : undefined,
           items: input.items ? { create: input.items } : undefined,
         },
