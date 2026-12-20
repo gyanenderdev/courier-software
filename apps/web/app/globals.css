@@ -317,3 +317,76 @@ tr.muted-row td { background: #f7f9fb; color: var(--muted); font-weight: 600; }
 .hold-banner.cancelled { background: #fdf0ef; border-color: #f5c9c4; border-left-color: var(--bad); color: #7a1d14; }
 .tag-hold { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 8px; background: #ffe7bf; color: #8a5300; margin-left: 4px; }
 h3.sub { font-size: 12px; text-transform: none; letter-spacing: 0; color: var(--brand, #2563eb); margin: 14px 0 6px; border-bottom: 1px dashed var(--line); padding-bottom: 4px; }
+
+/* Booking form sections: one theme, coloured heading strip */
+.panel.sec { padding-top: 0; overflow: hidden; }
+.panel.sec > h2, .panel.sec > .row:first-child { margin: 0 -16px 14px; padding: 9px 16px; background: linear-gradient(90deg, #e3eff8, #e2f5f3); border-bottom: 1px solid #cfe3ef; color: #0f5c8c; }
+.panel.sec > .row:first-child h2 { color: #0f5c8c; }
+.boxes { display: flex; flex-direction: column; gap: 8px; }
+.box-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 10px; background: #f3f8fc; border: 1px solid #d6e6f2; border-radius: var(--radius); width: fit-content; }
+.box-row .box-no { font-weight: 600; color: #0f5c8c; font-size: 12px; min-width: 42px; }
+.box-row .dim { display: inline-flex; align-items: center; gap: 6px; }
+.box-row .dim i { color: #8fa6b8; font-style: normal; }
+.box-row .dim input { width: 64px; padding: 5px 6px; text-align: center; }
+.box-row .dim.wt { margin-left: 10px; }
+.box-row .unit { color: #6b7f8e; font-size: 12px; }
+.box-row .vol { font-size: 12px; background: #dff3f1; color: #0f6f6a; padding: 2px 8px; border-radius: 10px; margin-left: 6px; }
+.save-bar { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; }
+
+/* Dimension grid on the booking form */
+table.dims { width: auto; }
+table.dims td { padding: 4px 6px; }
+table.dims input { width: 76px; padding: 5px 6px; text-align: center; }
+table.dims tfoot td { font-weight: 600; }
+.chg-hint { margin-left: auto; background: #e6f4f3; color: #0f6f6a; padding: 6px 12px; border-radius: var(--radius); font-size: 13px; }
+.dim-summary { display: flex; align-items: end; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.dim-summary input { width: 80px; }
+.dim-summary > div { display: flex; flex-direction: column; gap: 2px; padding: 6px 12px; background: #f1f4f7; border: 1px solid var(--line); border-radius: var(--radius); min-width: 110px; }
+.dim-summary > div span { font-size: 11px; color: var(--muted, #6b7785); }
+.dim-summary > div b { font-variant-numeric: tabular-nums; }
+.dim-summary > div.chg { background: #e6f4f3; border-color: #bfe3df; color: #0f6f6a; }
+table.dims td.ro { background: #f4f6f8; color: #44515e; }
+
+/* Address block: dense 2-column grid */
+.addr-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; }
+.addr-grid .span2 { grid-column: span 2; display: flex; flex-direction: column; }
+/* Compact booking form: AWB details, shipper, consignee side by side */
+.top3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: start; }
+@media (max-width: 1100px) { .top3 { grid-template-columns: 1fr; } }
+form.booking .panel { padding: 10px 12px; margin-bottom: 12px; }
+form.booking .panel.sec { padding-top: 0; }
+form.booking .panel.sec > h2, form.booking .panel.sec > .row:first-child { margin: 0 -12px 10px; padding: 6px 12px; font-size: 14px; }
+form.booking label { font-size: 11.5px; gap: 2px; }
+form.booking input, form.booking select { padding: 4px 7px; font-size: 13px; }
+form.booking button { padding: 5px 12px; }
+form.booking table th { padding: 5px 6px; }
+form.booking table td { padding: 3px 6px; }
+form.booking table.dims input { width: 70px; padding: 3px 5px; }
+form.booking .dim-summary { margin-bottom: 8px; gap: 8px; }
+form.booking .dim-summary > div { padding: 3px 10px; min-width: 96px; }
+.grid2.tight { gap: 12px; align-items: start; }
+form.booking .dim-summary > div span { font-size: 10.5px; }
+
+/* ITD-style dense booking form */
+.bk-grid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "d s c" "i w w"; gap: 0 14px; align-items: start; }
+.bk-grid > .a-d { grid-area: d; } .bk-grid > .tone-teal { grid-area: s; } .bk-grid > .tone-violet { grid-area: c; }
+.bk-grid > .a-w { grid-area: w; } .bk-grid > .a-i { grid-area: i; }
+@media (max-width: 1100px) { .bk-grid { grid-template-columns: 1fr; grid-template-areas: "d" "s" "c" "w" "i"; } }
+form.booking .panel, form.booking .panel.sec { background: transparent; border: 0; border-radius: 0; box-shadow: none; padding: 0; margin-bottom: 12px; overflow: visible; }
+form.booking .panel.sec > h2, form.booking .panel.sec > .row:first-child { background: none; margin: 0 0 6px; padding: 0 0 3px; border-bottom: 1px solid #cfe0ec; font-size: 14px; }
+form.booking .panel.sec > h2::before { display: none; }
+form.booking .addr-grid { grid-template-columns: 1fr; gap: 4px; }
+form.booking .addr-grid .span2 { grid-column: auto; }
+form.booking label { display: grid; grid-template-columns: 104px minmax(0, 1fr); align-items: center; gap: 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .02em; color: #44515e; }
+form.booking label:has(:required) { color: #c0392b; }
+form.booking input, form.booking select { padding: 2px 6px; height: 24px; font-size: 12.5px; border-radius: 4px; }
+form.booking table input, form.booking .dim-summary input { height: 22px; }
+form.booking .dim-summary label { grid-template-columns: auto 60px; }
+form.booking .row label { grid-template-columns: auto auto; }
+form.booking table th { padding: 4px 6px; font-size: 10.5px; }
+form.booking table td { padding: 2px 6px; }
+form.booking .save-bar { border: 0; padding: 0; background: none; }
+form.booking .a-i table { table-layout: fixed; width: 100%; }
+form.booking .a-i table input { width: 100% !important; }
+form.booking .a-i table th:last-child, form.booking .a-i table td:last-child { width: 56px; }
+form.booking .a-i .row label { grid-template-columns: auto 110px; }
