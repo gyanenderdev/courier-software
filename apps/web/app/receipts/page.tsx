@@ -7,9 +7,10 @@ import { Badge, ErrorBox, useAction, useApi } from '@/components/ui';
 import { api, can, fmt } from '@/lib/api';
 
 const MODES = ['NEFT', 'UPI', 'CHEQUE', 'CASH', 'CARD', 'OTHER'];
-const blank = () => ({ customerId: '', receiptDate: new Date().toISOString().slice(0, 10), amount: '', tdsAmount: '0', mode: 'NEFT', reference: '', notes: '' });
+const blank = () => ({ customerId: '', receiptDate: new Date().toISOString().slice(0, 10), amount: '', tdsAmount: '0', mode: 'NEFT', reference: '', notes: '', bankAccountId: '' });
 
 export default function Receipts() {
+  const banks = useApi<any[]>(can('accounts:view') ? '/bank-accounts' : null);
   const list = useApi<any[]>('/receipts');
   const customers = useApi<{ items: any[] }>('/customers?pageSize=500');
   const [f, setF] = useState(blank());
@@ -42,7 +43,7 @@ export default function Receipts() {
   async function save(e: FormEvent) {
     e.preventDefault();
     const allocations = Object.entries(alloc).filter(([, v]) => Number(v) > 0).map(([invoiceId, amount]) => ({ invoiceId, amount: Number(amount) }));
-    const r = await act.run(() => api('/receipts', { body: { ...f, amount: Number(f.amount), tdsAmount: Number(f.tdsAmount || 0), reference: f.reference || undefined, notes: f.notes || undefined, allocations } }));
+    const r = await act.run(() => api('/receipts', { body: { ...f, amount: Number(f.amount), tdsAmount: Number(f.tdsAmount || 0), reference: f.reference || undefined, notes: f.notes || undefined, bankAccountId: f.bankAccountId || undefined, allocations } }));
     if (r) { setF(blank()); void list.reload(); }
   }
 
@@ -63,6 +64,7 @@ export default function Receipts() {
             <label>Amount received<input type="number" step="0.01" min="0.01" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} required /></label>
             <label>TDS deducted<input type="number" step="0.01" min="0" value={f.tdsAmount} onChange={(e) => setF({ ...f, tdsAmount: e.target.value })} /></label>
             <label>Mode<select value={f.mode} onChange={(e) => setF({ ...f, mode: e.target.value })}>{MODES.map((m) => <option key={m}>{m}</option>)}</select></label>
+            <label>Into account<select value={f.bankAccountId} onChange={(e) => setF({ ...f, bankAccountId: e.target.value })}><option value="">—</option>{banks.data?.filter((b: any) => b.active).map((b: any) => <option key={b.id} value={b.id}>{b.companyCode} · {b.name} {b.accountNo}</option>)}</select></label>
             <label>UTR / cheque no.<input value={f.reference} onChange={(e) => setF({ ...f, reference: e.target.value })} /></label>
             <label>Notes<input value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></label>
           </div>

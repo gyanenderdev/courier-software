@@ -14,6 +14,7 @@ import { lockRows } from '../common/db';
 import { computeGst } from '../rates/rate-engine';
 import { moveWallet } from '../wallet/ledger';
 import { ageing, LedgerEntry, statement } from './ledger';
+import { checkBankAccount } from './bank';
 
 const amount = z.coerce.number().positive().max(1e10);
 const PaymentModeEnum = z.enum(['CASH', 'CHEQUE', 'NEFT', 'UPI', 'CARD', 'OTHER']);
@@ -26,6 +27,7 @@ const ReceiptSchema = z.object({
   mode: PaymentModeEnum,
   reference: z.string().trim().max(100).optional(),
   notes: z.string().trim().max(500).optional(),
+  bankAccountId: z.string().optional(),
   allocations: z.array(z.object({ invoiceId: z.string(), amount })).default([]),
 });
 const NoteSchema = z.object({
@@ -65,10 +67,12 @@ export async function invoiceOutstanding(db: Tx | PrismaService, where: Prisma.I
 
 /** Everything a customer owes or has paid, as ledger entries. */
 export async function customerEntries(db: Tx | PrismaService, customerId: string): Promise<LedgerEntry[]> {
-  const [invoices, notes, receipts] = await Promise.all([
+  const [invoices, notes, receipts, openings, refunds] = await Promise.all([
     db.invoice.findMany({ where: { customerId, status: 'FINAL' }, select: { id: true, invoiceNo: true, invoiceDate: true, total: true } }),
     db.customerNote.findMany({ where: { customerId, status: 'ACTIVE' }, select: { id: true, noteNo: true, kind: true, noteDate: true, total: true, reason: true } }),
     db.receipt.findMany({ where: { customerId, status: 'ACTIVE' }, select: { id: true, receiptNo: true, receiptDate: true, amount: true, tdsAmount: true, mode: true, reference: true } }),
+    db.openingBalance.findMany({ where: { customerId, party: 'CUSTOMER', status: 'ACTIVE' } }),
+    db.customerRefund.findMany({ where: { customerId, status: 'ACTIVE' } }),
   ]);
   return [
     ...invoices.map((i) => ({ date: i.invoiceDate, type: 'INVOICE', ref: i.invoiceNo, id: i.id, narration: 'Tax invoice', debit: i.total, credit: 0 })),
@@ -81,6 +85,11 @@ export async function customerEntries(db: Tx | PrismaService, customerId: string
       narration: `${r.mode}${r.reference ? ' ' + r.reference : ''}${D(r.tdsAmount).gt(0) ? ` (incl. TDS ${money(r.tdsAmount)})` : ''}`,
       debit: 0, credit: D(r.amount).add(r.tdsAmount),
     })),
+    ...openings.map((o) => ({
+      date: o.asOf, type: 'OPENING', ref: 'Opening balance', id: o.id, narration: o.notes ?? 'Opening balance',
+      debit: D(o.amount).gt(0) ? o.amount : 0, credit: D(o.amount).lt(0) ? D(o.amount).neg() : 0,
+    })),
+    ...refunds.map((r) => ({ date: r.refundDate, type: 'REFUND', ref: r.refundNo, id: r.id, narration: `Refund ${r.mode}${r.reference ? ' ' + r.reference : ''}`, debit: r.amount, credit: 0 })),
   ];
 }
 
@@ -134,11 +143,12 @@ export class AccountsService {
           if (D(a.amount).gt(o.outstanding)) throw new BadRequestException(`${o.invoiceNo}: only ${o.outstanding} is outstanding`);
         }
       }
+      if (b.bankAccountId) await checkBankAccount(tx, b.bankAccountId, company.id);
       const receiptNo = await nextNumber(tx, `RC/${company.code}/`, 5);
       return tx.receipt.create({
         data: {
           receiptNo, receiptDate: b.receiptDate, companyId: company.id, customerId: customer.id,
-          amount: money(b.amount), tdsAmount: money(b.tdsAmount), mode: b.mode, reference: b.reference, notes: b.notes,
+          amount: money(b.amount), tdsAmount: money(b.tdsAmount), mode: b.mode, reference: b.reference, notes: b.notes, bankAccountId: b.bankAccountId ?? null,
           createdById: user.id,
           allocations: { create: b.allocations.map((a) => ({ invoiceId: a.invoiceId, amount: money(a.amount) })) },
         },
@@ -239,11 +249,19 @@ export class AccountsService {
     return { customer, from: q.from ?? null, to: q.to ?? null, ...s };
   }
 
+  private async partiesWithOpening() {
+    const [o, r] = await Promise.all([
+      this.prisma.openingBalance.findMany({ where: { party: 'CUSTOMER', status: 'ACTIVE' }, select: { customerId: true } }),
+      this.prisma.customerRefund.findMany({ where: { status: 'ACTIVE' }, select: { customerId: true } }),
+    ]);
+    return [...new Set([...o, ...r].map((x) => x.customerId!).filter(Boolean))];
+  }
+
   async outstanding(customerId?: string) {
     const asOf = new Date();
     const open = (await invoiceOutstanding(this.prisma, customerId ? { customerId } : {})).filter((o) => !o.outstanding.eq(0));
     const customers = await this.prisma.customer.findMany({
-      where: customerId ? { id: customerId } : { OR: [{ invoices: { some: {} } }, { receipts: { some: {} } }, { notes: { some: {} } }, { shipments: { some: { invoiceId: null, status: { not: 'CANCELLED' } } } }] },
+      where: customerId ? { id: customerId } : { OR: [{ invoices: { some: {} } }, { receipts: { some: {} } }, { notes: { some: {} } }, { id: { in: await this.partiesWithOpening() } }, { shipments: { some: { invoiceId: null, status: { not: 'CANCELLED' } } } }] },
       select: { id: true, code: true, name: true, creditLimit: true },
       orderBy: { code: 'asc' },
     });

@@ -23,7 +23,7 @@ export interface LedgerRow extends Omit<LedgerEntry, 'debit' | 'credit'> {
  * Entries before `from` roll into the opening balance.
  */
 export function statement(entries: LedgerEntry[], from?: Date, to?: Date) {
-  const order: Record<string, number> = { INVOICE: 0, BILL: 0, DEBIT_NOTE: 1, CREDIT_NOTE: 2, RECEIPT: 3, PAYMENT: 3 };
+  const order: Record<string, number> = { OPENING: -1, REFUND: 3, INVOICE: 0, BILL: 0, DEBIT_NOTE: 1, CREDIT_NOTE: 2, RECEIPT: 3, PAYMENT: 3 };
   // Same calendar day: invoices first, then notes, then money, whatever the time of entry.
   const day = (d: Date) => Math.floor(d.getTime() / 86_400_000);
   const sorted = [...entries].sort(

@@ -6,20 +6,21 @@ import { Badge, ErrorBox, useAction, useApi } from '@/components/ui';
 import { api, can, fmt } from '@/lib/api';
 
 const MODES = ['NEFT', 'UPI', 'CHEQUE', 'CASH', 'CARD', 'OTHER'];
-const blank = () => ({ vendorId: '', companyId: '', paymentDate: new Date().toISOString().slice(0, 10), amount: '', tdsAmount: '0', mode: 'NEFT', reference: '', notes: '' });
+const blank = () => ({ vendorId: '', companyId: '', paymentDate: new Date().toISOString().slice(0, 10), amount: '', tdsAmount: '0', mode: 'NEFT', reference: '', notes: '', bankAccountId: '' });
 
 export default function VendorPayments() {
+  const banks = useApi<any[]>(can('accounts:view') ? '/bank-accounts' : null);
   const list = useApi<any[]>('/vendor-payments');
   const vendors = useApi<any[]>('/vendors');
   const companies = useApi<any[]>(can('companies:view') ? '/companies' : null);
   const [f, setF] = useState(blank());
-  const [vendorId, setVendorId] = useState('');
+  const [vendorId, setVendorId] = useState(() => (typeof window === 'undefined' ? '' : new URLSearchParams(window.location.search).get('vendor') ?? ''));
   const ledger = useApi<any>(vendorId ? `/vendors/${vendorId}/ledger` : null);
   const act = useAction();
 
   async function save(e: FormEvent) {
     e.preventDefault();
-    const r = await act.run(() => api('/vendor-payments', { body: { ...f, amount: Number(f.amount), tdsAmount: Number(f.tdsAmount || 0), reference: f.reference || undefined, notes: f.notes || undefined } }));
+    const r = await act.run(() => api('/vendor-payments', { body: { ...f, amount: Number(f.amount), tdsAmount: Number(f.tdsAmount || 0), reference: f.reference || undefined, notes: f.notes || undefined, bankAccountId: f.bankAccountId || undefined } }));
     if (r) { setF(blank()); void list.reload(); void ledger.reload(); }
   }
   async function cancel(id: string) {
@@ -40,6 +41,7 @@ export default function VendorPayments() {
             <label>Amount paid<input type="number" step="0.01" min="0.01" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} required /></label>
             <label>TDS deducted<input type="number" step="0.01" min="0" value={f.tdsAmount} onChange={(e) => setF({ ...f, tdsAmount: e.target.value })} /></label>
             <label>Mode<select value={f.mode} onChange={(e) => setF({ ...f, mode: e.target.value })}>{MODES.map((m) => <option key={m}>{m}</option>)}</select></label>
+            <label>From account<select value={f.bankAccountId} onChange={(e) => setF({ ...f, bankAccountId: e.target.value })}><option value="">—</option>{banks.data?.filter((b: any) => b.active).map((b: any) => <option key={b.id} value={b.id}>{b.companyCode} · {b.name} {b.accountNo}</option>)}</select></label>
             <label>UTR / cheque no.<input value={f.reference} onChange={(e) => setF({ ...f, reference: e.target.value })} /></label>
           </div>
           <ErrorBox error={act.error} />
