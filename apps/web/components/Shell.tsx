@@ -5,6 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { can, session, SessionUser } from '@/lib/api';
 import { isPortalUser } from '@/lib/portal';
+import { isFieldUser } from '@/lib/field';
 
 const NAV: { group: string; items: { href: string; label: string; perm: string }[] }[] = [
   { group: 'Operations', items: [
@@ -18,6 +19,7 @@ const NAV: { group: string; items: { href: string; label: string; perm: string }
     { href: '/bags', label: 'Bagging', perm: 'manifest:view' },
     { href: '/manifests', label: 'Manifests', perm: 'manifest:view' },
     { href: '/drs', label: 'Delivery (DRS)', perm: 'drs:view' },
+    { href: '/field', label: 'Field app (phone)', perm: 'drs:update' },
   ] },
   { group: 'Customs', items: [
     { href: '/customs', label: 'CSB / CBE worklist', perm: 'customs:view' },
@@ -71,6 +73,7 @@ export default function Shell({ children, title }: { children: React.ReactNode; 
     const u = session.user();
     if (!u || !session.token()) router.replace('/login');
     else if (isPortalUser()) router.replace('/portal');
+    else if (isFieldUser()) router.replace('/field');
     else setUser(u);
   }, [router]);
 
