@@ -10,6 +10,7 @@ import { ZodBody, ZodQuery } from '../common/zod';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { computeGst } from '../rates/rate-engine';
+import { moveWallet } from '../wallet/ledger';
 import { ageing, LedgerEntry, statement } from './ledger';
 
 const amount = z.coerce.number().positive().max(1e10);
@@ -154,7 +155,14 @@ export class AccountsService {
   async cancelReceipt(id: string, reason: string, user: AuthUser) {
     const r = await this.getReceipt(id);
     if (r.status === 'CANCELLED') throw new BadRequestException('Already cancelled');
-    await this.prisma.receipt.update({ where: { id: r.id }, data: { status: 'CANCELLED' } });
+    await this.prisma.$transaction(async (tx) => {
+      await tx.receipt.update({ where: { id: r.id }, data: { status: 'CANCELLED' } });
+      // A wallet recharge receipt takes its money back out of the wallet.
+      const recharge = await tx.walletTxn.findFirst({ where: { receiptId: r.id, type: 'RECHARGE' } });
+      if (recharge) {
+        await moveWallet(tx, { customerId: r.customerId, type: 'ADJUST', amount: D(recharge.amount).neg(), receiptId: r.id, remarks: `Recharge receipt ${r.receiptNo} cancelled: ${reason}`, userId: user.id, allowNegative: true });
+      }
+    });
     await audit(this.prisma, user.id, 'receipt', r.id, 'cancel', { reason });
     return this.getReceipt(r.id);
   }

@@ -22,8 +22,17 @@ export default function PortalHome() {
       <ErrorBox error={me.error} />
       {m && (
         <>
+          {m.customer.walletEnabled && (
+            <Link href="/portal/wallet" className={`panel kpi wallet-bal wallet-home ${Number(m.customer.walletLowAlert) > 0 && Number(m.customer.walletBalance) < Number(m.customer.walletLowAlert) ? 'low' : ''}`}>
+              <span className="muted">Wallet balance</span>
+              <b>₹ {fmt.money(m.customer.walletBalance)}</b>
+              {Number(m.customer.walletLowAlert) > 0 && Number(m.customer.walletBalance) < Number(m.customer.walletLowAlert) ? <span className="neg">Low balance: please recharge to keep booking</span> : <span className="muted">Bookings are paid from this balance · see statement</span>}
+            </Link>
+          )}
           <div className="grid4">
-            <div className="panel kpi"><span className="muted">Outstanding balance</span><b className={Number(m.account?.balance) > 0 ? 'neg' : ''}>₹ {fmt.money(m.account?.balance)}</b></div>
+            {Number(m.account?.balance) < 0
+              ? <div className="panel kpi"><span className="muted">Advance paid (invoices not raised yet)</span><b className="pos">₹ {fmt.money(-Number(m.account.balance))}</b></div>
+              : <div className="panel kpi"><span className="muted">Outstanding balance</span><b className={Number(m.account?.balance) > 0 ? 'neg' : ''}>₹ {fmt.money(m.account?.balance)}</b></div>}
             <div className="panel kpi"><span className="muted">Booked, not yet billed</span><b>₹ {fmt.money(m.account?.unbilled)}</b></div>
             <div className="panel kpi"><span className="muted">Open complaints</span><b>{m.openTickets}</b></div>
             <div className="panel kpi"><span className="muted">Pickups pending</span><b>{m.pendingPickups}</b></div>

@@ -15,6 +15,7 @@ export const EVENTS = {
   TICKET_OPENED: { label: 'Complaint registered', recipients: ['CUSTOMER'] },
   TICKET_REPLY: { label: 'Reply on complaint', recipients: ['CUSTOMER'] },
   TICKET_RESOLVED: { label: 'Complaint resolved', recipients: ['CUSTOMER'] },
+  WALLET_LOW: { label: 'Wallet balance low', recipients: ['CUSTOMER'] },
 } as const satisfies Record<string, { label: string; recipients: readonly Recipient[] }>;
 export type EventKey = keyof typeof EVENTS;
 
@@ -43,6 +44,7 @@ export const EVENT_VARS: Record<EventKey, string[]> = {
   TICKET_OPENED: ['ticketNo', 'subject', 'awbNo', 'customerName', 'companyName'],
   TICKET_REPLY: ['ticketNo', 'subject', 'awbNo', 'reply', 'staffName', 'customerName', 'companyName'],
   TICKET_RESOLVED: ['ticketNo', 'subject', 'awbNo', 'resolution', 'customerName', 'companyName'],
+  WALLET_LOW: ['balance', 'lowAlert', 'awbNo', 'customerName', 'companyName'],
 };
 
 interface Default {
@@ -82,6 +84,9 @@ export const DEFAULT_TEMPLATES: Default[] = [
   // Complaints
   { event: 'TICKET_OPENED', channel: 'EMAIL', recipient: 'CUSTOMER', active: true, subject: 'Complaint {{ticketNo}} registered: {{subject}}', body: 'Dear {{customerName}},\n\nWe have registered your complaint {{ticketNo}} ({{subject}}) {{awbNo}}. Our team will update you soon.' + sign },
   { event: 'TICKET_REPLY', channel: 'EMAIL', recipient: 'CUSTOMER', active: true, subject: 'Update on complaint {{ticketNo}}: {{subject}}', body: 'Dear {{customerName}},\n\n{{staffName}} replied on complaint {{ticketNo}}:\n\n{{reply}}\n\nYou can reply on the customer portal under Complaints.' + sign },
+  { event: 'WALLET_LOW', channel: 'EMAIL', recipient: 'CUSTOMER', active: true, subject: 'Wallet balance low: Rs {{balance}}', body: 'Dear {{customerName}},\n\nYour prepaid wallet balance is now Rs {{balance}}, below Rs {{lowAlert}}. Please recharge so that new bookings are not stopped.\n\nYou can see the wallet statement on the customer portal under Wallet.' + sign },
+  { event: 'WALLET_LOW', channel: 'SMS', recipient: 'CUSTOMER', active: false, body: 'Wallet balance low: Rs {{balance}}. Please recharge to keep booking. - {{companyName}}' },
+  { event: 'WALLET_LOW', channel: 'WHATSAPP', recipient: 'CUSTOMER', active: false, body: 'Your wallet balance is Rs {{balance}} (below Rs {{lowAlert}}). Please recharge to keep booking. - {{companyName}}' },
   { event: 'TICKET_RESOLVED', channel: 'EMAIL', recipient: 'CUSTOMER', active: true, subject: 'Complaint {{ticketNo}} resolved', body: 'Dear {{customerName}},\n\nComplaint {{ticketNo}} ({{subject}}) is resolved.\n\n{{resolution}}\n\nIf anything is still not right, reply on the portal and we will reopen it.' + sign },
   { event: 'TICKET_OPENED', channel: 'SMS', recipient: 'CUSTOMER', active: false, body: 'Complaint {{ticketNo}} registered. We will update you soon. - {{companyName}}' },
 ];

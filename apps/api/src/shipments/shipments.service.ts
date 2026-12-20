@@ -8,6 +8,7 @@ import { D, money } from '../common/money';
 import { customerExposure } from '../accounts/accounts.module';
 import { nextNumber } from '../common/sequence';
 import { Prisma } from '../generated/prisma/client';
+import { settleShipment } from '../wallet/ledger';
 import { PrismaService } from '../prisma/prisma.service';
 import { RatesService } from '../rates/rates.module';
 import { CreateShipmentInput, UpdateShipmentInput } from './shipments.schemas';
@@ -100,14 +101,17 @@ export class ShipmentsService {
       at: bookingDate,
     });
 
-    await this.checkCreditLimit(customer, input.paymentMode, priced.data.taxableAmount, user);
+    // Prepaid customers: a normal (credit) booking is paid from the wallet.
+    const paymentMode = customer.walletEnabled && input.paymentMode === 'CREDIT' ? 'WALLET' : input.paymentMode;
+    if (paymentMode === 'WALLET' && !customer.walletEnabled) throw new BadRequestException(`Wallet is not switched on for ${customer.code}`);
+    await this.checkCreditLimit(customer, paymentMode, priced.data.taxableAmount, user);
 
     const shipment = await this.prisma.$transaction(async (tx) => {
       const awbNo = input.awbNo?.toUpperCase() ?? (await this.nextAwbNo(tx));
       if (input.awbNo && (await tx.shipment.findUnique({ where: { awbNo } }))) {
         throw new BadRequestException(`AWB ${awbNo} already exists`);
       }
-      return tx.shipment.create({
+      const created = await tx.shipment.create({
         data: {
           awbNo,
           bookingDate,
@@ -126,7 +130,7 @@ export class ShipmentsService {
           declaredValue: input.declaredValue,
           currency: input.currency,
           contents: input.contents,
-          paymentMode: input.paymentMode,
+          paymentMode,
           createdById: user.id,
           ...priced.data,
           boxes: { create: input.boxes },
@@ -136,6 +140,8 @@ export class ShipmentsService {
           },
         },
       });
+      if (paymentMode === 'WALLET') await settleShipment(tx, created.id, user.id, hasPermission(user.permissions, 'accounts:credit_override'));
+      return created;
     });
     await audit(this.prisma, user.id, 'shipment', shipment.id, 'create');
 
@@ -229,10 +235,14 @@ export class ShipmentsService {
       at: s.bookingDate,
     });
 
+    if (input.paymentMode === 'WALLET' && s.paymentMode !== 'WALLET') {
+      const c = await this.prisma.customer.findUniqueOrThrow({ where: { id: s.customerId }, select: { code: true, walletEnabled: true } });
+      if (!c.walletEnabled) throw new BadRequestException(`Wallet is not switched on for ${c.code}`);
+    }
     const updated = await this.prisma.$transaction(async (tx) => {
       if (input.boxes) await tx.shipmentBox.deleteMany({ where: { shipmentId: id } });
       if (input.items) await tx.shipmentItem.deleteMany({ where: { shipmentId: id } });
-      return tx.shipment.update({
+      const u = await tx.shipment.update({
         where: { id },
         data: {
           serviceId,
@@ -254,6 +264,8 @@ export class ShipmentsService {
           items: input.items ? { create: input.items } : undefined,
         },
       });
+      await settleShipment(tx, id, user.id, hasPermission(user.permissions, 'accounts:credit_override'));
+      return u;
     });
     await audit(this.prisma, user.id, 'shipment', id, 'update', input);
     return this.get(updated.id, user);
@@ -344,12 +356,15 @@ export class ShipmentsService {
     if (s.status === 'CANCELLED') throw new BadRequestException('Already cancelled');
     if (s.invoiceId) throw new BadRequestException('Shipment is invoiced. Cancel the invoice first.');
     if (s.bagId) throw new BadRequestException('Remove the shipment from its bag first.');
-    await this.prisma.shipment.update({
-      where: { id },
-      data: {
-        status: 'CANCELLED',
-        events: { create: { code: 'CANCELLED', description: `Cancelled: ${reason}`, eventAt: new Date(), source: 'MANUAL', createdById: user.id } },
-      },
+    await this.prisma.$transaction(async (tx) => {
+      await tx.shipment.update({
+        where: { id },
+        data: {
+          status: 'CANCELLED',
+          events: { create: { code: 'CANCELLED', description: `Cancelled: ${reason}`, eventAt: new Date(), source: 'MANUAL', createdById: user.id } },
+        },
+      });
+      await settleShipment(tx, id, user.id); // wallet money back
     });
     await audit(this.prisma, user.id, 'shipment', id, 'cancel', { reason });
     return this.get(id, user);
