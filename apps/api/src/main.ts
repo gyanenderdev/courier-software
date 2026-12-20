@@ -6,7 +6,7 @@ import { AppModule } from './app.module';
 import { PrismaErrorFilter } from './common/prisma-error.filter';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create(AppModule, { rawBody: true }); // raw body: payment webhook signatures
   app.setGlobalPrefix('api');
   app.useGlobalFilters(new PrismaErrorFilter());
   const origins = (process.env.CORS_ORIGINS ?? 'http://localhost:3000').split(',').map((s) => s.trim());

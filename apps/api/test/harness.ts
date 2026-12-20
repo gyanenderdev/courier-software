@@ -32,7 +32,7 @@ export async function bootTestApp() {
   const { AppModule } = await import('../src/app.module');
   const { PrismaErrorFilter } = await import('../src/common/prisma-error.filter');
   const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
-  const app: INestApplication = mod.createNestApplication();
+  const app: INestApplication = mod.createNestApplication({ rawBody: true });
   app.setGlobalPrefix('api');
   app.useGlobalFilters(new PrismaErrorFilter());
   await app.init();
