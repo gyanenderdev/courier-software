@@ -146,6 +146,29 @@ customer logins never see each other's screens (the API enforces it too).
   it, reply. Internal notes from staff are hidden. A customer reply on a
   "waiting for customer" ticket moves it back to "in progress".
 
+## Phase 6: reports
+
+Under **Reports** in the menu (`reports:view`; CSV export needs `reports:export`).
+Days and months follow India time.
+
+- **MIS summary** (`/reports`): AWBs, pieces, actual / chargeable kg and sale
+  for a period, grouped by day, month, customer, service, vendor, destination,
+  hub or status; filters for customer, service and invoiced / not invoiced.
+  With `reports:profitability` it also shows purchase, profit and margin, and
+  how many AWBs have no purchase cost yet. Cancelled AWBs are left out
+  (except when grouped by status).
+- **AWB register**: one line per AWB with charges, status, forwarding no. and
+  invoice; the screen shows 500, CSV exports up to 50,000.
+- **Sales register**: final invoices plus active credit / debit notes with
+  CGST / SGST / IGST and net totals, CSV ready for GST work.
+- **Pending AWBs**: everything not yet delivered, returned or cancelled, with
+  age in days, last tracking update and counts by age and status.
+- **Outstanding**: the accounts outstanding page now exports a CSV with ageing
+  (needs `accounts:export`).
+
+CSV cells that look like formulas are still escaped, but plain negative
+numbers (credit notes) now stay numbers.
+
 ## Carriers
 
 Every carrier is one class implementing `CarrierAdapter`
@@ -165,5 +188,5 @@ in the database or code; every API call is logged with secrets masked.
 
 ## Planned next
 
-Reports (MIS, sales, outstanding), SMS / WhatsApp / email, customs (CSB / EDI), Tally export, and
+SMS / WhatsApp / email, customs (CSB / EDI), Tally export, and
 data migration from the ITD panel.

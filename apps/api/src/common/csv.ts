@@ -42,6 +42,7 @@ export function csvObjects(text: string): Record<string, string>[] {
 
 export const csvCell = (v: unknown) => {
   const s = v === null || v === undefined ? '' : String(v);
-  const safe = /^[=+\-@]/.test(s) ? `'${s}` : s; // no spreadsheet formulas
+  // No spreadsheet formulas; plain negative numbers stay numbers.
+  const safe = /^[=+\-@]/.test(s) && !/^-\d+(\.\d+)?$/.test(s) ? `'${s}` : s;
   return `"${safe.replace(/"/g, '""')}"`;
 };

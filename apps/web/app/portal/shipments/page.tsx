@@ -7,7 +7,7 @@ import PortalShell from '@/components/PortalShell';
 import { Badge, ErrorBox, useApi } from '@/components/ui';
 import { fmt } from '@/lib/api';
 
-const STATUSES = ['BOOKED', 'PICKED', 'IN_TRANSIT', 'OUT_FOR_DELIVERY', 'DELIVERED', 'UNDELIVERED', 'RTO', 'CANCELLED'];
+const STATUSES = ['BOOKED', 'PICKED_UP', 'IN_SCANNED', 'BAGGED', 'MANIFESTED', 'IN_TRANSIT', 'OUT_FOR_DELIVERY', 'DELIVERED', 'RTO', 'ON_HOLD', 'CANCELLED'];
 
 function List() {
   const sp = useSearchParams();
