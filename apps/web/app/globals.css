@@ -339,3 +339,10 @@ table.dims td { padding: 4px 6px; }
 table.dims input { width: 76px; padding: 5px 6px; text-align: center; }
 table.dims tfoot td { font-weight: 600; }
 .chg-hint { margin-left: auto; background: #e6f4f3; color: #0f6f6a; padding: 6px 12px; border-radius: var(--radius); font-size: 13px; }
+.dim-summary { display: flex; align-items: end; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.dim-summary input { width: 80px; }
+.dim-summary > div { display: flex; flex-direction: column; gap: 2px; padding: 6px 12px; background: #f1f4f7; border: 1px solid var(--line); border-radius: var(--radius); min-width: 110px; }
+.dim-summary > div span { font-size: 11px; color: var(--muted, #6b7785); }
+.dim-summary > div b { font-variant-numeric: tabular-nums; }
+.dim-summary > div.chg { background: #e6f4f3; border-color: #bfe3df; color: #0f6f6a; }
+table.dims td.ro { background: #f4f6f8; color: #44515e; }

@@ -20,7 +20,7 @@ export default function NewBooking() {
   const [awbNo, setAwbNo] = useState('');
   const [shipper, setShipper] = useState<Addr>(emptyAddr('IN'));
   const [consignee, setConsignee] = useState<Addr>(emptyAddr());
-  const [boxes, setBoxes] = useState<BoxRow[]>([{ pcs: '1', length: '', breadth: '', height: '', weight: '' }]);
+  const [boxes, setBoxes] = useState<BoxRow[]>([{ length: '', breadth: '', height: '', weight: '' }]);
   const [actualWeight, setActualWeight] = useState('');
   const [items, setItems] = useState<ItemRow[]>([{ description: '', hsCode: '', quantity: '1', unitValue: '' }]);
   const [declaredValue, setDeclaredValue] = useState('');
@@ -37,14 +37,22 @@ export default function NewBooking() {
     if (c) setShipper((s) => ({ ...s, name: s.name || c.contactPerson || c.name, company: c.name, phone: s.phone || c.phone || '', email: s.email || c.email || '', line1: s.line1 || c.address || '', city: s.city || c.city || '', state: s.state || c.state || '', pincode: s.pincode || c.pincode || '', taxId: s.taxId || c.gstin || '' }));
   }, [customerId, customers.data]);
 
-  // Each dimension row is "pcs" boxes of the same size and weight.
+  // One row per piece, like the old panel: PCS sets the number of rows.
   const boxBody = () =>
     boxes
       .filter((b) => b.weight || b.length)
-      .flatMap((b) => Array.from({ length: Math.max(1, Math.min(999, Math.floor(Number(b.pcs) || 1))) }, () => ({ length: Number(b.length || 0), breadth: Number(b.breadth || 0), height: Number(b.height || 0), weight: Number(b.weight || 0) })));
-  const pcsOf = (b: BoxRow) => Math.max(1, Math.floor(Number(b.pcs) || 1));
-  const tot = boxes.reduce((t, b) => ({ pcs: t.pcs + (b.length || b.weight ? pcsOf(b) : 0), wt: t.wt + pcsOf(b) * (Number(b.weight) || 0), vol: t.vol + pcsOf(b) * volKg(b) }), { pcs: 0, wt: 0, vol: 0 });
+      .map((b) => ({ length: Number(b.length || 0), breadth: Number(b.breadth || 0), height: Number(b.height || 0), weight: Number(b.weight || 0) }));
   const r2 = (n: number) => Math.round(n * 100) / 100;
+  const tot = boxes.reduce((t, b) => ({ wt: t.wt + (Number(b.weight) || 0), vol: t.vol + volKg(b), chg: t.chg + Math.max(Number(b.weight) || 0, volKg(b)) }), { wt: 0, vol: 0, chg: 0 });
+  const emptyBox = (): BoxRow => ({ length: '', breadth: '', height: '', weight: '' });
+  const [pcsText, setPcsText] = useState('1');
+  function setPcs(v: string) {
+    setPcsText(v);
+    if (!v.trim()) return; // let the user clear the box and type a new number
+    const n = Math.max(1, Math.min(200, Math.floor(Number(v) || 1)));
+    setBoxes((old) => (n > old.length ? [...old, ...Array.from({ length: n - old.length }, emptyBox)] : old.slice(0, n)));
+  }
+  const copyFirst = () => setBoxes((old) => old.map(() => ({ ...old[0] })));
 
   async function getQuotes() {
     if (!customerId || consignee.country.length !== 2) return quote.setError('Select customer and consignee country first');
@@ -64,6 +72,7 @@ export default function NewBooking() {
       shipper: clean(shipper),
       consignee: clean(consignee),
       boxes: boxBody(),
+      pieces: boxes.length,
       actualWeight: actualWeight ? Number(actualWeight) : undefined,
       items: items.filter((i) => i.description).map((i) => ({ description: i.description, hsCode: i.hsCode || undefined, quantity: Number(i.quantity || 1), unitValue: Number(i.unitValue || 0) })),
       declaredValue: Number(declaredValue || 0),
@@ -117,31 +126,29 @@ export default function NewBooking() {
         </div>
         <div className="panel sec tone-orange">
           <h2>Weight & boxes</h2>
+          <div className="dim-summary">
+            <label>PCS<input type="number" min="1" max="200" step="1" value={pcsText} onChange={(e) => setPcs(e.target.value)} onBlur={() => setPcsText(String(boxes.length))} /></label>
+            <div><span>Actual wt</span><b>{r2(tot.wt)} kg</b></div>
+            <div><span>Volumetric wt</span><b>{r2(tot.vol)} kg</b></div>
+            <div className="chg"><span>Chargeable wt</span><b>{r2(tot.chg)} kg</b></div>
+            {boxes.length > 1 && <button type="button" onClick={copyFirst}>Copy box 1 to all</button>}
+          </div>
           <table className="dims">
-            <thead><tr><th>#</th><th>Pcs</th><th>Length</th><th>Breadth</th><th>Height</th><th>Wt / pc (kg)</th><th className="r">Vol wt</th><th className="r">Actual wt</th><th></th></tr></thead>
+            <thead><tr><th>Box no.</th><th>Actual wt (kg)</th><th>L (cm)</th><th>B (cm)</th><th>H (cm)</th><th className="r">Vol wt</th><th className="r">Chg wt</th></tr></thead>
             <tbody>
               {boxes.map((b, i) => (
                 <tr key={i}>
                   <td className="muted">{i + 1}</td>
-                  <td><input type="number" min="1" step="1" value={b.pcs ?? '1'} onChange={(e) => setBox(i, 'pcs', e.target.value)} /></td>
-                  {(['length', 'breadth', 'height', 'weight'] as const).map((k) => (
-                    <td key={k}><input type="number" step="0.01" min="0" placeholder={k === 'weight' ? 'kg' : 'cm'} value={b[k]} onChange={(e) => setBox(i, k, e.target.value)} /></td>
+                  {(['weight', 'length', 'breadth', 'height'] as const).map((k) => (
+                    <td key={k}><input type="number" step="0.01" min="0" value={b[k]} onChange={(e) => setBox(i, k, e.target.value)} /></td>
                   ))}
-                  <td className="r">{volKg(b) ? r2(volKg(b) * pcsOf(b)) : '–'}</td>
-                  <td className="r">{Number(b.weight) ? r2(Number(b.weight) * pcsOf(b)) : '–'}</td>
-                  <td>{boxes.length > 1 && <button type="button" className="link" onClick={() => setBoxes(boxes.filter((_, j) => j !== i))}>Remove</button>}</td>
+                  <td className="r ro">{volKg(b) ? r2(volKg(b)) : '–'}</td>
+                  <td className="r ro">{volKg(b) || Number(b.weight) ? r2(Math.max(volKg(b), Number(b.weight) || 0)) : '–'}</td>
                 </tr>
               ))}
             </tbody>
-            <tfoot>
-              <tr><td></td><td>{tot.pcs}</td><td colSpan={4} className="muted">pieces · volumetric = L × B × H ÷ 5000</td><td className="r">{r2(tot.vol)}</td><td className="r">{r2(tot.wt)}</td><td></td></tr>
-            </tfoot>
           </table>
-          <div className="row" style={{ marginTop: 10 }}>
-            <button type="button" onClick={() => setBoxes([...boxes, { pcs: '1', length: '', breadth: '', height: '', weight: '' }])}>+ Add dimension</button>
-            <label>Total actual weight (kg, optional)<input type="number" step="0.01" min="0" value={actualWeight} onChange={(e) => setActualWeight(e.target.value)} style={{ width: 140 }} /></label>
-            <span className="chg-hint">Chargeable approx. <b>{r2(Math.max(tot.vol, Number(actualWeight) || tot.wt))} kg</b></span>
-          </div>
+          <p className="muted" style={{ fontSize: 12, margin: '8px 0 0' }}>Volumetric = L × B × H ÷ 5000. Box chargeable = higher of actual and volumetric. Final chargeable comes from the service rules when you save.</p>
         </div>
         <div className="panel sec tone-green">
           <h2>Contents</h2>
