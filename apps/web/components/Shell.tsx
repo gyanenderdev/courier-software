@@ -31,6 +31,7 @@ const NAV: { group: string; items: { href: string; label: string; perm: string }
     { href: '/rates', label: 'Rate calculator', perm: 'contracts:view' },
     { href: '/contracts', label: 'Rate contracts', perm: 'contracts:view' },
     { href: '/charges', label: 'Charge master', perm: 'contracts:view' },
+    { href: '/weight-rules', label: 'Weight rules (CFT)', perm: 'contracts:view' },
   ] },
   { group: 'CRM', items: [
     { href: '/crm', label: 'CRM dashboard', perm: 'crm:view' },

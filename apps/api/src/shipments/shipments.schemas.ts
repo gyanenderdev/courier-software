@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { BoxSchema } from '../rates/rates.module';
+import { BoxSchema, WeightOverrideSchema } from '../rates/rates.module';
 
 export const AddressSchema = z.object({
   name: z.string().trim().min(1).max(120),
@@ -34,6 +34,9 @@ export const ShipmentFields = z.object({
   consignee: AddressSchema,
   pieces: z.coerce.number().int().positive().optional(), // defaults to number of boxes
   actualWeight: z.coerce.number().min(0).optional(),
+  consignerWeight: z.coerce.number().min(0).max(100_000).optional(),
+  addWeight: z.coerce.number().min(0).max(100_000).optional(),
+  weightOverride: WeightOverrideSchema.optional(),
   boxes: z.array(BoxSchema).default([]),
   items: z.array(ItemSchema).default([]),
   declaredValue: z.coerce.number().min(0).default(0),
@@ -47,7 +50,7 @@ const hasWeight = (s: { boxes: unknown[]; actualWeight?: number }) => s.boxes.le
 const weightMsg = { message: 'Enter weight or at least one box', path: ['actualWeight'] };
 export const CreateShipmentSchema = ShipmentFields.refine(hasWeight, weightMsg);
 /** What a customer can send from the portal: no customer, hub, AWB no., date, carrier push or payment mode. */
-export const PortalBookingSchema = ShipmentFields.omit({ customerId: true, hubId: true, awbNo: true, bookingDate: true, bookWithCarrier: true, paymentMode: true, salesBilling: true }).refine(hasWeight, weightMsg);
+export const PortalBookingSchema = ShipmentFields.omit({ customerId: true, hubId: true, awbNo: true, bookingDate: true, bookWithCarrier: true, paymentMode: true, salesBilling: true, addWeight: true, weightOverride: true }).refine(hasWeight, weightMsg);
 
 export type CreateShipmentInput = z.infer<typeof CreateShipmentSchema>;
 
@@ -60,6 +63,10 @@ export const UpdateShipmentSchema = z.object({
   consignee: AddressSchema.optional(),
   pieces: z.coerce.number().int().positive().optional(),
   actualWeight: z.coerce.number().min(0).optional(),
+  consignerWeight: z.coerce.number().min(0).max(100_000).nullable().optional(),
+  addWeight: z.coerce.number().min(0).max(100_000).nullable().optional(),
+  /** null clears the manual weights */
+  weightOverride: WeightOverrideSchema.nullable().optional(),
   boxes: z.array(BoxSchema).optional(),
   items: z.array(ItemSchema).optional(),
   declaredValue: z.coerce.number().min(0).optional(),

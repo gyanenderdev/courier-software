@@ -7,6 +7,7 @@ import Shell from '@/components/Shell';
 import PurchaseBilling from '@/components/PurchaseBilling';
 import SalesBilling from '@/components/SalesBilling';
 import ShipmentAlerts from '@/components/ShipmentAlerts';
+import WeightPanel from '@/components/WeightPanel';
 import { Badge, ErrorBox, useAction, useApi } from '@/components/ui';
 import { api, can, fmt, openFile } from '@/lib/api';
 
@@ -175,10 +176,17 @@ function Detail() {
       </div>
       <div className="grid2">
         <div className="panel">
-          <h2>Boxes</h2>
+          <h2>Weight and boxes</h2>
+          <WeightPanel s={s} onSaved={(x) => setData(x)} />
           <table>
-            <thead><tr><th>#</th><th>L × B × H (cm)</th><th className="r">Weight</th></tr></thead>
-            <tbody>{s.boxes.map((b: any, i: number) => <tr key={b.id}><td>{i + 1}</td><td>{Number(b.length)} × {Number(b.breadth)} × {Number(b.height)}</td><td className="r">{Number(b.weight)} kg</td></tr>)}</tbody>
+            <thead><tr><th>#</th><th>L × B × H (cm)</th><th className="r">Boxes</th><th className="r">Weight / box</th><th className="r">Vol / box</th></tr></thead>
+            <tbody>{s.boxes.map((b: any, i: number) => {
+              // share of the AWB's volumetric weight (already worked out under its weight rule)
+              const cm3 = (x: any) => Number(x.length) * Number(x.breadth) * Number(x.height);
+              const total = s.boxes.reduce((t: number, x: any) => t + cm3(x) * (x.count ?? 1), 0);
+              const vol = total ? (cm3(b) / total) * Number(s.volumetricWeight) : 0;
+              return <tr key={b.id}><td>{i + 1}</td><td>{Number(b.length)} × {Number(b.breadth)} × {Number(b.height)}</td><td className="r">{b.count ?? 1}</td><td className="r">{Number(b.weight)} kg</td><td className={`r ${vol > Number(b.weight) ? 'vol-high' : ''}`}>{vol.toFixed(2)} kg</td></tr>;
+            })}</tbody>
           </table>
           {s.items.length > 0 && (
             <>

@@ -11,12 +11,18 @@ import { nextNumber } from '../common/sequence';
 import { Prisma } from '../generated/prisma/client';
 import { settleShipment } from '../wallet/ledger';
 import { PrismaService } from '../prisma/prisma.service';
-import { RatesService } from '../rates/rates.module';
+import { RatesService, WeightOverride } from '../rates/rates.module';
 import { RateError } from '../rates/rate-engine';
 import { applySalesBilling, salesBaseFromQuote, SalesOverride } from '../rates/sales-billing';
 import { CreateShipmentInput, UpdateShipmentInput } from './shipments.schemas';
 
 type Tx = Prisma.TransactionClient;
+type PriceInput = {
+  customerId: string; serviceId: string; destCountry: string; docType: string; actualWeight?: number; boxes: any[]; at: Date;
+  consignerWeight?: number | null; addWeight?: number | null; weightOverride?: WeightOverride | null;
+};
+/** Pieces = boxes incl. the box count of each row. */
+export const piecesOf = (boxes: { count?: number }[]) => Math.max(boxes.reduce((n, b) => n + Math.max(1, b.count ?? 1), 0), 1);
 const DEFAULT_AWB_PREFIX = process.env.AWB_PREFIX ?? 'CC';
 const gstRate = () => Number(process.env.GST_RATE ?? 18);
 
@@ -85,12 +91,12 @@ export class ShipmentsService {
     }
   }
 
-  private async price(input: { customerId: string; serviceId: string; destCountry: string; docType: string; actualWeight?: number; boxes: any[]; at: Date }, override?: SalesOverride | null) {
+  private async price(input: PriceInput, override?: SalesOverride | null) {
     const p = await this.contractPrice(input);
     return { ...p, data: { ...p.data, ...salesData(p.data.rateBreakup, p.data, override) } };
   }
 
-  private async contractPrice(input: { customerId: string; serviceId: string; destCountry: string; docType: string; actualWeight?: number; boxes: any[]; at: Date }) {
+  private async contractPrice(input: PriceInput) {
     const q = await this.rates.quoteService(input);
     if (!q.sale) throw new BadRequestException(q.error ?? 'No sale rate found');
     return {
@@ -99,6 +105,10 @@ export class ShipmentsService {
         actualWeight: q.weights.actualWeight,
         volumetricWeight: q.weights.volumetricWeight,
         chargeableWeight: q.weights.chargeableWeight,
+        weightBasis: q.weights.basis ?? null,
+        consignerWeight: input.consignerWeight ?? null,
+        addWeight: input.addWeight ?? null,
+        weightOverride: input.weightOverride ? (input.weightOverride as any) : Prisma.DbNull,
         freight: q.sale.freight,
         fuelSurcharge: q.sale.fuelSurcharge,
         otherCharges: q.sale.otherCharges,
@@ -121,7 +131,8 @@ export class ShipmentsService {
       throw new ForbiddenException('You are not assigned to this hub');
     }
 
-    const pieces = input.pieces ?? Math.max(input.boxes.length, 1);
+    const pieces = input.pieces ?? piecesOf(input.boxes);
+    if (input.weightOverride && !hasPermission(user.permissions, 'awb.weight:manual')) throw new ForbiddenException('Typing weights by hand needs awb.weight:manual');
     this.validateServiceRules(service, pieces, input.boxes);
     const bookingDate = input.bookingDate ?? new Date();
     const salesOverride = input.salesBilling ?? null;
@@ -134,6 +145,9 @@ export class ShipmentsService {
       actualWeight: input.actualWeight,
       boxes: input.boxes,
       at: bookingDate,
+      consignerWeight: input.consignerWeight,
+      addWeight: input.addWeight,
+      weightOverride: input.weightOverride,
     }, salesOverride);
 
     // Prepaid customers: a normal (credit) booking is paid from the wallet.
@@ -313,21 +327,23 @@ export class ShipmentsService {
     const s = await this.prisma.shipment.findUnique({ where: { id }, include: { boxes: true } });
     if (!s) throw new NotFoundException();
     this.assertEditable(s, user);
-    if (s.invoiceId && (input.boxes || input.actualWeight !== undefined || input.serviceId || input.consignee)) {
+    const weightChange = !!input.boxes || input.actualWeight !== undefined || input.consignerWeight !== undefined || input.addWeight !== undefined || input.weightOverride !== undefined;
+    if (input.weightOverride && !hasPermission(user.permissions, 'awb.weight:manual')) throw new ForbiddenException('Typing weights by hand needs awb.weight:manual');
+    if (s.invoiceId && (weightChange || input.serviceId || input.consignee)) {
       throw new BadRequestException('Shipment is already invoiced. Cancel the invoice before changing weight, service or destination.');
     }
     if (input.serviceId && input.serviceId !== s.serviceId && !hasPermission(user.permissions, 'awb.vendor:edit')) {
       throw new ForbiddenException('Changing service needs awb.vendor:edit');
     }
-    if (s.inScannedAt && (input.boxes || input.actualWeight !== undefined) && !hasPermission(user.permissions, 'awb.weight:edit_after_inscan')) {
+    if (s.inScannedAt && weightChange && !hasPermission(user.permissions, 'awb.weight:edit_after_inscan')) {
       throw new ForbiddenException('Weight can not be changed after in-scan');
     }
 
     const serviceId = input.serviceId ?? s.serviceId;
     const consignee = (input.consignee ?? s.consignee) as unknown as Address;
-    const boxes = input.boxes ?? s.boxes.map((b) => ({ length: b.length.toNumber(), breadth: b.breadth.toNumber(), height: b.height.toNumber(), weight: b.weight.toNumber() }));
+    const boxes = input.boxes ?? s.boxes.map((b) => ({ length: b.length.toNumber(), breadth: b.breadth.toNumber(), height: b.height.toNumber(), weight: b.weight.toNumber(), count: b.count }));
     const service = await this.prisma.service.findUniqueOrThrow({ where: { id: serviceId } });
-    const pieces = input.pieces ?? (input.boxes ? Math.max(input.boxes.length, 1) : s.pieces);
+    const pieces = input.pieces ?? (input.boxes ? piecesOf(input.boxes) : s.pieces);
     this.validateServiceRules(service, pieces, boxes);
 
     const priced = await this.price({
@@ -338,6 +354,9 @@ export class ShipmentsService {
       actualWeight: input.actualWeight ?? (input.boxes ? undefined : s.inScanWeight?.toNumber() ?? s.actualWeight.toNumber()),
       boxes,
       at: s.bookingDate,
+      consignerWeight: input.consignerWeight !== undefined ? input.consignerWeight : s.consignerWeight?.toNumber() ?? null,
+      addWeight: input.addWeight !== undefined ? input.addWeight : s.addWeight?.toNumber() ?? null,
+      weightOverride: input.weightOverride !== undefined ? input.weightOverride : (s.weightOverride as WeightOverride | null),
     }, s.salesOverride as SalesOverride | null);
 
     if (input.paymentMode === 'WALLET' && s.paymentMode !== 'WALLET') {
