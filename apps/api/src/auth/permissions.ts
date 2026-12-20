@@ -33,6 +33,7 @@ export const SPECIAL_PERMISSIONS = {
   'awb.vendor:view': 'See vendor, purchase rate and carrier details on an AWB',
   'awb.vendor:edit': 'Change the vendor/service after booking',
   'awb.weight:edit_after_inscan': 'Edit weight after in-scan',
+  'awb.weight:manual': 'Type actual / volumetric / chargeable weight by hand on an AWB',
   'awb:inscan': 'In-scan shipments at hub',
   'awb:unlock': 'Edit an AWB that is invoiced or manifested',
   'awb:carrier_book': 'Push an AWB to the carrier / aggregator API',
@@ -84,7 +85,7 @@ export const DEFAULT_ROLES: Record<string, { description: string; permissions: s
       'awb:*', 'manifest:*', 'pickup:*', 'drs:*', 'transfer:*', 'invoice:*', 'accounts:*', 'purchase:*', 'crm:*', 'tracking:*', 'contracts:*', 'customers:*', 'reports:*', 'notifications:*', 'customs:*',
       ...view('vendors', 'services', 'zones', 'hubs', 'companies', 'users'),
       'awb.vendor:view', 'awb.vendor:edit', 'awb.weight:edit_after_inscan', 'awb:inscan', 'awb:unlock',
-      'awb:carrier_book', 'awb.label:reprint', 'manifest:unlock', 'reports:profitability', 'accounts:credit_override', 'awb.sales:edit',
+      'awb:carrier_book', 'awb.label:reprint', 'manifest:unlock', 'reports:profitability', 'accounts:credit_override', 'awb.sales:edit', 'awb.weight:manual',
     ],
   },
   Supervisor: {
@@ -93,7 +94,7 @@ export const DEFAULT_ROLES: Record<string, { description: string; permissions: s
       ...crud('awb'), 'awb:export', 'awb:import', ...crud('manifest'), 'manifest:export', ...crud('tracking'),
       ...crud('pickup'), ...crud('drs'), ...crud('transfer'), 'drs:pod_upload', ...crud('crm'), ...crud('customs'), 'customs:export',
       ...view('customers', 'services', 'zones', 'hubs', 'reports'),
-      'awb.vendor:view', 'awb:inscan', 'awb.weight:edit_after_inscan', 'awb:carrier_book', 'awb.label:reprint', 'awb:hold',
+      'awb.vendor:view', 'awb:inscan', 'awb.weight:edit_after_inscan', 'awb:carrier_book', 'awb.label:reprint', 'awb:hold', 'awb.weight:manual',
     ],
   },
   Operation: {

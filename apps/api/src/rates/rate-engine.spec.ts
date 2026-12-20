@@ -27,6 +27,54 @@ describe('computeWeights', () => {
   });
 });
 
+describe('weight rules (CFT contract)', () => {
+  const box = { length: 40, breadth: 30, height: 30, weight: 4 }; // vol 7.2 at 5000
+  const base = { volumetricDivisor: 5000, rounding: 0.5 };
+  const n = (d: any) => d.toNumber();
+
+  it('box count multiplies a row', () => {
+    const w = computeWeights({ ...base, boxes: [{ ...box, count: 3 }] });
+    expect(n(w.actualWeight)).toBe(12);
+    expect(n(w.volumetricWeight)).toBe(21.6);
+    expect(n(w.chargeableWeight)).toBe(22);
+    expect(w.boxChargeable.length).toBe(3);
+  });
+
+  it('divisor 0 means no volumetric weight', () => {
+    const w = computeWeights({ ...base, volumetricDivisor: 0, boxes: [box] });
+    expect(n(w.volumetricWeight)).toBe(0);
+    expect(n(w.chargeableWeight)).toBe(4);
+    expect(w.basis).toBe('ACTUAL');
+  });
+
+  it('half weight charges actual + half the difference', () => {
+    const w = computeWeights({ ...base, halfWeight: true, boxes: [box] }); // 4 + 1.6 = 5.6
+    expect(n(w.chargeableWeight)).toBe(6);
+    expect(w.basis).toBe('HALF');
+  });
+
+  it('volume weight discount % and multiplier', () => {
+    expect(n(computeWeights({ ...base, volDiscountPercent: 25, boxes: [box] }).volumetricWeight)).toBe(5.4);
+    expect(n(computeWeights({ ...base, multiplier: 1.5, boxes: [box] }).volumetricWeight)).toBe(10.8);
+  });
+
+  it('line-wise rounding rounds each box before adding', () => {
+    const boxes = [{ length: 1, breadth: 1, height: 1, weight: 0.6 }, { length: 1, breadth: 1, height: 1, weight: 0.6 }];
+    expect(n(computeWeights({ ...base, boxes }).chargeableWeight)).toBe(1.5);
+    expect(n(computeWeights({ ...base, lineWise: true, boxes }).chargeableWeight)).toBe(2);
+  });
+
+  it('consigner and ADD weight raise the chargeable weight', () => {
+    const w = computeWeights({ ...base, boxes: [box], consignerWeight: 9.2 });
+    expect(n(w.chargeableWeight)).toBe(9.5);
+    expect(w.basis).toBe('CONSIGNER');
+    const a = computeWeights({ ...base, boxes: [box], consignerWeight: 9.2, addWeight: 12 });
+    expect(n(a.chargeableWeight)).toBe(12);
+    expect(a.basis).toBe('ADD');
+    expect(n(computeWeights({ ...base, boxes: [box], addWeight: 1 }).chargeableWeight)).toBe(7.5);
+  });
+});
+
 describe('slabPrice', () => {
   it('flat slab', () => expect(slabPrice(slabs, 0.3).toNumber()).toBe(1200));
   it('additional slab counts each started step', () => {

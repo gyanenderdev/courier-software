@@ -40,7 +40,10 @@ export interface Box {
   length: Num;
   breadth: Num;
   height: Num;
+  /** weight of ONE box, kg */
   weight: Num;
+  /** number of same-size boxes on this row (default 1) */
+  count?: number;
 }
 
 export interface WeightResult {
@@ -49,37 +52,90 @@ export interface WeightResult {
   chargeableWeight: Decimal;
   /** chargeable weight of each box, used by box-wise contracts */
   boxChargeable: Decimal[];
+  /** which weight decided the chargeable weight */
+  basis?: 'ACTUAL' | 'VOLUMETRIC' | 'HALF' | 'CONSIGNER' | 'ADD' | 'MANUAL';
+}
+
+/**
+ * Weight rules (ITD "CFT contract") for a customer / service:
+ *  - volumetricDivisor: L x B x H / divisor; 0 = no volumetric weight at all
+ *  - multiplier:        volumetric weight x multiplier (e.g. 1.2 for oversize lanes)
+ *  - volDiscountPercent: volumetric weight reduced by this % before comparing
+ *  - halfWeight:        when volumetric is higher, charge actual + half the difference
+ *  - lineWise:          chargeable worked out and rounded box by box, then added up
+ */
+export interface WeightRules {
+  volumetricDivisor: number;
+  rounding: Num;
+  multiplier?: Num;
+  volDiscountPercent?: Num;
+  halfWeight?: boolean;
+  lineWise?: boolean;
 }
 
 export class RateError extends Error {}
 
-/** Actual, volumetric (L x B x H / divisor) and chargeable weight, rounded up to `rounding` kg. */
-export function computeWeights(input: {
+/** Chargeable of one actual / volumetric pair under the rules (not rounded). */
+function chargeOf(actual: Decimal, vol: Decimal, halfWeight: boolean): { w: Decimal; basis: 'ACTUAL' | 'VOLUMETRIC' | 'HALF' } {
+  if (vol.lte(actual)) return { w: actual, basis: 'ACTUAL' };
+  if (halfWeight) return { w: actual.add(vol.sub(actual).div(2)), basis: 'HALF' };
+  return { w: vol, basis: 'VOLUMETRIC' };
+}
+
+/**
+ * Actual, volumetric and chargeable weight, rounded up to `rounding` kg.
+ * Total chargeable = the highest of (actual vs volumetric under the rules),
+ * the consigner's declared weight and the ADD (minimum) weight.
+ */
+export function computeWeights(input: WeightRules & {
   boxes: Box[];
   actualWeight?: Num;
-  volumetricDivisor: number;
-  rounding: Num;
+  consignerWeight?: Num | null;
+  addWeight?: Num | null;
 }): WeightResult {
-  const divisor = input.volumetricDivisor || 5000;
+  // `|| 5000` keeps old data (divisor missing) working; an explicit rule of 0 switches volumetric off.
+  const divisor = input.volumetricDivisor === 0 ? 0 : input.volumetricDivisor || 5000;
+  const factor = D(input.multiplier ?? 1).mul(D(100).sub(D(input.volDiscountPercent ?? 0))).div(100);
+  const half = !!input.halfWeight;
   let actual = D(0);
   let volumetric = D(0);
+  let lineSum = D(0);
   const boxChargeable: Decimal[] = [];
   for (const b of input.boxes) {
-    const vol = D(b.length).mul(b.breadth).mul(b.height).div(divisor);
-    actual = actual.add(b.weight);
-    volumetric = volumetric.add(vol);
-    boxChargeable.push(roundUpWeight(Decimal.max(D(b.weight), vol), input.rounding));
+    const n = Math.max(1, Math.floor(b.count ?? 1));
+    const vol1 = divisor ? D(b.length).mul(b.breadth).mul(b.height).div(divisor).mul(factor) : D(0);
+    const one = roundUpWeight(chargeOf(D(b.weight), vol1, half).w, input.rounding);
+    for (let i = 0; i < n; i++) boxChargeable.push(one);
+    actual = actual.add(D(b.weight).mul(n));
+    volumetric = volumetric.add(vol1.mul(n));
+    lineSum = lineSum.add(one.mul(n));
   }
   // An explicit total (e.g. weighed on the scale) wins over the sum of boxes.
-  if (input.actualWeight !== undefined && input.actualWeight !== null && D(input.actualWeight).gt(0)) {
-    actual = D(input.actualWeight);
+  const scale = input.actualWeight !== undefined && input.actualWeight !== null && D(input.actualWeight).gt(0);
+  if (scale) actual = D(input.actualWeight!);
+
+  let best = chargeOf(actual, volumetric, half);
+  let chargeable = roundUpWeight(best.w, input.rounding);
+  let basis: WeightResult['basis'] = best.basis;
+  // Line-wise: each row rounded on its own (only when the boxes carry the weights).
+  if (input.lineWise && input.boxes.length && !scale && lineSum.gt(chargeable)) {
+    chargeable = lineSum.toDecimalPlaces(3);
   }
-  const chargeable = roundUpWeight(Decimal.max(actual, volumetric), input.rounding);
+  for (const [w, b] of [[input.consignerWeight, 'CONSIGNER'], [input.addWeight, 'ADD']] as const) {
+    if (w !== undefined && w !== null && D(w).gt(0)) {
+      const r = roundUpWeight(w, input.rounding);
+      if (r.gt(chargeable)) {
+        chargeable = r;
+        basis = b;
+      }
+    }
+  }
   return {
     actualWeight: actual.toDecimalPlaces(3),
     volumetricWeight: volumetric.toDecimalPlaces(3),
     chargeableWeight: chargeable,
     boxChargeable,
+    basis,
   };
 }
 

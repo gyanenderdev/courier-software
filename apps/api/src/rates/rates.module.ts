@@ -5,6 +5,7 @@ import { hasPermission } from '../auth/permissions';
 import { audit } from '../common/audit';
 import { ZodBody, ZodQuery } from '../common/zod';
 import { PrismaService } from '../prisma/prisma.service';
+import { D } from '../common/money';
 import { Box, computeRate, computeWeights, RateError, RateResult, WeightResult } from './rate-engine';
 
 export const BoxSchema = z.object({
@@ -12,7 +13,16 @@ export const BoxSchema = z.object({
   breadth: z.coerce.number().min(0),
   height: z.coerce.number().min(0),
   weight: z.coerce.number().min(0),
+  count: z.coerce.number().int().min(1).max(999).optional(),
 });
+
+/** Weights typed by hand on the AWB (awb.weight:manual). */
+export const WeightOverrideSchema = z.object({
+  actualWeight: z.coerce.number().min(0).optional(),
+  volumetricWeight: z.coerce.number().min(0).optional(),
+  chargeableWeight: z.coerce.number().positive().optional(),
+});
+export type WeightOverride = z.infer<typeof WeightOverrideSchema>;
 
 const QuoteSchema = z.object({
   customerId: z.string(),
@@ -21,6 +31,8 @@ const QuoteSchema = z.object({
   docType: z.enum(['DOX', 'NDOX']).default('NDOX'),
   actualWeight: z.coerce.number().min(0).optional(),
   boxes: z.array(BoxSchema).default([]),
+  consignerWeight: z.coerce.number().min(0).optional(),
+  addWeight: z.coerce.number().min(0).optional(),
   date: z.coerce.date().optional(),
 });
 
@@ -71,6 +83,7 @@ const ContractSchema = z
 type ContractInput = z.infer<typeof ContractSchema>;
 
 export interface ServiceQuote {
+  weightRuleId?: string | null;
   serviceId: string;
   serviceCode: string;
   serviceName: string;
@@ -117,16 +130,49 @@ export class RatesService {
     );
   }
 
-  async quoteService(input: { customerId: string; serviceId: string; destCountry: string; docType: string; actualWeight?: number; boxes: Box[]; at: Date }): Promise<ServiceQuote> {
+  /** The most specific active weight rule: customer + service > customer > service; a DOX/NDOX rule beats ALL. */
+  async weightRule(customerId: string, serviceId: string, docType: string) {
+    const rules = await this.prisma.weightRule.findMany({
+      where: { active: true, customerId: { in: [customerId] }, serviceId: { in: [serviceId] }, docType: { in: ['ALL', docType] } },
+    });
+    const any = await this.prisma.weightRule.findMany({
+      where: { active: true, docType: { in: ['ALL', docType] }, OR: [{ customerId, serviceId: null }, { customerId: null, serviceId }] },
+    });
+    const score = (x: { customerId: string | null; serviceId: string | null; docType: string }) => (x.customerId ? 4 : 0) + (x.serviceId ? 2 : 0) + (x.docType !== 'ALL' ? 1 : 0);
+    return [...rules, ...any].sort((a, b) => score(b) - score(a))[0] ?? null;
+  }
+
+  async quoteService(input: {
+    customerId: string; serviceId: string; destCountry: string; docType: string; actualWeight?: number; boxes: Box[]; at: Date;
+    consignerWeight?: number | null; addWeight?: number | null; weightOverride?: WeightOverride | null;
+  }): Promise<ServiceQuote> {
     const service = await this.prisma.service.findUnique({ where: { id: input.serviceId } });
     if (!service) throw new NotFoundException('Service not found');
-    const weights = computeWeights({
+    const rule = await this.weightRule(input.customerId, service.id, input.docType);
+    const minWeight = rule?.minWeight ? Number(rule.minWeight) : null;
+    const add = Math.max(input.addWeight ?? 0, minWeight ?? 0) || null;
+    const weights: WeightResult = computeWeights({
       boxes: input.boxes,
       actualWeight: input.actualWeight,
-      volumetricDivisor: service.volumetricDivisor,
-      rounding: service.weightRounding,
+      volumetricDivisor: rule?.volumetricDivisor ?? service.volumetricDivisor,
+      rounding: rule?.rounding ?? service.weightRounding,
+      multiplier: rule?.multiplier ?? 1,
+      volDiscountPercent: rule?.volDiscountPercent ?? 0,
+      halfWeight: rule?.halfWeight ?? false,
+      lineWise: rule?.lineWise ?? false,
+      consignerWeight: input.consignerWeight,
+      addWeight: add,
     });
-    const result: ServiceQuote = { serviceId: service.id, serviceCode: service.code, serviceName: service.name, weights, sale: null, purchase: null };
+    const o = input.weightOverride;
+    if (o) {
+      if (o.actualWeight !== undefined) weights.actualWeight = D(o.actualWeight).toDecimalPlaces(3);
+      if (o.volumetricWeight !== undefined) weights.volumetricWeight = D(o.volumetricWeight).toDecimalPlaces(3);
+      if (o.chargeableWeight !== undefined) {
+        weights.chargeableWeight = D(o.chargeableWeight).toDecimalPlaces(3);
+        weights.basis = 'MANUAL';
+      }
+    }
+    const result: ServiceQuote = { weightRuleId: rule?.id ?? null, serviceId: service.id, serviceCode: service.code, serviceName: service.name, weights, sale: null, purchase: null };
     if (weights.chargeableWeight.lte(0)) {
       result.error = 'Enter weight or box dimensions';
       return result;
