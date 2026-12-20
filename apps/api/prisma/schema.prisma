@@ -31,6 +31,8 @@ model Company {
   bankIfsc  String?
   // Courier registration no., port code etc. printed on CSB / CBE and in the ECCS file.
   customsSettings Json      @default("{}")
+  // Tally ledger names and voucher types for the export (see tally module).
+  tallySettings Json          @default("{}")
   active    Boolean         @default(true)
   createdAt DateTime        @default(now())
   updatedAt DateTime        @updatedAt
@@ -131,6 +133,7 @@ model Customer {
   adCode           String?
   lutNo            String?
   lutValidTill     DateTime?       @db.Date
+  tallyLedger      String? // party ledger name in Tally; customer name when empty
   creditLimit      Decimal         @default(0) @db.Decimal(12, 2)
   // Customer-wise switches (notifications, auto invoice, portal options...).
   settings         Json            @default("{}")
@@ -159,6 +162,7 @@ model Vendor {
   name        String
   // Key of the carrier adapter in code, e.g. "hpl", "skynet", "stardoortodoor", "manual".
   carrierCode String          @default("manual")
+  tallyLedger String? // party ledger name in Tally; vendor name when empty
   active      Boolean         @default(true)
   createdAt   DateTime        @default(now())
   updatedAt   DateTime        @updatedAt
@@ -547,6 +551,7 @@ model Invoice {
   total         Decimal       @db.Decimal(12, 2)
   status        InvoiceStatus @default(FINAL)
   locked        Boolean       @default(true)
+  tallyExportedAt DateTime? // set when included in a Tally export
   createdById   String?
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
@@ -741,6 +746,7 @@ model Receipt {
   reference   String? // cheque / UTR no.
   notes       String?
   status      EntryStatus         @default(ACTIVE)
+  tallyExportedAt DateTime? // set when included in a Tally export
   createdById String?
   createdAt   DateTime            @default(now())
   updatedAt   DateTime            @updatedAt
@@ -785,6 +791,7 @@ model CustomerNote {
   igst          Decimal     @db.Decimal(12, 2)
   total         Decimal     @db.Decimal(12, 2)
   status        EntryStatus @default(ACTIVE)
+  tallyExportedAt DateTime? // set when included in a Tally export
   createdById   String?
   createdAt     DateTime    @default(now())
 
@@ -807,6 +814,7 @@ model PurchaseBill {
   total         Decimal            @db.Decimal(12, 2)
   notes         String?
   status        EntryStatus        @default(ACTIVE)
+  tallyExportedAt DateTime? // set when included in a Tally export
   createdById   String?
   createdAt     DateTime           @default(now())
   updatedAt     DateTime           @updatedAt
@@ -844,6 +852,7 @@ model VendorPayment {
   reference   String?
   notes       String?
   status      EntryStatus @default(ACTIVE)
+  tallyExportedAt DateTime? // set when included in a Tally export
   createdById String?
   createdAt   DateTime    @default(now())
 
@@ -1181,4 +1190,21 @@ model CustomsBatch {
   createdAt   DateTime       @default(now())
   updatedAt   DateTime       @updatedAt
   entries     CustomsEntry[]
+}
+
+// ---------- Tally export ----------
+
+/// One downloaded Tally file, kept so it can be downloaded again.
+model TallyExport {
+  id          String   @id @default(cuid())
+  companyId   String
+  fromDate    DateTime
+  toDate      DateTime
+  onlyNew     Boolean
+  counts      Json
+  xml         String
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  @@index([companyId, createdAt])
 }
