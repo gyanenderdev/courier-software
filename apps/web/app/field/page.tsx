@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import FieldShell, { useField } from '@/components/FieldShell';
 import { session } from '@/lib/api';
-import { addressLine, summarize } from '@/lib/field';
+import { addressLine, inr, queuedCash, summarize } from '@/lib/field';
 
 const PICK_LABEL: Record<string, string> = { ASSIGNED: 'To pick', PICKED: 'Picked', FAILED: 'Not picked' };
 const DEL_LABEL: Record<string, string> = { PENDING: 'To deliver', DELIVERED: 'Delivered', UNDELIVERED: 'Not delivered' };
@@ -26,6 +26,10 @@ export default function FieldHome() {
         {w.canPickup && <button className={`f-tile ${active === 'pickups' ? 'on' : ''}`} onClick={() => setTab('pickups')}><b>{s.pickupsOpen}</b><span>pickups left</span><small>{s.pickupsDone} picked</small></button>}
         {w.canDeliver && <button className={`f-tile ${active === 'deliveries' ? 'on' : ''}`} onClick={() => setTab('deliveries')}><b>{s.deliveriesOpen}</b><span>deliveries left</span><small>{s.delivered} delivered · {s.undelivered} not</small></button>}
       </div>
+      <Link href="/field/day" className="f-daylink">
+        <span><b>Aaj ka hisaab</b><small>Day report · cash hand-over</small></span>
+        <span className="amt">{inr(Number(w.summary?.cashInHand ?? 0) + queuedCash().filter((c) => c.mode === 'CASH').reduce((a, c) => a + Number(c.amount), 0))}<small>cash in hand</small></span>
+      </Link>
 
       {active === 'pickups' && (
         <section>
@@ -50,7 +54,7 @@ export default function FieldHome() {
               <div className="f-muted">{addressLine(i.shipment.consignee)}</div>
               <div className="f-row f-small">
                 <span>{i.shipment.awbNo} · {i.shipment.pieces} pcs</span>
-                <span>{i.shipment.paymentMode === 'TOPAY' && i.result === 'PENDING' ? <b className="f-cod">Collect cash</b> : i.result === 'DELIVERED' && !i.hasPod ? <b className="f-cod">POD photo missing</b> : ''}</span>
+                <span>{i.shipment.paymentMode === 'TOPAY' && i.result === 'PENDING' ? <b className="f-cod">Collect cash</b> : i.shipment.paymentMode === 'TOPAY' && i.result === 'DELIVERED' && !i.cash ? <b className="f-cod">Enter cash</b> : i.cash ? <span>{inr(i.cash.amount)} {i.cash.mode === 'UPI' ? 'UPI' : 'cash'}</span> : i.result === 'DELIVERED' && !i.hasPod ? <b className="f-cod">POD photo missing</b> : ''}</span>
               </div>
             </Link>
           ))}
