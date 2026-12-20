@@ -1,0 +1,531 @@
+// Courier software - Phase 1 data model.
+// Money is stored as Decimal(12,2); weights as Decimal(10,3) in kg.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+  // CommonJS output so NestJS (compiled with tsc) can load it.
+  moduleFormat        = "cjs"
+  importFileExtension = ""
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------------------------------------------------------------------------
+// Organisation, users, roles
+// ---------------------------------------------------------------------------
+
+model Company {
+  id        String    @id @default(cuid())
+  code      String    @unique
+  name      String
+  gstin     String?
+  pan       String?
+  address   String?
+  state     String // used to decide CGST+SGST vs IGST
+  stateCode String?
+  bankName  String?
+  bankAccNo String?
+  bankIfsc  String?
+  active    Boolean   @default(true)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  customers Customer[]
+  invoices  Invoice[]
+  series    InvoiceSeries[]
+}
+
+model Hub {
+  id        String   @id @default(cuid())
+  code      String   @unique
+  name      String
+  city      String?
+  country   String   @default("IN")
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  users     UserHub[]
+  shipments Shipment[]
+  bags      Bag[]
+  manifests Manifest[]
+}
+
+model Role {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  // Permission keys like "awb:create", "invoice:unlock" or "*" for everything.
+  permissions String[]
+  system      Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  users       User[]
+}
+
+model User {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  name         String
+  phone        String?
+  passwordHash String
+  roleId       String
+  role         Role      @relation(fields: [roleId], references: [id])
+  active       Boolean   @default(true)
+  validTill    DateTime?
+  // A customer-portal user is tied to one customer (Phase 4). Staff users have none.
+  customerId   String?
+  customer     Customer? @relation(fields: [customerId], references: [id])
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  hubs         UserHub[]
+}
+
+model UserHub {
+  userId String
+  hubId  String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  hub    Hub    @relation(fields: [hubId], references: [id], onDelete: Cascade)
+
+  @@id([userId, hubId])
+}
+
+// ---------------------------------------------------------------------------
+// Masters
+// ---------------------------------------------------------------------------
+
+model Customer {
+  id               String         @id @default(cuid())
+  code             String         @unique
+  name             String
+  contactPerson    String?
+  email            String?
+  phone            String?
+  address          String?
+  city             String?
+  state            String?
+  pincode          String?
+  country          String         @default("IN")
+  gstin            String?
+  pan              String?
+  iec              String?
+  creditLimit      Decimal        @default(0) @db.Decimal(12, 2)
+  // Customer-wise switches (notifications, auto invoice, portal options...).
+  settings         Json           @default("{}")
+  billingCompanyId String?
+  billingCompany   Company?       @relation(fields: [billingCompanyId], references: [id])
+  active           Boolean        @default(true)
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+  shipments        Shipment[]
+  contracts        RateContract[]
+  invoices         Invoice[]
+  users            User[]
+}
+
+// A vendor is who actually moves the parcel: an aggregator (HPL, Skynet,
+// Star Door to Door) or a direct carrier added later.
+model Vendor {
+  id          String         @id @default(cuid())
+  code        String         @unique
+  name        String
+  // Key of the carrier adapter in code, e.g. "hpl", "skynet", "stardoortodoor", "manual".
+  carrierCode String         @default("manual")
+  active      Boolean        @default(true)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  services    Service[]
+  contracts   RateContract[]
+  manifests   Manifest[]
+  fuel        FuelSurcharge[]
+}
+
+model Service {
+  id                 String         @id @default(cuid())
+  code               String         @unique
+  name               String
+  vendorId           String
+  vendor             Vendor         @relation(fields: [vendorId], references: [id])
+  // Service code the carrier/aggregator expects (e.g. their product code for FedEx IP).
+  carrierServiceCode String?
+  // Env prefix for this service's API credentials, e.g. "HPL_FEDEX" -> CARRIER_HPL_FEDEX_USERNAME.
+  // Credentials themselves never live in the database or the code.
+  credentialProfile  String?
+  mode               String         @default("AIR") // AIR | SURFACE | OCEAN
+  volumetricDivisor  Int            @default(5000)
+  weightRounding     Decimal        @default(0.5) @db.Decimal(6, 3)
+  minWeightPerPiece  Decimal?       @db.Decimal(10, 3)
+  maxWeightPerPiece  Decimal?       @db.Decimal(10, 3)
+  maxPieces          Int?
+  autoBook           Boolean        @default(false) // call carrier API on booking
+  active             Boolean        @default(true)
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+  contracts          RateContract[]
+  shipments          Shipment[]
+}
+
+model Zone {
+  id        String         @id @default(cuid())
+  code      String         @unique
+  name      String
+  countries ZoneCountry[]
+  contracts RateContract[]
+}
+
+model ZoneCountry {
+  zoneId      String
+  countryCode String // ISO-2
+  zone        Zone   @relation(fields: [zoneId], references: [id], onDelete: Cascade)
+
+  @@id([zoneId, countryCode])
+  @@index([countryCode])
+}
+
+model FuelSurcharge {
+  id            String   @id @default(cuid())
+  vendorId      String
+  vendor        Vendor   @relation(fields: [vendorId], references: [id])
+  percent       Decimal  @db.Decimal(6, 2)
+  effectiveFrom DateTime
+  createdAt     DateTime @default(now())
+
+  @@index([vendorId, effectiveFrom])
+}
+
+// ---------------------------------------------------------------------------
+// Rates
+// ---------------------------------------------------------------------------
+
+enum ContractKind {
+  CUSTOMER // sale rate
+  VENDOR // purchase rate
+}
+
+enum ContractBasis {
+  WEIGHT
+  BOX
+}
+
+enum SlabType {
+  FLAT // fixed amount for any weight within the slab
+  PER_KG // rate x chargeable weight
+  ADDITIONAL // price at slab start + rate for every `step` kg beyond it
+}
+
+model RateContract {
+  id            String        @id @default(cuid())
+  name          String
+  kind          ContractKind
+  customerId    String?
+  customer      Customer?     @relation(fields: [customerId], references: [id])
+  vendorId      String?
+  vendor        Vendor?       @relation(fields: [vendorId], references: [id])
+  serviceId     String
+  service       Service       @relation(fields: [serviceId], references: [id])
+  destZoneId    String
+  destZone      Zone          @relation(fields: [destZoneId], references: [id])
+  basis         ContractBasis @default(WEIGHT)
+  docType       String        @default("ALL") // ALL | DOX | NDOX
+  currency      String        @default("INR")
+  minFreight    Decimal       @default(0) @db.Decimal(12, 2)
+  // Overrides the vendor fuel surcharge when set.
+  fscPercent    Decimal?      @db.Decimal(6, 2)
+  effectiveFrom DateTime
+  effectiveTo   DateTime?
+  active        Boolean       @default(true)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  slabs         RateSlab[]
+  charges       ContractCharge[]
+
+  @@index([kind, serviceId, destZoneId])
+}
+
+model RateSlab {
+  id         String       @id @default(cuid())
+  contractId String
+  contract   RateContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  fromWeight Decimal      @db.Decimal(10, 3) // exclusive lower bound (0 for first slab)
+  toWeight   Decimal      @db.Decimal(10, 3) // inclusive upper bound
+  type       SlabType
+  rate       Decimal      @db.Decimal(12, 2)
+  step       Decimal      @default(0.5) @db.Decimal(6, 3) // only for ADDITIONAL
+}
+
+model ContractCharge {
+  id         String       @id @default(cuid())
+  contractId String
+  contract   RateContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  code       String // e.g. "DOC", "REMOTE", "OVERSIZE"
+  name       String
+  // FIXED per shipment, PER_KG of chargeable weight, PERCENT of freight
+  basis      String       @default("FIXED")
+  amount     Decimal      @db.Decimal(12, 2)
+  applyFsc   Boolean      @default(false)
+}
+
+// ---------------------------------------------------------------------------
+// Shipments (AWB)
+// ---------------------------------------------------------------------------
+
+enum ShipmentStatus {
+  BOOKED
+  PICKED_UP
+  IN_SCANNED
+  BAGGED
+  MANIFESTED
+  IN_TRANSIT
+  OUT_FOR_DELIVERY
+  DELIVERED
+  RTO
+  ON_HOLD
+  CANCELLED
+}
+
+model AwbSeries {
+  id     String @id @default(cuid())
+  prefix String @unique
+  nextNo Int    @default(1)
+  width  Int    @default(8)
+}
+
+model Shipment {
+  id               String          @id @default(cuid())
+  awbNo            String          @unique
+  bookingDate      DateTime        @default(now())
+  customerId       String
+  customer         Customer        @relation(fields: [customerId], references: [id])
+  serviceId        String
+  service          Service         @relation(fields: [serviceId], references: [id])
+  hubId            String?
+  hub              Hub?            @relation(fields: [hubId], references: [id])
+  status           ShipmentStatus  @default(BOOKED)
+  docType          String          @default("NDOX")
+  referenceNo      String?
+  // Shipper / consignee address blocks: { name, company, phone, email, line1, line2, city, state, pincode, country, taxId }
+  shipper          Json
+  consignee        Json
+  originCountry    String          @default("IN")
+  destCountry      String
+  destCity         String?
+  destPincode      String?
+  pieces           Int
+  actualWeight     Decimal         @db.Decimal(10, 3)
+  volumetricWeight Decimal         @db.Decimal(10, 3)
+  chargeableWeight Decimal         @db.Decimal(10, 3)
+  declaredValue    Decimal         @default(0) @db.Decimal(12, 2)
+  currency         String          @default("INR")
+  contents         String?
+  paymentMode      String          @default("CREDIT") // CREDIT | CASH | TOPAY
+  // Sale side
+  freight          Decimal         @default(0) @db.Decimal(12, 2)
+  fuelSurcharge    Decimal         @default(0) @db.Decimal(12, 2)
+  otherCharges     Decimal         @default(0) @db.Decimal(12, 2)
+  taxableAmount    Decimal         @default(0) @db.Decimal(12, 2)
+  rateBreakup      Json?
+  // Purchase side (only visible with awb.vendor:view)
+  purchaseAmount   Decimal?        @db.Decimal(12, 2)
+  // Carrier side
+  forwardingNo     String?
+  carrierStatus    String?
+  labelFormat      String?
+  labelData        String?         // base64 label returned by the carrier
+  inScannedAt      DateTime?
+  inScanWeight     Decimal?        @db.Decimal(10, 3)
+  deliveredAt      DateTime?
+  bagId            String?
+  bag              Bag?            @relation(fields: [bagId], references: [id])
+  invoiceId        String?
+  invoice          Invoice?        @relation(fields: [invoiceId], references: [id])
+  createdById      String?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  boxes            ShipmentBox[]
+  items            ShipmentItem[]
+  events           TrackingEvent[]
+  carrierLogs      CarrierLog[]
+
+  @@index([customerId, bookingDate])
+  @@index([status])
+  @@index([forwardingNo])
+  @@index([invoiceId])
+}
+
+model ShipmentBox {
+  id         String   @id @default(cuid())
+  shipmentId String
+  shipment   Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  length     Decimal  @db.Decimal(8, 2) // cm
+  breadth    Decimal  @db.Decimal(8, 2)
+  height     Decimal  @db.Decimal(8, 2)
+  weight     Decimal  @db.Decimal(10, 3) // kg
+}
+
+model ShipmentItem {
+  id          String   @id @default(cuid())
+  shipmentId  String
+  shipment    Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  description String
+  hsCode      String?
+  quantity    Int      @default(1)
+  unitValue   Decimal  @default(0) @db.Decimal(12, 2)
+}
+
+enum EventSource {
+  MANUAL
+  CARRIER
+  SYSTEM
+}
+
+model TrackingEvent {
+  id          String      @id @default(cuid())
+  shipmentId  String
+  shipment    Shipment    @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  code        String // internal event code, e.g. BOOKED, IN_TRANSIT, DELIVERED
+  description String
+  location    String?
+  eventAt     DateTime
+  source      EventSource
+  // Dedupe key for carrier events so polling twice doesn't duplicate rows.
+  externalKey String?
+  createdById String?
+  createdAt   DateTime    @default(now())
+
+  @@unique([shipmentId, externalKey])
+  @@index([shipmentId, eventAt])
+}
+
+model CarrierLog {
+  id         String    @id @default(cuid())
+  shipmentId String?
+  shipment   Shipment? @relation(fields: [shipmentId], references: [id], onDelete: SetNull)
+  carrier    String
+  operation  String // BOOK | TRACK | CANCEL | RATE
+  success    Boolean
+  durationMs Int?
+  // Secrets are masked before saving.
+  request    Json?
+  response   Json?
+  error      String?
+  createdAt  DateTime  @default(now())
+
+  @@index([shipmentId])
+}
+
+// ---------------------------------------------------------------------------
+// Bagging and manifest
+// ---------------------------------------------------------------------------
+
+enum BagStatus {
+  OPEN
+  CLOSED
+  MANIFESTED
+}
+
+model Bag {
+  id          String     @id @default(cuid())
+  bagNo       String     @unique
+  hubId       String
+  hub         Hub        @relation(fields: [hubId], references: [id])
+  destination String?
+  status      BagStatus  @default(OPEN)
+  weight      Decimal?   @db.Decimal(10, 3)
+  manifestId  String?
+  manifest    Manifest?  @relation(fields: [manifestId], references: [id])
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  shipments   Shipment[]
+}
+
+enum ManifestStatus {
+  OPEN
+  CLOSED
+  DISPATCHED
+}
+
+model Manifest {
+  id          String         @id @default(cuid())
+  manifestNo  String         @unique
+  hubId       String
+  hub         Hub            @relation(fields: [hubId], references: [id])
+  vendorId    String
+  vendor      Vendor         @relation(fields: [vendorId], references: [id])
+  mode        String         @default("AIR")
+  flightNo    String?
+  mawbNo      String?
+  runNo       String?
+  departureAt DateTime?
+  status      ManifestStatus @default(OPEN)
+  remarks     String?
+  createdById String?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  bags        Bag[]
+}
+
+// ---------------------------------------------------------------------------
+// Invoicing
+// ---------------------------------------------------------------------------
+
+model InvoiceSeries {
+  id        String  @id @default(cuid())
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id])
+  prefix    String // e.g. "CCC/26-27/"
+  nextNo    Int     @default(1)
+  width     Int     @default(5)
+  active    Boolean @default(true)
+
+  @@unique([companyId, prefix])
+}
+
+enum InvoiceStatus {
+  DRAFT
+  FINAL
+  CANCELLED
+}
+
+model Invoice {
+  id            String        @id @default(cuid())
+  invoiceNo     String        @unique
+  invoiceDate   DateTime      @default(now())
+  companyId     String
+  company       Company       @relation(fields: [companyId], references: [id])
+  customerId    String
+  customer      Customer      @relation(fields: [customerId], references: [id])
+  periodFrom    DateTime
+  periodTo      DateTime
+  freight       Decimal       @db.Decimal(12, 2)
+  fuelSurcharge Decimal       @db.Decimal(12, 2)
+  otherCharges  Decimal       @db.Decimal(12, 2)
+  taxableAmount Decimal       @db.Decimal(12, 2)
+  gstRate       Decimal       @db.Decimal(5, 2)
+  cgst          Decimal       @db.Decimal(12, 2)
+  sgst          Decimal       @db.Decimal(12, 2)
+  igst          Decimal       @db.Decimal(12, 2)
+  total         Decimal       @db.Decimal(12, 2)
+  status        InvoiceStatus @default(FINAL)
+  locked        Boolean       @default(true)
+  createdById   String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  shipments     Shipment[]
+}
+
+// ---------------------------------------------------------------------------
+// Audit
+// ---------------------------------------------------------------------------
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  entity    String
+  entityId  String
+  action    String
+  data      Json?
+  createdAt DateTime @default(now())
+
+  @@index([entity, entityId])
+}

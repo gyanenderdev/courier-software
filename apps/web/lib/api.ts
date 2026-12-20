@@ -1,0 +1,100 @@
+'use client';
+
+export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api';
+const TOKEN_KEY = 'courier.token';
+const USER_KEY = 'courier.user';
+
+export interface SessionUser {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  permissions: string[];
+}
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly details?: unknown,
+  ) {
+    super(message);
+  }
+}
+
+export const session = {
+  token: () => (typeof window === 'undefined' ? null : localStorage.getItem(TOKEN_KEY)),
+  user: (): SessionUser | null => {
+    if (typeof window === 'undefined') return null;
+    const raw = localStorage.getItem(USER_KEY);
+    return raw ? JSON.parse(raw) : null;
+  },
+  set(token: string, user: SessionUser) {
+    localStorage.setItem(TOKEN_KEY, token);
+    localStorage.setItem(USER_KEY, JSON.stringify(user));
+  },
+  clear() {
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(USER_KEY);
+  },
+};
+
+export function can(permission: string): boolean {
+  const p = session.user()?.permissions ?? [];
+  return p.includes('*') || p.includes(permission) || p.includes(permission.split(':')[0] + ':*');
+}
+
+async function raw(path: string, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(init.headers);
+  const token = session.token();
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+  const res = await fetch(API_URL + path, { ...init, headers });
+  if (res.status === 401 && typeof window !== 'undefined' && !path.startsWith('/auth/login')) {
+    session.clear();
+    window.location.href = '/login';
+  }
+  if (!res.ok) {
+    let body: any = undefined;
+    try {
+      body = await res.json();
+    } catch {
+      /* ignore */
+    }
+    const msg = body?.errors?.length
+      ? body.errors.map((e: any) => `${e.path ? e.path + ': ' : ''}${e.message}`).join('; ')
+      : Array.isArray(body?.message)
+        ? body.message.join('; ')
+        : body?.message ?? `Request failed (${res.status})`;
+    throw new ApiError(msg, res.status, body);
+  }
+  return res;
+}
+
+export async function api<T = any>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
+  const res = await raw(path, { method: opts.method ?? (opts.body ? 'POST' : 'GET'), body: opts.body ? JSON.stringify(opts.body) : undefined });
+  return res.json();
+}
+
+/** Opens a protected file (label PDF, invoice print, CSV) in a new tab or downloads it. */
+export async function openFile(path: string, download?: string) {
+  const res = await raw(path);
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  if (download) {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = download;
+    a.click();
+  } else {
+    window.open(url, '_blank', 'noopener');
+  }
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+export const fmt = {
+  money: (v: unknown) => Number(v ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+  date: (v: unknown) => (v ? new Date(String(v)).toLocaleDateString('en-IN') : ''),
+  dateTime: (v: unknown) => (v ? new Date(String(v)).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : ''),
+  kg: (v: unknown) => `${Number(v ?? 0)} kg`,
+};
