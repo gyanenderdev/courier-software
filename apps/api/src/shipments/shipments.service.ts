@@ -130,6 +130,19 @@ export class ShipmentsService {
     const data: Record<string, unknown> = {};
     const pick = ['exportType', 'csbForm', 'incoterm', 'exportReason', 'igstPaid', 'forwardingNo2', 'forwardingNo3', 'mawbNo', 'commercialInvoiceNo', 'commercialInvoiceDate', 'ewayBillNo', 'poNumber', 'projectCode', 'remarks', 'codAmount', 'insuredValue', 'alertEmails'] as const;
     for (const k of pick) if (input[k] !== undefined) data[k] = input[k];
+    // Codes from the simple masters (Master > Product / Dispatch type / Insurance by).
+    for (const [k, type, label] of [['productCode', 'product', 'Product'], ['dispatchType', 'dispatch-type', 'Dispatch type'], ['insuranceBy', 'insurance-by', 'Insurance by']] as const) {
+      const v = input[k];
+      if (v === undefined) continue;
+      if (!v) {
+        data[k] = null;
+        continue;
+      }
+      const code = v.toUpperCase();
+      const rec = await this.prisma.masterRecord.findFirst({ where: { type, code, active: true } });
+      if (!rec) throw new BadRequestException(`${label} ${code} is not in the ${label.toLowerCase()} master`);
+      data[k] = code;
+    }
     if ((input.forwardingNo2 || input.forwardingNo3 || input.mawbNo) && !hasPermission(user.permissions, 'awb.vendor:edit')) {
       throw new ForbiddenException('Forwarding / MAWB numbers need awb.vendor:edit');
     }
@@ -198,7 +211,16 @@ export class ShipmentsService {
     return { declared, csbForm };
   }
 
+  /** A product from the product master decides document / non-document (before pricing and export checks). */
+  private async productFormat(input: { productCode?: string; docType?: 'DOX' | 'NDOX' }) {
+    if (!input.productCode) return;
+    const rec = await this.prisma.masterRecord.findFirst({ where: { type: 'product', code: input.productCode.toUpperCase(), active: true } });
+    const format = (rec?.data as any)?.format;
+    if (format === 'DOX' || format === 'NDOX') input.docType = format;
+  }
+
   async create(input: CreateShipmentInput, user: AuthUser) {
+    await this.productFormat(input);
     const [customer, service] = await Promise.all([
       this.prisma.customer.findUnique({ where: { id: input.customerId } }),
       this.prisma.service.findUnique({ where: { id: input.serviceId }, include: { vendor: true } }),
@@ -335,6 +357,9 @@ export class ShipmentsService {
       salesmanId: str(src.salesmanId),
       poNumber: str(src.poNumber),
       projectCode: str(src.projectCode),
+      productCode: str(src.productCode),
+      dispatchType: str(src.dispatchType),
+      insuranceBy: str(src.insuranceBy),
       remarks: str(src.remarks),
       codAmount: n(src.codAmount),
       insuredValue: n(src.insuredValue),
@@ -471,6 +496,7 @@ export class ShipmentsService {
   }
 
   async update(id: string, input: UpdateShipmentInput, user: AuthUser) {
+    await this.productFormat(input);
     const s = await this.prisma.shipment.findUnique({ where: { id }, include: { boxes: true } });
     if (!s) throw new NotFoundException();
     this.assertEditable(s, user);

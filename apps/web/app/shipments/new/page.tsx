@@ -17,6 +17,13 @@ export default function NewBooking() {
   const [serviceId, setServiceId] = useState('');
   const [hubId, setHubId] = useState('');
   const [docType, setDocType] = useState<'NDOX' | 'DOX'>('NDOX');
+  const products = useApi<any[]>('/masters/product/options');
+  const productRows = useApi<{ items: any[] }>('/masters/product?active=true&pageSize=200');
+  const dispatchTypes = useApi<any[]>('/masters/dispatch-type/options');
+  const insurers = useApi<any[]>('/masters/insurance-by/options');
+  const [productCode, setProductCode] = useState('');
+  const [dispatchType, setDispatchType] = useState('');
+  const [insuranceBy, setInsuranceBy] = useState('');
   const [referenceNo, setReferenceNo] = useState('');
   const [awbNo, setAwbNo] = useState('');
   const [shipper, setShipper] = useState<Addr>(emptyAddr('IN'));
@@ -70,6 +77,9 @@ export default function NewBooking() {
       serviceId,
       hubId: hubId || undefined,
       docType,
+      productCode: productCode || undefined,
+      dispatchType: dispatchType || undefined,
+      insuranceBy: insuranceBy || undefined,
       referenceNo: referenceNo || undefined,
       shipper: clean(shipper),
       consignee: clean(consignee),
@@ -119,7 +129,26 @@ export default function NewBooking() {
                 {hubs.data?.map((h) => <option key={h.id} value={h.id}>{h.code} · {h.name}</option>)}
               </select>
             </label>
-            <label>Type<select value={docType} onChange={(e) => setDocType(e.target.value as 'DOX' | 'NDOX')}><option value="NDOX">Non-document</option><option value="DOX">Document</option></select></label>
+            {!!products.data?.length && (
+              <label>Product
+                <select value={productCode} onChange={(e) => {
+                  const code = e.target.value;
+                  setProductCode(code);
+                  const fmt = productRows.data?.items.find((p) => p.code === code)?.data?.format;
+                  if (fmt === 'DOX' || fmt === 'NDOX') setDocType(fmt);
+                }}>
+                  <option value="">–</option>
+                  {products.data.map((p) => <option key={p.id} value={p.code}>{p.code} · {p.name}</option>)}
+                </select>
+              </label>
+            )}
+            {!!dispatchTypes.data?.length && (
+              <label>Dispatch type<select value={dispatchType} onChange={(e) => setDispatchType(e.target.value)}><option value="">–</option>{dispatchTypes.data.map((p) => <option key={p.id} value={p.code}>{p.name}</option>)}</select></label>
+            )}
+            {!!insurers.data?.length && (
+              <label>Insurance by<select value={insuranceBy} onChange={(e) => setInsuranceBy(e.target.value)}><option value="">–</option>{insurers.data.map((p) => <option key={p.id} value={p.code}>{p.name}</option>)}</select></label>
+            )}
+            <label>Type<select disabled={!!productCode} value={docType} onChange={(e) => setDocType(e.target.value as 'DOX' | 'NDOX')}><option value="NDOX">Non-document</option><option value="DOX">Document</option></select></label>
             <label>AWB no.<input placeholder="auto" value={awbNo} onChange={(e) => setAwbNo(e.target.value.toUpperCase())} /></label>
             <label>Reference no.<input value={referenceNo} onChange={(e) => setReferenceNo(e.target.value)} /></label>
             <label>Payment<select value={paymentMode} onChange={(e) => setPaymentMode(e.target.value)}><option>CREDIT</option><option>CASH</option><option>TOPAY</option></select></label>

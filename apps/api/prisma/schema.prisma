@@ -29,6 +29,13 @@ model Company {
   bankName  String?
   bankAccNo String?
   bankIfsc  String?
+  email     String?
+  phone     String?
+  website   String?
+  city      String?
+  pincode   String?
+  cin       String?
+  sacCode   String?
   // Courier registration no., port code etc. printed on CSB / CBE and in the ECCS file.
   customsSettings Json      @default("{}")
   // Tally ledger names and voucher types for the export (see tally module).
@@ -53,6 +60,21 @@ model Hub {
   name         String
   city         String?
   country      String             @default("IN")
+  // ITD hub master fields
+  type         String?            // ORIGIN | TRANSIT | DESTINATION | BRANCH | FRANCHISE
+  contractHead String?
+  phone        String?
+  email        String?
+  address      String?
+  state        String?
+  stateCode    String?
+  airportCode  String?
+  airportName  String?
+  trackingName String?            // name shown in tracking events instead of the code
+  isDestination Boolean           @default(false)
+  cashAwbRange  String?           // AWB range for cash bookings, e.g. 1000-1999
+  otherAwbRange String?
+  companyId    String?
   active       Boolean            @default(true)
   createdAt    DateTime           @default(now())
   users        UserHub[]
@@ -472,6 +494,9 @@ model Shipment {
   salesmanId       String?
   poNumber         String?
   projectCode      String?
+  productCode      String? // Product master code (ITD Product)
+  dispatchType     String? // Dispatch type master code
+  insuranceBy      String? // Insurance by master code
   remarks          String?
   codAmount        Decimal?        @db.Decimal(12, 2)
   insuredValue     Decimal?        @db.Decimal(12, 2)
@@ -674,6 +699,10 @@ model InvoiceSeries {
   companyId String
   company   Company @relation(fields: [companyId], references: [id])
   prefix    String // e.g. "CCC/26-27/"
+  suffix    String  @default("")
+  name      String?
+  code      String?
+  invoiceHead String?
   nextNo    Int     @default(1)
   width     Int     @default(5)
   active    Boolean @default(true)
