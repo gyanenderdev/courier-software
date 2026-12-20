@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { bootTestApp, TEST_DB } from './harness';
 
 const run = TEST_DB ? describe : describe.skip;
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10); // IST date
 const n = (v: unknown) => Number(v);
 
 run('sales and purchase billing (e2e)', () => {

@@ -1,3 +1,4 @@
+import { istEndOpt, istStartOpt } from '../common/dates';
 import { BadRequestException, Body, Controller, Get, Module, NotFoundException, Param, Post, Put, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { z } from 'zod';
@@ -71,7 +72,6 @@ export async function syncVendorCostFromBills(db: Prisma.TransactionClient | Pri
 export const costOf = (s: { vendorCost?: unknown; purchaseAmount?: unknown }) =>
   s.vendorCost !== null && s.vendorCost !== undefined ? D(s.vendorCost as any) : s.purchaseAmount !== null && s.purchaseAmount !== undefined ? D(s.purchaseAmount as any) : null;
 
-const endOfDay = (d: Date) => new Date(d.getTime() + 86_399_999);
 const day = (d: Date) => d.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' });
 const sendCsv = (res: Response, name: string, head: string[], rows: unknown[][]) => {
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
@@ -86,7 +86,7 @@ export class VendorCostController {
   private rangeWhere(q: z.infer<typeof RangeQuery>): Prisma.ShipmentWhereInput {
     return {
       status: { not: 'CANCELLED' },
-      bookingDate: { gte: q.from, lte: q.to ? endOfDay(q.to) : undefined },
+      bookingDate: { gte: istStartOpt(q.from), lte: istEndOpt(q.to) },
       customerId: q.customerId,
       service: q.vendorId ? { vendorId: q.vendorId } : undefined,
     };

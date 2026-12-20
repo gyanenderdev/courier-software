@@ -3,6 +3,7 @@
  * customer refund, opening balances (customer and vendor), vendor credit / debit notes,
  * vendor outstanding.
  */
+import { istEndOpt, istStartOpt } from '../common/dates';
 import { BadRequestException, Controller, Get, Injectable, Module, NotFoundException, Param, Patch, Post } from '@nestjs/common';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, RequirePermission } from '../auth/decorators';
@@ -20,7 +21,6 @@ import { vendorEntries } from './purchase.module';
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD').transform((v) => new Date(`${v}T00:00:00Z`));
 const text = (max: number) => z.string().trim().max(max).optional();
 const Mode = z.enum(['CASH', 'CHEQUE', 'NEFT', 'UPI', 'CARD', 'OTHER']);
-const endOfDay = (d: Date) => new Date(d.getTime() + 86_399_999);
 const Range = z.object({ from: z.coerce.date().optional(), to: z.coerce.date().optional() });
 const ListQ = Range.extend({ status: z.enum(['ACTIVE', 'CANCELLED']).optional(), customerId: z.string().optional(), vendorId: z.string().optional(), party: z.enum(['CUSTOMER', 'VENDOR']).optional() });
 const Cancel = z.object({ reason: z.string().trim().min(3).max(300) });
@@ -89,7 +89,7 @@ export class FinanceService {
   async bankLedger(id: string, q: z.infer<typeof Range>) {
     const account = await this.prisma.bankAccount.findUnique({ where: { id } });
     if (!account) throw new NotFoundException('Bank account not found');
-    return { account, ...statement(await this.bankEntries(id), q.from, q.to ? endOfDay(q.to) : undefined) };
+    return { account, ...statement(await this.bankEntries(id), istStartOpt(q.from), istEndOpt(q.to)) };
   }
 
   async createBank(b: z.infer<typeof BankSchema>, u: AuthUser) {
@@ -225,7 +225,7 @@ export class FinanceService {
   }
 }
 
-const range = (field: string, q: { from?: Date; to?: Date }) => (q.from || q.to ? { [field]: { gte: q.from, lte: q.to ? endOfDay(q.to) : undefined } } : {});
+const range = (field: string, q: { from?: Date; to?: Date }) => (q.from || q.to ? { [field]: { gte: istStartOpt(q.from), lte: istEndOpt(q.to) } } : {});
 
 @Controller('bank-accounts')
 export class BankAccountsController {

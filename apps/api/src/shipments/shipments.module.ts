@@ -1,3 +1,4 @@
+import { istEnd, istStart } from '../common/dates';
 import { BadRequestException, Controller, Delete, Get, Module, Param, Patch, Post, Put, Res } from '@nestjs/common';
 import { csvCell, csvObjects } from '../common/csv';
 import { IMPORT_COLUMNS, IMPORT_SAMPLE, rowToBooking } from './import';
@@ -43,8 +44,8 @@ export class ShipmentsController {
     if (q.hubId) and.push({ hubId: q.hubId });
     if (q.status) and.push({ status: { in: q.status.split(',') as ShipmentStatus[] } });
     if (q.destCountry) and.push({ destCountry: q.destCountry.toUpperCase() });
-    if (q.from) and.push({ bookingDate: { gte: q.from } });
-    if (q.to) and.push({ bookingDate: { lte: new Date(q.to.getTime() + 86_399_999) } });
+    if (q.from) and.push({ bookingDate: { gte: istStart(q.from) } });
+    if (q.to) and.push({ bookingDate: { lte: istEnd(q.to) } });
     if (q.invoiced) and.push(q.invoiced === 'true' ? { invoiceId: { not: null } } : { invoiceId: null });
     if (q.manifested) and.push(q.manifested === 'true' ? { bagId: { not: null } } : { bagId: null });
     if (q.onHold) and.push({ onHold: q.onHold === 'true' });

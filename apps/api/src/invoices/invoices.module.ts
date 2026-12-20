@@ -1,3 +1,4 @@
+import { istEnd, istStart, istToday } from '../common/dates';
 import { BadRequestException, Controller, Get, Injectable, Module, NotFoundException, Param, Post, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { z } from 'zod';
@@ -20,7 +21,7 @@ const PeriodSchema = z.object({
 });
 const CreateSchema = PeriodSchema.extend({ seriesId: z.string(), invoiceDate: z.coerce.date().optional() });
 
-const endOfDay = (d: Date) => new Date(d.getTime() + 86_399_999);
+// Invoice periods are Indian dates (see common/dates).
 const norm = (s?: string | null) => (s ?? '').trim().toLowerCase();
 
 @Injectable()
@@ -36,7 +37,7 @@ export class InvoicesService {
       invoiceId: null,
       status: { not: 'CANCELLED' },
       onHold: false,
-      bookingDate: { gte: p.from, lte: endOfDay(p.to) },
+      bookingDate: { gte: istStart(p.from), lte: istEnd(p.to) },
       serviceId: p.serviceId,
       id: p.shipmentIds ? { in: p.shipmentIds } : undefined,
     };
@@ -91,7 +92,7 @@ export class InvoicesService {
       const inv = await tx.invoice.create({
         data: {
           invoiceNo,
-          invoiceDate: p.invoiceDate ?? new Date(),
+          invoiceDate: p.invoiceDate ?? istToday(),
           companyId: company.id,
           customerId: customer.id,
           periodFrom: p.from,

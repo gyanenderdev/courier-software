@@ -14,7 +14,7 @@ run('tally (e2e)', () => {
   let app: INestApplication;
   const ids: Record<string, string> = {};
   const today = istDay(new Date());
-  const day = new Date().toISOString().slice(0, 10);
+  const day = today; // invoice periods are IST dates
   const shipper = { name: 'Ravi', phone: '9999999999', line1: 'Okhla', city: 'New Delhi', state: 'Delhi', pincode: '110020', country: 'IN' };
   const consignee = { name: 'John Smith', phone: '+61400000000', line1: '1 George St', city: 'Sydney', pincode: '2000', country: 'AU' };
 

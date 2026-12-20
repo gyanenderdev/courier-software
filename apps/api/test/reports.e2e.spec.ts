@@ -100,7 +100,7 @@ run('reports (e2e)', () => {
 
   it('sales register nets credit notes; outstanding and pending report', async () => {
     const companies = await h.api('get', '/companies');
-    const utcToday = new Date().toISOString().slice(0, 10);
+    const utcToday = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10); // invoice periods are IST dates
     const inv = await h.api('post', '/invoices').send({ customerId: ids.customer, seriesId: companies.body[0].series[0].id, from: utcToday, to: utcToday });
     expect(inv.status, JSON.stringify(inv.body)).toBe(201);
     const cn = await h.api('post', '/notes').send({ customerId: ids.customer, kind: 'CREDIT', invoiceId: inv.body.id, noteDate: today, reason: 'Weight correction', taxableAmount: 100 });
