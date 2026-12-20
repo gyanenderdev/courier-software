@@ -86,7 +86,7 @@ export class InvoicesService {
 
       const rows = await tx.$queryRaw<{ no: number }[]>`
         UPDATE "InvoiceSeries" SET "nextNo" = "nextNo" + 1 WHERE "id" = ${series.id} RETURNING "nextNo" - 1 AS no`;
-      const invoiceNo = series.prefix + String(Number(rows[0].no)).padStart(series.width, '0');
+      const invoiceNo = series.prefix + String(Number(rows[0].no)).padStart(series.width, '0') + (series.suffix ?? '');
       const t = this.totals(ships, gstRate, sameState);
       const inv = await tx.invoice.create({
         data: {

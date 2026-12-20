@@ -129,4 +129,43 @@ run('Simple masters (e2e)', () => {
     expect(live.body.map((p: any) => p.title)).toEqual(['Diwali holiday']);
     expect((await h.api('get', '/masters/popup', portal)).status).toBe(403);
   });
+  it('keeps full company, hub and invoice range details', async () => {
+    const companies = await h.api('get', '/companies');
+    const co = companies.body[0];
+    const ed = await h.api('patch', `/companies/${co.id}`).send({ email: 'accounts@example.com', cin: 'U63000DL2020PTC000001', sacCode: '996812', website: 'example.com' });
+    expect(ed.status, JSON.stringify(ed.body)).toBe(200);
+    expect(ed.body).toMatchObject({ cin: 'U63000DL2020PTC000001', sacCode: '996812' });
+
+    const sr = await h.api('post', `/companies/${co.id}/invoice-series`).send({ prefix: 'EXP/', suffix: '/26', name: 'Export', code: 'EXP', nextNo: 7, width: 3 });
+    expect(sr.status, JSON.stringify(sr.body)).toBe(201);
+    expect((await h.api('patch', `/companies/${co.id}/invoice-series/${sr.body.id}`).send({ nextNo: 3 })).status).toBe(400);
+    // Already moved past 1, so the number format is fixed.
+    expect((await h.api('patch', `/companies/${co.id}/invoice-series/${sr.body.id}`).send({ prefix: 'X/' })).status).toBe(400);
+    const ok = await h.api('patch', `/companies/${co.id}/invoice-series/${sr.body.id}`).send({ nextNo: 20, invoiceHead: 'Export freight' });
+    expect(ok.body).toMatchObject({ nextNo: 20, invoiceHead: 'Export freight' });
+
+    const hub = await h.api('post', '/hubs').send({ code: 'pnq', name: 'Pune', type: 'DESTINATION', airportCode: 'PNQ', isDestination: true, cashAwbRange: '5000-5999', companyId: co.id });
+    expect(hub.status, JSON.stringify(hub.body)).toBe(201);
+    expect(hub.body).toMatchObject({ code: 'PNQ', type: 'DESTINATION', isDestination: true, cashAwbRange: '5000-5999' });
+    expect((await h.api('post', '/hubs').send({ code: 'X1', name: 'Bad', cashAwbRange: '50-' })).status).toBe(400);
+  });
+
+  it('uses product, dispatch type and insurance masters on a booking', async () => {
+    await h.api('post', '/masters/product').send({ code: 'DOC', name: 'Documents', data: { format: 'DOX' } });
+    await h.api('post', '/masters/dispatch-type').send({ code: 'EXPR', name: 'Express' });
+    await h.api('post', '/masters/insurance-by').send({ code: 'OWN', name: 'Owner risk' });
+    const [customers, services] = await Promise.all([h.api('get', '/customers'), h.api('get', '/services')]);
+    const base = {
+      customerId: customers.body.items[0].id, serviceId: services.body.find((s: any) => s.code === 'MOCK-EXP').id,
+      shipper: { name: 'Ravi', phone: '9999999999', line1: 'Okhla', city: 'New Delhi', state: 'Delhi', pincode: '110020', country: 'IN' },
+      consignee: { name: 'John Smith', phone: '+61400000000', line1: '1 George St', city: 'Sydney', pincode: '2000', country: 'AU' },
+      boxes: [{ length: 10, breadth: 10, height: 2, weight: 0.5 }],
+    };
+    const s = await h.api('post', '/shipments').send({ ...base, docType: 'NDOX', productCode: 'doc', dispatchType: 'EXPR', insuranceBy: 'OWN' });
+    expect(s.status, JSON.stringify(s.body)).toBe(201);
+    expect(s.body).toMatchObject({ productCode: 'DOC', docType: 'DOX', dispatchType: 'EXPR', insuranceBy: 'OWN' });
+    const bad = await h.api('post', '/shipments').send({ ...base, productCode: 'NOPE' });
+    expect(bad.status).toBe(400);
+    expect(bad.body.message).toMatch(/Product NOPE is not in the product master/);
+  });
 });

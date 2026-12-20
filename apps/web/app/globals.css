@@ -442,3 +442,5 @@ td.nowrap { white-space: nowrap; }
 td.nowrap button.link + button.link { margin-left: 10px; }
 form.tab-form label.check { display: flex; }
 @media (max-width: 900px) { .masters { grid-template-columns: 1fr; } .masters-nav { position: static; max-height: none; } }
+.check-inline { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; }
+.table-scroll { overflow-x: auto; } .table-scroll td { white-space: nowrap; }

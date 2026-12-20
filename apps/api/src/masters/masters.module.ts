@@ -1,4 +1,4 @@
-import { Controller, Delete, Get, Module, NotFoundException, Param, Patch, Post } from '@nestjs/common';
+import { BadRequestException, Controller, Delete, Get, Module, NotFoundException, Param, Patch, Post } from '@nestjs/common';
 import { z } from 'zod';
 import { audit } from '../common/audit';
 import { AuthUser, CurrentUser, RequirePermission } from '../auth/decorators';
@@ -15,9 +15,21 @@ type ListQ = z.infer<typeof ListQuery>;
 
 const CompanySchema = z.object({
   code, name: z.string().min(1), gstin: opt, pan: opt, address: opt, state: z.string().min(1), stateCode: opt,
-  bankName: opt, bankAccNo: opt, bankIfsc: opt, active: z.boolean().optional(),
+  bankName: opt, bankAccNo: opt, bankIfsc: opt, email: z.string().email().optional().nullable(), phone: opt, website: opt,
+  city: opt, pincode: opt, cin: opt, sacCode: opt, active: z.boolean().optional(),
 });
-const HubSchema = z.object({ code, name: z.string().min(1), city: opt, country: country.optional(), active: z.boolean().optional() });
+const HubSchema = z.object({
+  code, name: z.string().min(1), city: opt, country: country.optional(), active: z.boolean().optional(),
+  type: z.enum(['ORIGIN', 'TRANSIT', 'DESTINATION', 'BRANCH', 'FRANCHISE']).optional().nullable(), contractHead: opt, phone: opt,
+  email: z.string().email().optional().nullable(), address: opt, state: opt, stateCode: opt, airportCode: opt, airportName: opt,
+  trackingName: opt, isDestination: z.boolean().optional(), companyId: z.string().optional().nullable(),
+  cashAwbRange: z.string().regex(/^\d+-\d+$/, 'Use from-to, e.g. 1000-1999').optional().nullable().or(z.literal('').transform(() => null)),
+  otherAwbRange: z.string().regex(/^\d+-\d+$/, 'Use from-to, e.g. 1000-1999').optional().nullable().or(z.literal('').transform(() => null)),
+});
+const SeriesSchema = z.object({
+  prefix: z.string().min(1).max(40), suffix: z.string().max(20).optional(), name: opt, code: opt, invoiceHead: opt,
+  nextNo: z.number().int().min(1).optional(), width: z.number().int().min(1).max(10).optional(), active: z.boolean().optional(),
+});
 const CustomerSchema = z.object({
   code, name: z.string().min(1), contactPerson: opt, email: z.string().email().optional().nullable(), phone: opt,
   address: opt, city: opt, state: opt, pincode: opt, country: country.optional(), gstin: opt, pan: opt, iec: opt, adCode: opt, lutNo: opt,
@@ -61,8 +73,24 @@ export class CompaniesController {
     return this.prisma.company.update({ where: { id }, data: b });
   }
   @Post(':id/invoice-series') @RequirePermission('companies:update')
-  addSeries(@Param('id') companyId: string, @ZodBody(z.object({ prefix: z.string().min(1), nextNo: z.number().int().min(1).default(1), width: z.number().int().min(1).max(10).default(5) })) b: { prefix: string; nextNo: number; width: number }) {
-    return this.prisma.invoiceSeries.create({ data: { companyId, ...b } });
+  async addSeries(@Param('id') companyId: string, @ZodBody(SeriesSchema) b: z.infer<typeof SeriesSchema>, @CurrentUser() u: AuthUser) {
+    const row = await this.prisma.invoiceSeries.create({ data: { companyId, nextNo: 1, width: 5, ...b } });
+    await audit(this.prisma, u.id, 'invoice_series', row.id, 'create', b);
+    return row;
+  }
+  /** Change a range. The next number can only move forward, so no invoice number is used twice. */
+  @Patch(':id/invoice-series/:sid') @RequirePermission('companies:update')
+  async updateSeries(@Param('id') companyId: string, @Param('sid') sid: string, @ZodBody(SeriesSchema.partial()) b: Partial<z.infer<typeof SeriesSchema>>, @CurrentUser() u: AuthUser) {
+    const cur = await this.prisma.invoiceSeries.findFirst({ where: { id: sid, companyId } });
+    if (!cur) throw new NotFoundException('Invoice range not found');
+    if (b.nextNo !== undefined && b.nextNo < cur.nextNo) throw new BadRequestException(`Next number cannot go back below ${cur.nextNo}`);
+    const used = cur.nextNo > 1 || (await this.prisma.invoice.count({ where: { companyId, invoiceNo: { startsWith: cur.prefix } } })) > 0;
+    if (used && (b.prefix !== undefined && b.prefix !== cur.prefix || b.suffix !== undefined && b.suffix !== cur.suffix || b.width !== undefined && b.width !== cur.width)) {
+      throw new BadRequestException('Prefix, suffix and width cannot change after invoices are made from this range. Add a new range instead.');
+    }
+    const row = await this.prisma.invoiceSeries.update({ where: { id: sid }, data: b });
+    await audit(this.prisma, u.id, 'invoice_series', sid, 'update', { before: cur, after: b });
+    return row;
   }
 }
 
