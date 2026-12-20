@@ -13,7 +13,7 @@ const QUEUE_KEY = 'courier.field.queue';
 
 export interface QueueItem {
   id: string;
-  kind: 'pickup' | 'delivery' | 'pod';
+  kind: 'pickup' | 'delivery' | 'pod' | 'cash';
   path: string;
   body?: unknown;
   /** JPEG data URL for a POD photo */
@@ -102,6 +102,7 @@ export function withQueued(work: any) {
   const pick = new Map(q.filter((x) => x.kind === 'pickup').map((x) => [x.ref, x]));
   const del = new Map(q.filter((x) => x.kind === 'delivery').map((x) => [x.ref, x]));
   const pods = new Set(q.filter((x) => x.kind === 'pod').map((x) => x.ref));
+  const cash = new Map(q.filter((x) => x.kind === 'cash').map((x) => [x.ref, x.body as any]));
   return {
     ...work,
     sheets: work.sheets.map((s: any) => ({
@@ -120,6 +121,7 @@ export function withQueued(work: any) {
           ...i,
           ...(x ? { result: b.result, receiverName: b.receiverName, reason: b.reason, queued: true, queueError: x.error } : {}),
           hasPod: i.hasPod || pods.has(i.id),
+          cash: i.cash ?? (cash.has(i.id) ? { amount: cash.get(i.id).amount, mode: cash.get(i.id).mode, queued: true } : null),
         };
       }),
     })),
@@ -158,6 +160,26 @@ export async function compressPhoto(file: File, max = 1280, quality = 0.72): Pro
     URL.revokeObjectURL(url);
   }
 }
+
+/** Cash taken at the door; the id is made here so a re-send is saved once. */
+export function queueCash(entry: { kind: 'TOPAY' | 'PICKUP' | 'OTHER'; mode: 'CASH' | 'UPI'; amount: number; drsItemId?: string; pickupId?: string; awbNo?: string; note?: string }, ref: string, label: string) {
+  const clientRef = `fc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  queue.add({ kind: 'cash', ref, path: '/field/cash', body: { clientRef, ...entry }, label });
+}
+
+/** Cash entries saved on the phone but not sent yet. */
+export const queuedCash = () => queue.all().filter((x) => x.kind === 'cash').map((x) => x.body as any);
+
+/** Freight for a to-pay AWB: taxable + 18% GST. */
+export const toPayAmount = (taxable: unknown) => Math.round(Number(taxable ?? 0) * 118) / 100;
+
+export const inr = (v: unknown) => {
+  const n = Number(v ?? 0);
+  return `₹ ${n.toLocaleString('en-IN', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
+};
+
+/** Today in India time, YYYY-MM-DD. */
+export const todayIST = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
 
 export const addressLine = (a: any) => [a?.line1, a?.line2, a?.city, a?.state, a?.pincode].filter(Boolean).join(', ');
 export const mapsUrl = (a: any) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(addressLine(a))}`;

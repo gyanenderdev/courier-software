@@ -264,6 +264,13 @@ staff with `drs:update` also see "Field app (phone)" in the menu.
 - A service worker (`public/sw.js`) keeps the app screens for offline opening;
   it never caches API data. The app needs HTTPS when deployed (camera, install).
 
+## Phase 10b: field cash and day report
+
+- **On the phone:** a to-pay delivery asks for the freight collected (prefilled with taxable + 18% GST) as cash or UPI; a pickup can record cash taken from a cash customer. Entries go through the same offline queue and carry a phone-made `clientRef`, so a re-send is saved once.
+- **Aaj ka hisaab** (`/field/day`): the day's pickups, deliveries, cash, UPI, cash in hand, to-pay deliveries without a cash entry, and a "Hand over to office" button that bundles all cash in hand into one hand-over (`CHyymmdd###`).
+- **Office** (`/field-cash`, Accounts menu, `accounts:view`): staff-wise pickups, deliveries, cash, UPI, handed over, received and still in hand; hand-overs to count (`accounts:update`): counted amount below the hand-over marks it SHORT and needs a remark; you can't confirm your own. CSV of entries with `accounts:export`.
+- API: `POST /field/cash`, `DELETE /field/cash/:id` (until handed over), `GET /field/day`, `POST /field/handover`, `GET /field/cash-report`, `GET /field/cash-report/:userId/day`, `GET /field/cash-report.csv`, `POST /field/handovers/:id/receive`.
+
 ## Phase 11: prepaid wallet
 
 - Switch on per customer (Accounts → Prepaid wallets, `accounts:update`) with a low-balance alert level.

@@ -3,7 +3,7 @@
 import { useParams, useRouter } from 'next/navigation';
 import { useState } from 'react';
 import FieldShell, { useField } from '@/components/FieldShell';
-import { addressLine, compressPhoto, DELIVERY_FAIL_REASONS, mapsUrl, queue, RELATIONS, telUrl } from '@/lib/field';
+import { addressLine, compressPhoto, DELIVERY_FAIL_REASONS, inr, mapsUrl, queue, queueCash, RELATIONS, telUrl, toPayAmount } from '@/lib/field';
 
 export default function FieldDelivery() {
   const { id } = useParams<{ id: string }>();
@@ -16,6 +16,8 @@ export default function FieldDelivery() {
   const [relation, setRelation] = useState('Self');
   const [reason, setReason] = useState('');
   const [photo, setPhoto] = useState<string | null>(null);
+  const [cashAmt, setCashAmt] = useState('');
+  const [cashMode, setCashMode] = useState<'CASH' | 'UPI'>('CASH');
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
@@ -25,6 +27,9 @@ export default function FieldDelivery() {
   const open = it.result === 'PENDING' && !it.queued;
   const needPod = it.result === 'DELIVERED' && !it.hasPod && f.work.canUploadPod;
   const base = `/drs/${run.id}/items/${it.id}`;
+  const toPay = s.paymentMode === 'TOPAY';
+  const due = toPay ? toPayAmount(s.taxableAmount) : 0;
+  const needCash = toPay && it.result === 'DELIVERED' && !it.cash && !it.queued;
 
   async function pickPhoto(file?: File) {
     setErr(null);
@@ -38,6 +43,9 @@ export default function FieldDelivery() {
 
   async function save() {
     setErr(null);
+    const amount = cashAmt === '' ? due : Number(cashAmt);
+    const withCash = toPay && (mode === 'delivered' || needCash);
+    if (withCash && !(amount > 0)) return setErr('Enter the amount collected');
     try {
       if (mode === 'delivered') {
         if (receiver.trim().length < 2) return setErr('Enter who received it');
@@ -46,6 +54,7 @@ export default function FieldDelivery() {
         if (reason.trim().length < 3) return setErr('Pick or type a reason');
         queue.add({ kind: 'delivery', ref: it.id, path: `${base}/result`, body: { result: 'UNDELIVERED', reason: reason.trim() }, label: `${s.awbNo} not delivered` });
       }
+      if (withCash) queueCash({ kind: 'TOPAY', mode: cashMode, amount, drsItemId: it.id }, it.id, `${s.awbNo} ${cashMode === 'UPI' ? 'UPI' : 'cash'} ${inr(amount)}`);
       if (photo && (mode === 'delivered' || needPod)) queue.add({ kind: 'pod', ref: it.id, path: `${base}/pod`, photo, label: `${s.awbNo} POD photo` });
     } catch (e) {
       return setErr((e as Error).message);
@@ -54,6 +63,17 @@ export default function FieldDelivery() {
     setMsg(r.offline ? 'Saved on phone. It will be sent when the network is back.' : 'Done.');
     setTimeout(() => router.push('/field'), 900);
   }
+
+  const cashInput = (
+    <div className="f-cash">
+      <div className="f-row"><b>Freight collected</b><span className="f-small">Due {inr(due)}</span></div>
+      <div className="f-row" style={{ gap: 8, marginTop: 6 }}>
+        <input inputMode="decimal" value={cashAmt} onChange={(e) => setCashAmt(e.target.value.replace(/[^\d.]/g, ''))} aria-label="Amount collected" placeholder={String(due)} style={{ flex: 1 }} />
+        <div className="f-chips" style={{ margin: 0 }}>{(['CASH', 'UPI'] as const).map((m) => <button key={m} type="button" className={`f-chip ${cashMode === m ? 'on' : ''}`} onClick={() => setCashMode(m)}>{m === 'CASH' ? 'Cash' : 'UPI'}</button>)}</div>
+      </div>
+      {cashMode === 'UPI' && <div className="f-small">UPI goes straight to the company account; nothing to hand over.</div>}
+    </div>
+  );
 
   const photoInput = (
     <div className="f-photo">
@@ -69,7 +89,7 @@ export default function FieldDelivery() {
         {c.company && <div>{c.company}</div>}
         <div className="f-muted">{addressLine(c)}</div>
         {s.contents && <div className="f-small" style={{ marginTop: 6 }}>Contents: {s.contents}</div>}
-        {s.paymentMode === 'TOPAY' && <div className="f-cod-box">To-pay shipment: collect freight before handing over (₹ {Number(s.taxableAmount).toLocaleString('en-IN')} + GST)</div>}
+        {toPay && <div className="f-cod-box">To-pay shipment: collect {inr(due)} (₹ {Number(s.taxableAmount).toLocaleString('en-IN')} + GST) before handing over</div>}
         <div className="f-actions">
           {c.phone && <a className="f-btn" href={telUrl(c.phone)}>📞 Call</a>}
           <a className="f-btn" href={mapsUrl(c)} target="_blank" rel="noreferrer">📍 Map</a>
@@ -79,12 +99,22 @@ export default function FieldDelivery() {
       {!open && (
         <div className={`f-result ${it.result}`}>
           {it.result === 'DELIVERED' ? `Delivered to ${it.receiverName ?? ''}` : `Not delivered: ${it.reason ?? ''}`}
+          {it.cash && <div className="f-small">{it.cash.mode === 'UPI' ? 'UPI' : 'Cash'} collected: {inr(it.cash.amount)}{it.cash.queued ? ' (saved on phone)' : ''}</div>}
           {it.queued && <div className="f-small">Saved on phone{it.queueError ? `, but the office refused it: ${it.queueError}` : ', sending when online'}</div>}
         </div>
       )}
       {msg && <div className="f-result DELIVERED">{msg}</div>}
 
-      {!msg && needPod && !it.queued && (
+      {!msg && needCash && (
+        <div className="f-card static">
+          <b className="f-cod">Cash entry missing</b>
+          {cashInput}
+          {err && <div className="f-err">{err}</div>}
+          <div className="f-actions"><button className="f-btn ok" onClick={save}>Save amount</button></div>
+        </div>
+      )}
+
+      {!msg && needPod && !it.queued && !needCash && (
         <div className="f-card static">
           <b>POD photo missing</b>
           {photoInput}
@@ -95,7 +125,7 @@ export default function FieldDelivery() {
 
       {open && !msg && !mode && (
         <div className="f-big-actions">
-          <button className="f-btn ok big" onClick={() => { setMode('delivered'); setReceiver(c.name ?? ''); }}>Delivered</button>
+          <button className="f-btn ok big" onClick={() => { setMode('delivered'); setReceiver(c.name ?? ''); if (toPay) setCashAmt(due.toFixed(2)); }}>Delivered</button>
           <button className="f-btn bad big" onClick={() => setMode('failed')}>Not delivered</button>
         </div>
       )}
@@ -104,6 +134,7 @@ export default function FieldDelivery() {
         <div className="f-card static">
           <label>Received by<input value={receiver} onChange={(e) => setReceiver(e.target.value)} /></label>
           <div className="f-chips" style={{ marginTop: 8 }}>{RELATIONS.map((r) => <button key={r} type="button" className={`f-chip ${relation === r ? 'on' : ''}`} onClick={() => setRelation(r)}>{r}</button>)}</div>
+          {toPay && cashInput}
           {f.work.canUploadPod && photoInput}
           {err && <div className="f-err">{err}</div>}
           <div className="f-actions"><button className="f-btn" onClick={() => setMode(null)}>Back</button><button className="f-btn ok" onClick={save}>Save delivery</button></div>
