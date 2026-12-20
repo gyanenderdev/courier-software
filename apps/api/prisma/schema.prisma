@@ -18,75 +18,75 @@ datasource db {
 // ---------------------------------------------------------------------------
 
 model Company {
-  id        String          @id @default(cuid())
-  code      String          @unique
-  name      String
-  gstin     String?
-  pan       String?
-  address   String?
-  state     String // used to decide CGST+SGST vs IGST
-  stateCode String?
-  bankName  String?
-  bankAccNo String?
-  bankIfsc  String?
-  email     String?
-  phone     String?
-  website   String?
-  city      String?
-  pincode   String?
-  cin       String?
-  sacCode   String?
+  id               String          @id @default(cuid())
+  code             String          @unique
+  name             String
+  gstin            String?
+  pan              String?
+  address          String?
+  state            String // used to decide CGST+SGST vs IGST
+  stateCode        String?
+  bankName         String?
+  bankAccNo        String?
+  bankIfsc         String?
+  email            String?
+  phone            String?
+  website          String?
+  city             String?
+  pincode          String?
+  cin              String?
+  sacCode          String?
   // Courier registration no., port code etc. printed on CSB / CBE and in the ECCS file.
-  customsSettings Json      @default("{}")
+  customsSettings  Json            @default("{}")
   // Tally ledger names and voucher types for the export (see tally module).
-  tallySettings Json          @default("{}")
+  tallySettings    Json            @default("{}")
   // GST e-invoicing: { enabled, from, autoGenerate, thirtyDayRule, pincode, city }
-  einvoiceSettings Json       @default("{}")
-  active    Boolean         @default(true)
-  createdAt DateTime        @default(now())
-  updatedAt DateTime        @updatedAt
-  customers Customer[]
-  invoices  Invoice[]
-  series    InvoiceSeries[]
-  receipts  Receipt[]
-  notes     CustomerNote[]
-  bills     PurchaseBill[]
-  vendorPayments VendorPayment[]
+  einvoiceSettings Json            @default("{}")
+  active           Boolean         @default(true)
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  customers        Customer[]
+  invoices         Invoice[]
+  series           InvoiceSeries[]
+  receipts         Receipt[]
+  notes            CustomerNote[]
+  bills            PurchaseBill[]
+  vendorPayments   VendorPayment[]
 }
 
 model Hub {
-  id           String             @id @default(cuid())
+  id                String             @id @default(cuid())
   customerManifests CustomerManifest[]
-  code         String             @unique
-  name         String
-  city         String?
-  country      String             @default("IN")
+  code              String             @unique
+  name              String
+  city              String?
+  country           String             @default("IN")
   // ITD hub master fields
-  type         String?            // ORIGIN | TRANSIT | DESTINATION | BRANCH | FRANCHISE
-  contractHead String?
-  phone        String?
-  email        String?
-  address      String?
-  state        String?
-  stateCode    String?
-  airportCode  String?
-  airportName  String?
-  trackingName String?            // name shown in tracking events instead of the code
-  isDestination Boolean           @default(false)
-  cashAwbRange  String?           // AWB range for cash bookings, e.g. 1000-1999
-  otherAwbRange String?
-  companyId    String?
-  active       Boolean            @default(true)
-  createdAt    DateTime           @default(now())
-  users        UserHub[]
-  shipments    Shipment[]
-  bags         Bag[]
-  manifests    Manifest[]
-  pickups      PickupRequest[]
-  pickupSheets PickupSheet[]
-  drsRuns      Drs[]
-  transfersOut TransferManifest[] @relation("TransferFrom")
-  transfersIn  TransferManifest[] @relation("TransferTo")
+  type              String? // ORIGIN | TRANSIT | DESTINATION | BRANCH | FRANCHISE
+  contractHead      String?
+  phone             String?
+  email             String?
+  address           String?
+  state             String?
+  stateCode         String?
+  airportCode       String?
+  airportName       String?
+  trackingName      String? // name shown in tracking events instead of the code
+  isDestination     Boolean            @default(false)
+  cashAwbRange      String? // AWB range for cash bookings, e.g. 1000-1999
+  otherAwbRange     String?
+  companyId         String?
+  active            Boolean            @default(true)
+  createdAt         DateTime           @default(now())
+  users             UserHub[]
+  shipments         Shipment[]
+  bags              Bag[]
+  manifests         Manifest[]
+  pickups           PickupRequest[]
+  pickupSheets      PickupSheet[]
+  drsRuns           Drs[]
+  transfersOut      TransferManifest[] @relation("TransferFrom")
+  transfersIn       TransferManifest[] @relation("TransferTo")
 }
 
 model Role {
@@ -102,42 +102,42 @@ model Role {
 }
 
 model User {
-  id           String        @id @default(cuid())
-  email        String        @unique
-  name         String
-  phone        String?
-  passwordHash String
-  roleId       String
-  role         Role          @relation(fields: [roleId], references: [id])
-  active       Boolean       @default(true)
-  validTill    DateTime?
+  id                String        @id @default(cuid())
+  email             String        @unique
+  name              String
+  phone             String?
+  passwordHash      String
+  roleId            String
+  role              Role          @relation(fields: [roleId], references: [id])
+  active            Boolean       @default(true)
+  validTill         DateTime?
   // A customer-portal user is tied to one customer (Phase 4). Staff users have none.
-  customerId   String?
-  customer     Customer?     @relation(fields: [customerId], references: [id])
-  lastLoginAt  DateTime?
-  lastLogoutAt DateTime?
+  customerId        String?
+  customer          Customer?     @relation(fields: [customerId], references: [id])
+  lastLoginAt       DateTime?
+  lastLogoutAt      DateTime?
   // ITD New User form
-  companyId    String?
-  birthDate    DateTime?     @db.Date
-  joiningDate  DateTime?     @db.Date
-  kycType      String? // AADHAAR | PAN | PASSPORT | DL | VOTER
-  kycNo        String?
-  kycDocPath   String?
-  photoPath    String?
-  onLeave      Boolean       @default(false) // "Leave user": cannot log in while on leave
-  awbServiceTypes Json       @default("[]") // service modes this user may book (AIR / SURFACE / OCEAN); empty = all
+  companyId         String?
+  birthDate         DateTime?     @db.Date
+  joiningDate       DateTime?     @db.Date
+  kycType           String? // AADHAAR | PAN | PASSPORT | DL | VOTER
+  kycNo             String?
+  kycDocPath        String?
+  photoPath         String?
+  onLeave           Boolean       @default(false) // "Leave user": cannot log in while on leave
+  awbServiceTypes   Json          @default("[]") // service modes this user may book (AIR / SURFACE / OCEAN); empty = all
   // Per-user changes on top of the role (ITD per-user permission matrix)
-  extraPermissions  Json     @default("[]")
-  deniedPermissions Json     @default("[]")
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
-  hubs         UserHub[]
-  pickupSheets PickupSheet[]
-  drsRuns      Drs[]
-  ticketsAssigned   Ticket[]       @relation("TicketAssignee")
-  inquiriesAssigned Inquiry[]      @relation("InquiryAssignee")
-  followUps         FollowUp[]     @relation("FollowUpAssignee")
-  tasks             Task[]         @relation("TaskAssignee")
+  extraPermissions  Json          @default("[]")
+  deniedPermissions Json          @default("[]")
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  hubs              UserHub[]
+  pickupSheets      PickupSheet[]
+  drsRuns           Drs[]
+  ticketsAssigned   Ticket[]      @relation("TicketAssignee")
+  inquiriesAssigned Inquiry[]     @relation("InquiryAssignee")
+  followUps         FollowUp[]    @relation("FollowUpAssignee")
+  tasks             Task[]        @relation("TaskAssignee")
 }
 
 model UserHub {
@@ -154,59 +154,59 @@ model UserHub {
 // ---------------------------------------------------------------------------
 
 model Customer {
-  id               String          @id @default(cuid())
+  id                String             @id @default(cuid())
   incomingManifests CustomerManifest[]
-  code             String          @unique
-  name             String
-  contactPerson    String?
-  email            String?
-  phone            String?
-  address          String?
-  city             String?
-  state            String?
-  pincode          String?
-  country          String          @default("IN")
-  gstin            String?
-  pan              String?
-  iec              String?
+  code              String             @unique
+  name              String
+  contactPerson     String?
+  email             String?
+  phone             String?
+  address           String?
+  city              String?
+  state             String?
+  pincode           String?
+  country           String             @default("IN")
+  gstin             String?
+  pan               String?
+  iec               String?
   // Export KYC for CSB-V: authorised dealer (bank) code and Letter of Undertaking.
-  adCode           String?
-  lutNo            String?
-  lutValidTill     DateTime?       @db.Date
-  tallyLedger      String? // party ledger name in Tally; customer name when empty
-  creditLimit      Decimal         @default(0) @db.Decimal(12, 2)
+  adCode            String?
+  lutNo             String?
+  lutValidTill      DateTime?          @db.Date
+  tallyLedger       String? // party ledger name in Tally; customer name when empty
+  creditLimit       Decimal            @default(0) @db.Decimal(12, 2)
   // Prepaid wallet: bookings are paid from the balance instead of credit.
-  walletEnabled    Boolean         @default(false)
-  walletBalance    Decimal         @default(0) @db.Decimal(12, 2)
+  walletEnabled     Boolean            @default(false)
+  walletBalance     Decimal            @default(0) @db.Decimal(12, 2)
   // Alert the customer when the balance falls below this (0 = no alert).
-  walletLowAlert   Decimal         @default(0) @db.Decimal(12, 2)
-  walletTxns       WalletTxn[]
+  walletLowAlert    Decimal            @default(0) @db.Decimal(12, 2)
+  walletTxns        WalletTxn[]
   // Customer-wise switches (notifications, auto invoice, portal options...).
-  settings         Json            @default("{}")
-  billingCompanyId String?
-  billingCompany   Company?        @relation(fields: [billingCompanyId], references: [id])
+  settings          Json               @default("{}")
+  billingCompanyId  String?
+  billingCompany    Company?           @relation(fields: [billingCompanyId], references: [id])
   // ITD customer form (list filters use these; the rest is in settings.profile)
-  accountCode      String?
-  customerType     String? // master "customer-type"
-  customerCategory String?
-  parentCustomerId String?
-  originHubId      String?
-  salesmanId       String? // salesman 1; also the default salesman on bookings
-  currency         String          @default("INR")
-  active           Boolean         @default(true)
-  createdAt        DateTime        @default(now())
-  updatedAt        DateTime        @updatedAt
-  shipments        Shipment[]
-  contracts        RateContract[]
-  invoices         Invoice[]
-  users            User[]
-  pickups          PickupRequest[]
-  receipts         Receipt[]
-  notes            CustomerNote[]
-  tickets          Ticket[]
-  inquiries        Inquiry[]
-  followUps        FollowUp[]
-  weightRules      WeightRule[]
+  accountCode       String?
+  customerType      String? // master "customer-type"
+  customerCategory  String?
+  parentCustomerId  String?
+  originHubId       String?
+  salesmanId        String? // salesman 1; also the default salesman on bookings
+  currency          String             @default("INR")
+  active            Boolean            @default(true)
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  shipments         Shipment[]
+  contracts         RateContract[]
+  invoices          Invoice[]
+  users             User[]
+  pickups           PickupRequest[]
+  receipts          Receipt[]
+  notes             CustomerNote[]
+  tickets           Ticket[]
+  inquiries         Inquiry[]
+  followUps         FollowUp[]
+  weightRules       WeightRule[]
 }
 
 // A vendor is who actually moves the parcel: an aggregator (HPL, Skynet,
@@ -254,7 +254,7 @@ model Service {
   updatedAt          DateTime       @updatedAt
   contracts          RateContract[]
   shipments          Shipment[]
-  weightRules      WeightRule[]
+  weightRules        WeightRule[]
 }
 
 model Zone {
@@ -469,133 +469,133 @@ model AwbSeries {
 }
 
 model Shipment {
-  id               String          @id @default(cuid())
-  awbNo            String          @unique
-  bookingDate      DateTime        @default(now())
-  customerId       String
-  customer         Customer        @relation(fields: [customerId], references: [id])
-  serviceId        String
-  service          Service         @relation(fields: [serviceId], references: [id])
-  hubId            String?
-  hub              Hub?            @relation(fields: [hubId], references: [id])
-  status           ShipmentStatus  @default(BOOKED)
+  id                    String                 @id @default(cuid())
+  awbNo                 String                 @unique
+  bookingDate           DateTime               @default(now())
+  customerId            String
+  customer              Customer               @relation(fields: [customerId], references: [id])
+  serviceId             String
+  service               Service                @relation(fields: [serviceId], references: [id])
+  hubId                 String?
+  hub                   Hub?                   @relation(fields: [hubId], references: [id])
+  status                ShipmentStatus         @default(BOOKED)
   // Office hold: not bagged, sent out, booked with the carrier or invoiced until released.
-  onHold           Boolean         @default(false)
-  holdReason       String?
-  heldAt           DateTime?
-  heldById         String?
-  cancelReason     String?
-  cancelledAt      DateTime?
-  cancelledById    String?
-  docType          String          @default("NDOX")
-  referenceNo      String?
+  onHold                Boolean                @default(false)
+  holdReason            String?
+  heldAt                DateTime?
+  heldById              String?
+  cancelReason          String?
+  cancelledAt           DateTime?
+  cancelledById         String?
+  docType               String                 @default("NDOX")
+  referenceNo           String?
   // Shipper / consignee address blocks: { name, company, phone, email, line1, line2, city, state, pincode, country, taxId }
-  shipper          Json
-  consignee        Json
-  originCountry    String          @default("IN")
-  destCountry      String
-  destCity         String?
-  destPincode      String?
-  pieces           Int
-  actualWeight     Decimal         @db.Decimal(10, 3)
-  volumetricWeight Decimal         @db.Decimal(10, 3)
-  chargeableWeight Decimal         @db.Decimal(10, 3)
+  shipper               Json
+  consignee             Json
+  originCountry         String                 @default("IN")
+  destCountry           String
+  destCity              String?
+  destPincode           String?
+  pieces                Int
+  actualWeight          Decimal                @db.Decimal(10, 3)
+  volumetricWeight      Decimal                @db.Decimal(10, 3)
+  chargeableWeight      Decimal                @db.Decimal(10, 3)
   // Weight declared by the consigner and ADD (minimum) weight: chargeable is never below them
-  consignerWeight  Decimal?        @db.Decimal(10, 3)
-  addWeight        Decimal?        @db.Decimal(10, 3)
+  consignerWeight       Decimal?               @db.Decimal(10, 3)
+  addWeight             Decimal?               @db.Decimal(10, 3)
   // Weights typed by hand (awb.weight:manual): { actualWeight?, volumetricWeight?, chargeableWeight? }
-  weightOverride   Json?
-  weightBasis      String? // ACTUAL | VOLUMETRIC | HALF | CONSIGNER | ADD | MANUAL
-  declaredValue    Decimal         @default(0) @db.Decimal(12, 2)
-  currency         String          @default("INR")
-  contents         String?
+  weightOverride        Json?
+  weightBasis           String? // ACTUAL | VOLUMETRIC | HALF | CONSIGNER | ADD | MANUAL
+  declaredValue         Decimal                @default(0) @db.Decimal(12, 2)
+  currency              String                 @default("INR")
+  contents              String?
   // ITD booking header fields
-  companyId        String? // billing company of this AWB (defaults to the customer's)
-  forwardingNo2    String?
-  forwardingNo3    String?
-  mawbNo           String?
+  companyId             String? // billing company of this AWB (defaults to the customer's)
+  forwardingNo2         String?
+  forwardingNo3         String?
+  mawbNo                String?
   commercialInvoiceNo   String?
-  commercialInvoiceDate DateTime? @db.Date
-  ewayBillNo       String?
-  salesmanId       String?
-  poNumber         String?
-  projectCode      String?
-  productCode      String? // Product master code (ITD Product)
-  dispatchType     String? // Dispatch type master code
-  insuranceBy      String? // Insurance by master code
+  commercialInvoiceDate DateTime?              @db.Date
+  ewayBillNo            String?
+  salesmanId            String?
+  poNumber              String?
+  projectCode           String?
+  productCode           String? // Product master code (ITD Product)
+  dispatchType          String? // Dispatch type master code
+  insuranceBy           String? // Insurance by master code
   // Expected delivery date from the TAT master (null when no TAT rule fits)
-  expectedDeliveryAt DateTime?
-  tatDays          Int?
+  expectedDeliveryAt    DateTime?
+  tatDays               Int?
   // Vendor whose purchase rate was used (a vendor mapping can differ from the service's vendor)
-  costVendorId     String?
-  remarks          String?
-  codAmount        Decimal?        @db.Decimal(12, 2)
-  insuredValue     Decimal?        @db.Decimal(12, 2)
-  isOda            Boolean         @default(false) // destination pincode is out of delivery area
-  pickupAt         DateTime? // when the parcel is to be picked up (9 AM to 7 PM, later rolls to next day)
-  alertEmails      String? // extra emails for alerts, comma separated
+  costVendorId          String?
+  remarks               String?
+  codAmount             Decimal?               @db.Decimal(12, 2)
+  insuredValue          Decimal?               @db.Decimal(12, 2)
+  isOda                 Boolean                @default(false) // destination pincode is out of delivery area
+  pickupAt              DateTime? // when the parcel is to be picked up (9 AM to 7 PM, later rolls to next day)
+  alertEmails           String? // extra emails for alerts, comma separated
   // Export details (commercial invoice, CSB form)
-  exportType       String? // COMMERCIAL | SAMPLE | GIFT | PERSONAL | ECOMMERCE | DOCUMENT
-  csbForm          String? // CSB_III | CSB_IV | CSB_V (picked at booking; customs entry starts from it)
-  incoterm         String? // DAP | DDP | EXW | FOB | CIF ...
-  exportReason     String?
-  igstPaid         Boolean         @default(false) // CSB V without LUT: IGST paid on the goods
-  paymentMode      String          @default("CREDIT") // CREDIT | CASH | TOPAY
+  exportType            String? // COMMERCIAL | SAMPLE | GIFT | PERSONAL | ECOMMERCE | DOCUMENT
+  csbForm               String? // CSB_III | CSB_IV | CSB_V (picked at booking; customs entry starts from it)
+  incoterm              String? // DAP | DDP | EXW | FOB | CIF ...
+  exportReason          String?
+  igstPaid              Boolean                @default(false) // CSB V without LUT: IGST paid on the goods
+  paymentMode           String                 @default("CREDIT") // CREDIT | CASH | TOPAY
   // Sale side
-  freight          Decimal         @default(0) @db.Decimal(12, 2)
-  fuelSurcharge    Decimal         @default(0) @db.Decimal(12, 2)
-  otherCharges     Decimal         @default(0) @db.Decimal(12, 2)
+  freight               Decimal                @default(0) @db.Decimal(12, 2)
+  fuelSurcharge         Decimal                @default(0) @db.Decimal(12, 2)
+  otherCharges          Decimal                @default(0) @db.Decimal(12, 2)
   // Sales billing: discount (taken off the taxable value) and charges outside GST (duty, reimbursements)
-  discount         Decimal         @default(0) @db.Decimal(12, 2)
-  nonTaxableAmount Decimal         @default(0) @db.Decimal(12, 2)
-  taxableAmount    Decimal         @default(0) @db.Decimal(12, 2)
+  discount              Decimal                @default(0) @db.Decimal(12, 2)
+  nonTaxableAmount      Decimal                @default(0) @db.Decimal(12, 2)
+  taxableAmount         Decimal                @default(0) @db.Decimal(12, 2)
   // Manual sales billing inputs, kept and re-applied when the AWB is re-priced (see rates/sales-billing.ts)
-  salesOverride    Json?
-  salesEditedAt    DateTime?
-  salesEditedById  String?
-  rateBreakup      Json?
+  salesOverride         Json?
+  salesEditedAt         DateTime?
+  salesEditedById       String?
+  rateBreakup           Json?
   // Purchase side (only visible with awb.vendor:view)
-  purchaseAmount   Decimal?        @db.Decimal(12, 2)
+  purchaseAmount        Decimal?               @db.Decimal(12, 2)
   // Actual vendor side, from the vendor's bill, an import or manual entry (overrides purchaseAmount in profit)
-  vendorWeight     Decimal?        @db.Decimal(10, 3)
-  vendorCharges    Json? // [{ name, amount }]
-  vendorCost       Decimal?        @db.Decimal(12, 2)
-  vendorCostSource String? // MANUAL | IMPORT | BILL
-  vendorCostAt     DateTime?
+  vendorWeight          Decimal?               @db.Decimal(10, 3)
+  vendorCharges         Json? // [{ name, amount }]
+  vendorCost            Decimal?               @db.Decimal(12, 2)
+  vendorCostSource      String? // MANUAL | IMPORT | BILL
+  vendorCostAt          DateTime?
   // Carrier side
-  forwardingNo     String?
-  carrierStatus    String?
-  labelFormat      String?
-  labelData        String? // base64 label returned by the carrier
-  inScannedAt      DateTime?
-  inScanWeight     Decimal?        @db.Decimal(10, 3)
-  deliveredAt      DateTime?
-  receiverName     String?
-  podPath          String? // stored file name of the proof of delivery
-  pickupRequestId  String?
-  pickupRequest    PickupRequest?  @relation(fields: [pickupRequestId], references: [id])
-  bagId            String?
-  bag              Bag?            @relation(fields: [bagId], references: [id])
-  invoiceId        String?
-  invoice          Invoice?        @relation(fields: [invoiceId], references: [id])
-  createdById      String?
-  createdAt        DateTime        @default(now())
-  updatedAt        DateTime        @updatedAt
-  boxes            ShipmentBox[]
-  items            ShipmentItem[]
-  events           TrackingEvent[]
-  carrierLogs      CarrierLog[]
-  attachments      ShipmentAttachment[]
-  comments         ShipmentComment[]
+  forwardingNo          String?
+  carrierStatus         String?
+  labelFormat           String?
+  labelData             String? // base64 label returned by the carrier
+  inScannedAt           DateTime?
+  inScanWeight          Decimal?               @db.Decimal(10, 3)
+  deliveredAt           DateTime?
+  receiverName          String?
+  podPath               String? // stored file name of the proof of delivery
+  pickupRequestId       String?
+  pickupRequest         PickupRequest?         @relation(fields: [pickupRequestId], references: [id])
+  bagId                 String?
+  bag                   Bag?                   @relation(fields: [bagId], references: [id])
+  invoiceId             String?
+  invoice               Invoice?               @relation(fields: [invoiceId], references: [id])
+  createdById           String?
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt
+  boxes                 ShipmentBox[]
+  items                 ShipmentItem[]
+  events                TrackingEvent[]
+  carrierLogs           CarrierLog[]
+  attachments           ShipmentAttachment[]
+  comments              ShipmentComment[]
   // Clone: the AWB this one was copied from, and why
-  clonedFromId     String?
-  cloneReason      String?
-  drsItems         DrsItem[]
-  transferItems    TransferItem[]
+  clonedFromId          String?
+  cloneReason           String?
+  drsItems              DrsItem[]
+  transferItems         TransferItem[]
   customerManifestItems CustomerManifestItem[]
-  billLines        PurchaseBillLine[]
-  tickets          Ticket[]
-  customs          CustomsEntry?
+  billLines             PurchaseBillLine[]
+  tickets               Ticket[]
+  customs               CustomsEntry?
 
   @@index([customerId, bookingDate])
   @@index([status])
@@ -616,18 +616,18 @@ model ShipmentBox {
 }
 
 model ShipmentItem {
-  id          String   @id @default(cuid())
-  shipmentId  String
-  shipment    Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
-  description String
-  hsCode      String?
-  quantity    Int      @default(1)
-  unit        String   @default("PCS")
-  unitValue   Decimal  @default(0) @db.Decimal(12, 2)
-  weight      Decimal? @db.Decimal(10, 3) // net weight of this line, kg
-  countryOfOrigin String? @default("IN")
-  igstRate    Decimal? @db.Decimal(5, 2) // % when IGST is paid on export (no LUT)
-  igstAmount  Decimal? @db.Decimal(12, 2)
+  id              String   @id @default(cuid())
+  shipmentId      String
+  shipment        Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  description     String
+  hsCode          String?
+  quantity        Int      @default(1)
+  unit            String   @default("PCS")
+  unitValue       Decimal  @default(0) @db.Decimal(12, 2)
+  weight          Decimal? @db.Decimal(10, 3) // net weight of this line, kg
+  countryOfOrigin String?  @default("IN")
+  igstRate        Decimal? @db.Decimal(5, 2) // % when IGST is paid on export (no LUT)
+  igstAmount      Decimal? @db.Decimal(12, 2)
 }
 
 enum EventSource {
@@ -705,23 +705,60 @@ enum ManifestStatus {
 }
 
 model Manifest {
-  id          String         @id @default(cuid())
-  manifestNo  String         @unique
-  hubId       String
-  hub         Hub            @relation(fields: [hubId], references: [id])
-  vendorId    String
-  vendor      Vendor         @relation(fields: [vendorId], references: [id])
-  mode        String         @default("AIR")
-  flightNo    String?
-  mawbNo      String?
-  runNo       String?
-  departureAt DateTime?
-  status      ManifestStatus @default(OPEN)
+  id               String           @id @default(cuid())
+  manifestNo       String           @unique
+  hubId            String
+  hub              Hub              @relation(fields: [hubId], references: [id])
+  vendorId         String
+  vendor           Vendor           @relation(fields: [vendorId], references: [id])
+  mode             String           @default("AIR")
+  flightNo         String?
+  mawbNo           String?
+  runNo            String?
+  departureAt      DateTime?
+  status           ManifestStatus   @default(OPEN)
+  remarks          String?
+  createdById      String?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  bags             Bag[]
+  // ITD "New Manifest" extras
+  manifestDate     DateTime?
+  airline          String?
+  vehicleNo        String?
+  lineHaulVendorId String? // vendor who moves the load (truck / co-loader)
+  forwarder        String?
+  iataAgent        String?
+  cdNo             String? // vendor CD number
+  masterEdiBagNo   String?
+  destHubId        String?
+  destination      String?
+  arrivalAt        DateTime?
+  vendorWeight     Decimal?         @db.Decimal(12, 3)
+  noOfBoxes        Int?
+  dispatchedBy     String? // FLIGHT | TRAIN | BUS | VEHICLE
+  transporterCnote String?
+  comment          String?
+  cdImagePath      String?
+  mawbImagePath    String?
+  charges          ManifestCharge[]
+}
+
+/**
+ * Vendor charges on a manifest (ITD manifest charge grid).
+ */
+model ManifestCharge {
+  id          String   @id @default(cuid())
+  manifestId  String
+  manifest    Manifest @relation(fields: [manifestId], references: [id], onDelete: Cascade)
+  name        String
+  amount      Decimal  @db.Decimal(12, 2)
+  gstPercent  Decimal  @default(0) @db.Decimal(5, 2)
   remarks     String?
   createdById String?
-  createdAt   DateTime       @default(now())
-  updatedAt   DateTime       @updatedAt
-  bags        Bag[]
+  createdAt   DateTime @default(now())
+
+  @@index([manifestId])
 }
 
 // ---------------------------------------------------------------------------
@@ -729,17 +766,17 @@ model Manifest {
 // ---------------------------------------------------------------------------
 
 model InvoiceSeries {
-  id        String  @id @default(cuid())
-  companyId String
-  company   Company @relation(fields: [companyId], references: [id])
-  prefix    String // e.g. "CCC/26-27/"
-  suffix    String  @default("")
-  name      String?
-  code      String?
+  id          String  @id @default(cuid())
+  companyId   String
+  company     Company @relation(fields: [companyId], references: [id])
+  prefix      String // e.g. "CCC/26-27/"
+  suffix      String  @default("")
+  name        String?
+  code        String?
   invoiceHead String?
-  nextNo    Int     @default(1)
-  width     Int     @default(5)
-  active    Boolean @default(true)
+  nextNo      Int     @default(1)
+  width       Int     @default(5)
+  active      Boolean @default(true)
 
   @@unique([companyId, prefix])
 }
@@ -751,36 +788,36 @@ enum InvoiceStatus {
 }
 
 model Invoice {
-  id            String        @id @default(cuid())
-  invoiceNo     String        @unique
-  invoiceDate   DateTime      @default(now())
-  companyId     String
-  company       Company       @relation(fields: [companyId], references: [id])
-  customerId    String
-  customer      Customer      @relation(fields: [customerId], references: [id])
-  periodFrom    DateTime
-  periodTo      DateTime
-  freight       Decimal       @db.Decimal(12, 2)
-  fuelSurcharge Decimal       @db.Decimal(12, 2)
-  otherCharges  Decimal       @db.Decimal(12, 2)
-  discount      Decimal       @default(0) @db.Decimal(12, 2)
-  nonTaxableAmount Decimal    @default(0) @db.Decimal(12, 2)
-  taxableAmount Decimal       @db.Decimal(12, 2)
-  gstRate       Decimal       @db.Decimal(5, 2)
-  cgst          Decimal       @db.Decimal(12, 2)
-  sgst          Decimal       @db.Decimal(12, 2)
-  igst          Decimal       @db.Decimal(12, 2)
-  total         Decimal       @db.Decimal(12, 2)
-  status        InvoiceStatus @default(FINAL)
-  locked        Boolean       @default(true)
-  tallyExportedAt DateTime? // set when included in a Tally export
-  createdById   String?
-  createdAt     DateTime      @default(now())
-  updatedAt     DateTime      @updatedAt
-  shipments     Shipment[]
-  allocations   ReceiptAllocation[]
-  notes         CustomerNote[]
-  einvoice      EInvoice?
+  id               String              @id @default(cuid())
+  invoiceNo        String              @unique
+  invoiceDate      DateTime            @default(now())
+  companyId        String
+  company          Company             @relation(fields: [companyId], references: [id])
+  customerId       String
+  customer         Customer            @relation(fields: [customerId], references: [id])
+  periodFrom       DateTime
+  periodTo         DateTime
+  freight          Decimal             @db.Decimal(12, 2)
+  fuelSurcharge    Decimal             @db.Decimal(12, 2)
+  otherCharges     Decimal             @db.Decimal(12, 2)
+  discount         Decimal             @default(0) @db.Decimal(12, 2)
+  nonTaxableAmount Decimal             @default(0) @db.Decimal(12, 2)
+  taxableAmount    Decimal             @db.Decimal(12, 2)
+  gstRate          Decimal             @db.Decimal(5, 2)
+  cgst             Decimal             @db.Decimal(12, 2)
+  sgst             Decimal             @db.Decimal(12, 2)
+  igst             Decimal             @db.Decimal(12, 2)
+  total            Decimal             @db.Decimal(12, 2)
+  status           InvoiceStatus       @default(FINAL)
+  locked           Boolean             @default(true)
+  tallyExportedAt  DateTime? // set when included in a Tally export
+  createdById      String?
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+  shipments        Shipment[]
+  allocations      ReceiptAllocation[]
+  notes            CustomerNote[]
+  einvoice         EInvoice?
 }
 
 // ---------------------------------------------------------------------------
@@ -968,25 +1005,25 @@ enum EntryStatus {
 
 /// Money received from a customer, optionally split across invoices.
 model Receipt {
-  id          String              @id @default(cuid())
-  receiptNo   String              @unique
-  receiptDate DateTime
-  companyId   String
-  company     Company             @relation(fields: [companyId], references: [id])
-  customerId  String
-  customer    Customer            @relation(fields: [customerId], references: [id])
-  amount      Decimal             @db.Decimal(12, 2) // money actually received
-  tdsAmount   Decimal             @default(0) @db.Decimal(12, 2) // TDS deducted by the customer
-  mode        PaymentMode
-  reference   String? // cheque / UTR no.
-  notes       String?
-  bankAccountId String? // our account the money went into
-  status      EntryStatus         @default(ACTIVE)
+  id              String              @id @default(cuid())
+  receiptNo       String              @unique
+  receiptDate     DateTime
+  companyId       String
+  company         Company             @relation(fields: [companyId], references: [id])
+  customerId      String
+  customer        Customer            @relation(fields: [customerId], references: [id])
+  amount          Decimal             @db.Decimal(12, 2) // money actually received
+  tdsAmount       Decimal             @default(0) @db.Decimal(12, 2) // TDS deducted by the customer
+  mode            PaymentMode
+  reference       String? // cheque / UTR no.
+  notes           String?
+  bankAccountId   String? // our account the money went into
+  status          EntryStatus         @default(ACTIVE)
   tallyExportedAt DateTime? // set when included in a Tally export
-  createdById String?
-  createdAt   DateTime            @default(now())
-  updatedAt   DateTime            @updatedAt
-  allocations ReceiptAllocation[]
+  createdById     String?
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+  allocations     ReceiptAllocation[]
 
   @@index([customerId, receiptDate])
 }
@@ -1009,53 +1046,53 @@ enum NoteKind {
 
 /// GST credit / debit note to a customer (rate correction, discount, extra charge).
 model CustomerNote {
-  id            String      @id @default(cuid())
-  noteNo        String      @unique
-  kind          NoteKind
-  noteDate      DateTime
-  companyId     String
-  company       Company     @relation(fields: [companyId], references: [id])
-  customerId    String
-  customer      Customer    @relation(fields: [customerId], references: [id])
-  invoiceId     String?
-  invoice       Invoice?    @relation(fields: [invoiceId], references: [id])
-  reason        String
-  taxableAmount Decimal     @db.Decimal(12, 2)
-  gstRate       Decimal     @db.Decimal(5, 2)
-  cgst          Decimal     @db.Decimal(12, 2)
-  sgst          Decimal     @db.Decimal(12, 2)
-  igst          Decimal     @db.Decimal(12, 2)
-  total         Decimal     @db.Decimal(12, 2)
-  status        EntryStatus @default(ACTIVE)
+  id              String      @id @default(cuid())
+  noteNo          String      @unique
+  kind            NoteKind
+  noteDate        DateTime
+  companyId       String
+  company         Company     @relation(fields: [companyId], references: [id])
+  customerId      String
+  customer        Customer    @relation(fields: [customerId], references: [id])
+  invoiceId       String?
+  invoice         Invoice?    @relation(fields: [invoiceId], references: [id])
+  reason          String
+  taxableAmount   Decimal     @db.Decimal(12, 2)
+  gstRate         Decimal     @db.Decimal(5, 2)
+  cgst            Decimal     @db.Decimal(12, 2)
+  sgst            Decimal     @db.Decimal(12, 2)
+  igst            Decimal     @db.Decimal(12, 2)
+  total           Decimal     @db.Decimal(12, 2)
+  status          EntryStatus @default(ACTIVE)
   tallyExportedAt DateTime? // set when included in a Tally export
-  createdById   String?
-  createdAt     DateTime    @default(now())
-  einvoice      EInvoice?
+  createdById     String?
+  createdAt       DateTime    @default(now())
+  einvoice        EInvoice?
 
   @@index([customerId, noteDate])
 }
 
 /// A vendor's (aggregator's) bill, entered by us, with AWB-wise lines for reconciliation.
 model PurchaseBill {
-  id            String             @id @default(cuid())
-  vendorId      String
-  vendor        Vendor             @relation(fields: [vendorId], references: [id])
-  companyId     String
-  company       Company            @relation(fields: [companyId], references: [id])
-  billNo        String // vendor's own number
-  billDate      DateTime
-  periodFrom    DateTime?
-  periodTo      DateTime?
-  taxableAmount Decimal            @db.Decimal(12, 2)
-  gstAmount     Decimal            @db.Decimal(12, 2)
-  total         Decimal            @db.Decimal(12, 2)
-  notes         String?
-  status        EntryStatus        @default(ACTIVE)
+  id              String             @id @default(cuid())
+  vendorId        String
+  vendor          Vendor             @relation(fields: [vendorId], references: [id])
+  companyId       String
+  company         Company            @relation(fields: [companyId], references: [id])
+  billNo          String // vendor's own number
+  billDate        DateTime
+  periodFrom      DateTime?
+  periodTo        DateTime?
+  taxableAmount   Decimal            @db.Decimal(12, 2)
+  gstAmount       Decimal            @db.Decimal(12, 2)
+  total           Decimal            @db.Decimal(12, 2)
+  notes           String?
+  status          EntryStatus        @default(ACTIVE)
   tallyExportedAt DateTime? // set when included in a Tally export
-  createdById   String?
-  createdAt     DateTime           @default(now())
-  updatedAt     DateTime           @updatedAt
-  lines         PurchaseBillLine[]
+  createdById     String?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  lines           PurchaseBillLine[]
 
   @@unique([vendorId, billNo])
   @@index([vendorId, billDate])
@@ -1076,23 +1113,23 @@ model PurchaseBillLine {
 }
 
 model VendorPayment {
-  id          String      @id @default(cuid())
-  paymentNo   String      @unique
-  paymentDate DateTime
-  vendorId    String
-  vendor      Vendor      @relation(fields: [vendorId], references: [id])
-  companyId   String
-  company     Company     @relation(fields: [companyId], references: [id])
-  amount      Decimal     @db.Decimal(12, 2)
-  tdsAmount   Decimal     @default(0) @db.Decimal(12, 2)
-  mode        PaymentMode
-  reference   String?
-  notes       String?
-  bankAccountId String? // our account the money left from
-  status      EntryStatus @default(ACTIVE)
+  id              String      @id @default(cuid())
+  paymentNo       String      @unique
+  paymentDate     DateTime
+  vendorId        String
+  vendor          Vendor      @relation(fields: [vendorId], references: [id])
+  companyId       String
+  company         Company     @relation(fields: [companyId], references: [id])
+  amount          Decimal     @db.Decimal(12, 2)
+  tdsAmount       Decimal     @default(0) @db.Decimal(12, 2)
+  mode            PaymentMode
+  reference       String?
+  notes           String?
+  bankAccountId   String? // our account the money left from
+  status          EntryStatus @default(ACTIVE)
   tallyExportedAt DateTime? // set when included in a Tally export
-  createdById String?
-  createdAt   DateTime    @default(now())
+  createdById     String?
+  createdAt       DateTime    @default(now())
 
   @@index([vendorId, paymentDate])
 }
@@ -1196,32 +1233,32 @@ enum InquiryStatus {
 
 /// Sales lead. When won it is converted into a Customer.
 model Inquiry {
-  id                 String        @id @default(cuid())
-  inquiryNo          String        @unique
-  source             InquirySource @default(PHONE)
-  status             InquiryStatus @default(NEW)
-  companyName        String
-  contactName        String
-  phone              String
-  email              String?
-  city               String?
-  state              String?
-  requirement        String?
-  destinations       Json // string[] of ISO country codes
-  monthlyShipments   Int?
-  monthlyWeightKg    Decimal?      @db.Decimal(10, 2)
-  expectedRevenue    Decimal?      @db.Decimal(12, 2) // per month
-  quotedNote         String?
-  lostReason         String?
-  assignedToId       String?
-  assignedTo         User?         @relation("InquiryAssignee", fields: [assignedToId], references: [id])
-  customerId         String? // set when converted
-  customer           Customer?     @relation(fields: [customerId], references: [id])
-  convertedAt        DateTime?
-  createdById        String?
-  createdAt          DateTime      @default(now())
-  updatedAt          DateTime      @updatedAt
-  followUps          FollowUp[]
+  id               String        @id @default(cuid())
+  inquiryNo        String        @unique
+  source           InquirySource @default(PHONE)
+  status           InquiryStatus @default(NEW)
+  companyName      String
+  contactName      String
+  phone            String
+  email            String?
+  city             String?
+  state            String?
+  requirement      String?
+  destinations     Json // string[] of ISO country codes
+  monthlyShipments Int?
+  monthlyWeightKg  Decimal?      @db.Decimal(10, 2)
+  expectedRevenue  Decimal?      @db.Decimal(12, 2) // per month
+  quotedNote       String?
+  lostReason       String?
+  assignedToId     String?
+  assignedTo       User?         @relation("InquiryAssignee", fields: [assignedToId], references: [id])
+  customerId       String? // set when converted
+  customer         Customer?     @relation(fields: [customerId], references: [id])
+  convertedAt      DateTime?
+  createdById      String?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  followUps        FollowUp[]
 
   @@index([status, assignedToId])
 }
@@ -1373,32 +1410,32 @@ enum CustomsTax {
 }
 
 model CustomsEntry {
-  id               String         @id @default(cuid())
-  shipmentId       String         @unique
-  shipment         Shipment       @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  id               String        @id @default(cuid())
+  shipmentId       String        @unique
+  shipment         Shipment      @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
   form             CustomsForm
-  status           CustomsStatus  @default(DRAFT)
+  status           CustomsStatus @default(DRAFT)
   batchId          String?
-  batch            CustomsBatch?  @relation(fields: [batchId], references: [id])
+  batch            CustomsBatch? @relation(fields: [batchId], references: [id])
   invoiceNo        String?
-  invoiceDate      DateTime?      @db.Date
-  currency         String         @default("USD")
-  exchangeRate     Decimal        @default(1) @db.Decimal(12, 4)
-  invoiceValueFc   Decimal        @default(0) @db.Decimal(14, 2)
+  invoiceDate      DateTime?     @db.Date
+  currency         String        @default("USD")
+  exchangeRate     Decimal       @default(1) @db.Decimal(12, 4)
+  invoiceValueFc   Decimal       @default(0) @db.Decimal(14, 2)
   // FOB value for exports, assessable value for imports, in rupees.
-  valueInr         Decimal        @default(0) @db.Decimal(14, 2)
+  valueInr         Decimal       @default(0) @db.Decimal(14, 2)
   iec              String?
   adCode           String?
   gstin            String?
   kycType          String?
   kycNo            String?
-  taxStatus        CustomsTax     @default(NOT_APPLICABLE)
+  taxStatus        CustomsTax    @default(NOT_APPLICABLE)
   lutNo            String?
-  igstAmount       Decimal        @default(0) @db.Decimal(12, 2)
+  igstAmount       Decimal       @default(0) @db.Decimal(12, 2)
   stateOfOrigin    String?
   districtOfOrigin String?
-  ecommerce        Boolean        @default(false)
-  dutyAmount       Decimal        @default(0) @db.Decimal(12, 2)
+  ecommerce        Boolean       @default(false)
+  dutyAmount       Decimal       @default(0) @db.Decimal(12, 2)
   // Number given by ECCS after filing.
   filedRef         String?
   filedAt          DateTime?
@@ -1406,8 +1443,8 @@ model CustomsEntry {
   holdReason       String?
   remarks          String?
   updatedById      String?
-  createdAt        DateTime       @default(now())
-  updatedAt        DateTime       @updatedAt
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
 
   @@index([status])
   @@index([batchId])
@@ -1481,18 +1518,18 @@ model FieldCash {
 }
 
 model CashHandover {
-  id            String      @id @default(cuid())
-  handoverNo    String      @unique
-  userId        String
-  amount        Decimal     @db.Decimal(12, 2)
+  id           String      @id @default(cuid())
+  handoverNo   String      @unique
+  userId       String
+  amount       Decimal     @db.Decimal(12, 2)
   // PENDING until someone in the office counts it; SHORT when less was received.
-  status        String      @default("PENDING") // PENDING | RECEIVED | SHORT
-  receivedAmt   Decimal?    @db.Decimal(12, 2)
-  receivedById  String?
-  receivedAt    DateTime?
-  remarks       String?
-  createdAt     DateTime    @default(now())
-  entries       FieldCash[]
+  status       String      @default("PENDING") // PENDING | RECEIVED | SHORT
+  receivedAmt  Decimal?    @db.Decimal(12, 2)
+  receivedById String?
+  receivedAt   DateTime?
+  remarks      String?
+  createdAt    DateTime    @default(now())
+  entries      FieldCash[]
 
   @@index([userId, createdAt])
   @@index([status])
@@ -1555,7 +1592,9 @@ model OnlinePayment {
   @@index([status])
 }
 
-/** Documents kept on an AWB: invoice, packing list, KYC copy, photos. */
+/**
+ * Documents kept on an AWB: invoice, packing list, KYC copy, photos.
+ */
 model ShipmentAttachment {
   id                String   @id @default(cuid())
   shipmentId        String
@@ -1571,7 +1610,9 @@ model ShipmentAttachment {
   @@index([shipmentId])
 }
 
-/** Notes on an AWB. Internal ones are staff only; the rest also show in the customer portal. */
+/**
+ * Notes on an AWB. Internal ones are staff only; the rest also show in the customer portal.
+ */
 model ShipmentComment {
   id         String   @id @default(cuid())
   shipmentId String
@@ -1589,27 +1630,27 @@ model ShipmentComment {
  * Invoice Registration Portal through a GSP (or the sandbox until we have one).
  */
 model EInvoice {
-  id             String        @id @default(cuid())
-  docType        String // INV | CRN | DBN
-  invoiceId      String?       @unique
-  invoice        Invoice?      @relation(fields: [invoiceId], references: [id])
-  noteId         String?       @unique
-  note           CustomerNote? @relation(fields: [noteId], references: [id])
-  status         String // GENERATED | CANCELLED | FAILED
-  mode           String // SANDBOX | GSP
-  irn            String?       @unique
-  ackNo          String?
-  ackDate        DateTime?
-  signedQrCode   String?
-  signedInvoice  String?
-  payload        Json?
-  error          String?
-  cancelledAt    DateTime?
-  cancelReason   String?
-  cancelRemark   String?
-  createdById    String?
-  createdAt      DateTime      @default(now())
-  updatedAt      DateTime      @updatedAt
+  id            String        @id @default(cuid())
+  docType       String // INV | CRN | DBN
+  invoiceId     String?       @unique
+  invoice       Invoice?      @relation(fields: [invoiceId], references: [id])
+  noteId        String?       @unique
+  note          CustomerNote? @relation(fields: [noteId], references: [id])
+  status        String // GENERATED | CANCELLED | FAILED
+  mode          String // SANDBOX | GSP
+  irn           String?       @unique
+  ackNo         String?
+  ackDate       DateTime?
+  signedQrCode  String?
+  signedInvoice String?
+  payload       Json?
+  error         String?
+  cancelledAt   DateTime?
+  cancelReason  String?
+  cancelRemark  String?
+  createdById   String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
 }
 
 /// Small ITD masters (product, mode, forwarder, country, state, ticket type ...), one row per record.
@@ -1734,7 +1775,9 @@ model SavedReport {
   updatedAt   DateTime @updatedAt
 }
 
-/** ITD AWB Entries > Spot Rate Requests: a one-off rate asked by a customer and quoted by us. */
+/**
+ * ITD AWB Entries > Spot Rate Requests: a one-off rate asked by a customer and quoted by us.
+ */
 model SpotRateRequest {
   id               String    @id @default(cuid())
   requestNo        String    @unique
@@ -1773,7 +1816,9 @@ model SpotRateRequest {
   @@index([status])
 }
 
-/** ITD Manifest > Master Tracking Event: one event on a MAWB / master number, copied to all its AWBs. */
+/**
+ * ITD Manifest > Master Tracking Event: one event on a MAWB / master number, copied to all its AWBs.
+ */
 model MasterTrackingEvent {
   id          String   @id @default(cuid())
   masterNo    String
@@ -1787,7 +1832,9 @@ model MasterTrackingEvent {
   @@index([masterNo])
 }
 
-/** ITD Vendor Reco > Weight / Charge Comparison: a vendor CSV checked against our AWBs. */
+/**
+ * ITD Vendor Reco > Weight / Charge Comparison: a vendor CSV checked against our AWBs.
+ */
 model VendorComparison {
   id          String   @id @default(cuid())
   kind        String // WEIGHT | CHARGE
