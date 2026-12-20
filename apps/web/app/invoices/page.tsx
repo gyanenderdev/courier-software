@@ -16,6 +16,13 @@ export default function Invoices() {
   const [f, setF] = useState({ customerId: '', from: monthStart, to: new Date().toISOString().slice(0, 10), seriesId: '' });
   const [preview, setPreview] = useState<any>(null);
   const act = useAction();
+  const lockAct = useAction();
+  const [lockMsg, setLockMsg] = useState('');
+  async function lockAll() {
+    if (!window.confirm('Lock every open invoice? Their AWBs can then only be edited after unlocking the invoice.')) return;
+    const r = await lockAct.run(() => api<{ locked: number }>('/invoices/lock-all', { body: {} }));
+    if (r) { setLockMsg(`${r.locked} invoice(s) locked`); void list.reload(); }
+  }
   const customer = customers.data?.items.find((c) => c.id === f.customerId);
   const series = companies.data?.find((c) => c.id === customer?.billingCompanyId)?.series ?? [];
 
@@ -65,14 +72,23 @@ export default function Invoices() {
       )}
       <div className="panel">
         <ErrorBox error={list.error} />
+        <ErrorBox error={lockAct.error} />
+        {can('invoice:update') && (
+          <div className="row" style={{ marginBottom: 8 }}>
+            <span className="muted">{lockMsg}</span>
+            <div className="spacer" />
+            <button disabled={lockAct.busy} onClick={lockAll}>Lock all invoices</button>
+          </div>
+        )}
         <table>
-          <thead><tr><th>Invoice</th><th>Date</th><th>Customer</th><th>Period</th><th className="r">AWBs</th><th className="r">Taxable</th><th className="r">Total</th><th>Status</th></tr></thead>
+          <thead><tr><th>Invoice</th><th>Date</th><th>Customer</th><th>Period</th><th className="r">AWBs</th><th className="r">Taxable</th><th className="r">Total</th><th>Status</th><th>Lock</th></tr></thead>
           <tbody>
             {list.data?.map((i) => (
               <tr key={i.id}>
                 <td><Link href={`/invoices/${i.id}`}>{i.invoiceNo}</Link></td><td>{fmt.date(i.invoiceDate)}</td><td>{i.customer.name}</td>
                 <td>{fmt.date(i.periodFrom)} – {fmt.date(i.periodTo)}</td><td className="r">{i._count.shipments}</td>
                 <td className="r">{fmt.money(i.taxableAmount)}</td><td className="r">{fmt.money(i.total)}</td><td><Badge value={i.status} /></td>
+                <td>{i.status !== 'CANCELLED' && <span className={i.locked ? 'lock-tag' : 'lock-tag open'}>{i.locked ? 'Locked' : 'Open'}</span>}</td>
               </tr>
             ))}
           </tbody>

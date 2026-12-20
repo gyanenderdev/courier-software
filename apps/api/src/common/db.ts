@@ -10,6 +10,16 @@ export const ci = (): Record<string, never> => (isSqlite() ? {} : ({ mode: 'inse
 
 /** Search inside a JSON address by name (path syntax differs between PostgreSQL and SQLite). */
 export const jsonNameContains = (field: string, term: string): object[] => [{ [field]: { path: isSqlite() ? '$.name' : ['name'], string_contains: term } }];
+/** Shipper / consignee JSON key contains (case-sensitive on PostgreSQL JSON). */
+/**
+ * JSON text search on one key. Prisma's JSON filters are case-sensitive, so the
+ * usual spellings are tried: as typed, lower, UPPER and Title Case.
+ */
+export const jsonKeyContains = (field: string, key: string, term: string): object => {
+  const title = term.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase());
+  const forms = [...new Set([term, term.toLowerCase(), term.toUpperCase(), title])];
+  return { OR: forms.map((t) => ({ [field]: { path: isSqlite() ? `$.${key}` : [key], string_contains: t } })) };
+};
 
 /** Customer settings flag such as billing.autoInvoice, for where JSON filters can't run (SQLite). */
 export function settingOn(settings: unknown, path: string[]) {

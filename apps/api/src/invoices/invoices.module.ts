@@ -98,6 +98,8 @@ export class InvoicesService {
           periodFrom: p.from,
           periodTo: p.to,
           ...t,
+          // Open until someone locks it ("Lock all invoices" or the lock button).
+          locked: false,
           createdById: user.id,
         },
       });
@@ -142,6 +144,27 @@ export class InvoicesService {
     ]);
     await audit(this.prisma, user.id, 'invoice', inv.id, 'cancel', { reason, awbs: inv.shipments.map((s) => s.awbNo) });
     return this.get(inv.id);
+  }
+
+  /** Lock or unlock one invoice. A locked invoice freezes its AWBs, even for users with awb:unlock. */
+  async setLock(id: string, locked: boolean, reason: string | undefined, user: AuthUser) {
+    const inv = await this.prisma.invoice.findFirst({ where: { OR: [{ id }, { invoiceNo: id }] } });
+    if (!inv) throw new NotFoundException('Invoice not found');
+    if (inv.status === 'CANCELLED') throw new BadRequestException('Invoice is cancelled');
+    if (inv.locked === locked) throw new BadRequestException(locked ? 'Already locked' : 'Already unlocked');
+    if (!locked && !reason) throw new BadRequestException('Give a reason to unlock');
+    await this.prisma.invoice.update({ where: { id: inv.id }, data: { locked } });
+    await audit(this.prisma, user.id, 'invoice', inv.id, locked ? 'lock' : 'unlock', reason ? { reason } : undefined);
+    return this.get(inv.id);
+  }
+
+  /** ITD "Lock all invoices": locks every open invoice, optionally up to an invoice date. */
+  async lockAll(p: { customerId?: string; to?: Date }, user: AuthUser) {
+    const where: Prisma.InvoiceWhereInput = { locked: false, status: { not: 'CANCELLED' }, customerId: p.customerId, invoiceDate: p.to ? { lte: istEnd(p.to) } : undefined };
+    const ids = (await this.prisma.invoice.findMany({ where, select: { id: true } })).map((i) => i.id);
+    if (ids.length) await this.prisma.invoice.updateMany({ where: { id: { in: ids } }, data: { locked: true } });
+    await audit(this.prisma, user.id, 'invoice', 'all', 'lock_all', { count: ids.length, customerId: p.customerId, to: p.to });
+    return { locked: ids.length };
   }
 }
 
@@ -215,6 +238,24 @@ export class InvoicesController {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     const inv = await this.svc.get(id);
     res.send(invoiceHtml(inv, await this.einvoice.printBlock('invoice', inv.id)));
+  }
+
+  @Post('lock-all')
+  @RequirePermission('invoice:update')
+  lockAll(@ZodBody(z.object({ customerId: z.string().optional(), to: z.coerce.date().optional() })) b: { customerId?: string; to?: Date }, @CurrentUser() u: AuthUser) {
+    return this.svc.lockAll(b, u);
+  }
+
+  @Post(':id/lock')
+  @RequirePermission('invoice:update')
+  lock(@Param('id') id: string, @CurrentUser() u: AuthUser) {
+    return this.svc.setLock(id, true, undefined, u);
+  }
+
+  @Post(':id/unlock')
+  @RequirePermission('invoice:unlock')
+  unlock(@Param('id') id: string, @ZodBody(z.object({ reason: z.string().trim().min(3) })) b: { reason: string }, @CurrentUser() u: AuthUser) {
+    return this.svc.setLock(id, false, b.reason, u);
   }
 
   @Post(':id/cancel')

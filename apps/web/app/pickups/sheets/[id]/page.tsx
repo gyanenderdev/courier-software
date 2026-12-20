@@ -26,7 +26,7 @@ export default function PickupSheet() {
     <Shell title={s.sheetNo}>
       <div className="row" style={{ marginBottom: 12 }}>
         <h1 style={{ margin: 0 }}>Pickup sheet {s.sheetNo}</h1>
-        <span className="muted">{fmt.date(s.date)} · {s.hub.name} · {s.assignedTo.name} {s.assignedTo.phone ?? ''}</span>
+        <span className="muted">{fmt.date(s.date)} · {s.hub.name} · {s.assignedTo.name} {s.assignedTo.phone ?? ''}{s.routeName && ` · Route ${s.routeName}`}{s.vehicleNo && ` · Vehicle ${s.vehicleNo}`}{s.controller && ` · Controller ${s.controller.name}`}</span>
         <div className="spacer" />
         <button onClick={() => window.print()}>Print</button>
         {!s.closed && can('pickup:update') && <button className="primary" disabled={act.busy} onClick={() => act.run(async () => setData(await api(`/pickup-sheets/${s.id}/close`, { method: 'POST' })))}>Close sheet</button>}

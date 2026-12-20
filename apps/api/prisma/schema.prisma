@@ -828,6 +828,14 @@ model PickupRequest {
   weight        Decimal?     @db.Decimal(10, 3)
   remarks       String?
   priority      Boolean      @default(false)
+  // ITD pickup request extras
+  tokenNo       String?
+  commitId      String? // carrier pickup confirmation no.
+  poNumber      String?
+  estimateNo    String?
+  serviceCode   String?
+  // [{ length, breadth, height, weight, count }] in cm / kg
+  boxes         Json?
   status        PickupStatus @default(PENDING)
   statusReason  String?
   pickupSheetId String?
@@ -850,6 +858,10 @@ model PickupSheet {
   assignedToId String
   assignedTo   User            @relation(fields: [assignedToId], references: [id])
   date         DateTime
+  routeName    String?
+  vehicleNo    String?
+  controllerId String? // staff user who controls the run
+  remarks      String?
   closed       Boolean         @default(false)
   createdById  String?
   createdAt    DateTime        @default(now())

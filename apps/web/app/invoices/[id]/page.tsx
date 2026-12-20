@@ -17,7 +17,17 @@ export default function InvoicePage() {
       <div className="row" style={{ marginBottom: 12 }}>
         <h1 style={{ margin: 0 }}>Invoice {inv.invoiceNo}</h1>
         <Badge value={inv.status} />
+        {inv.status !== 'CANCELLED' && <span className={inv.locked ? 'lock-tag' : 'lock-tag open'}>{inv.locked ? 'Locked' : 'Open'}</span>}
         <div className="spacer" />
+        {inv.status !== 'CANCELLED' && !inv.locked && can('invoice:update') && (
+          <button disabled={act.busy} onClick={() => void act.run(async () => setData(await api(`/invoices/${inv.id}/lock`, { body: {} })))}>Lock</button>
+        )}
+        {inv.status !== 'CANCELLED' && inv.locked && can('invoice:unlock') && (
+          <button disabled={act.busy} onClick={() => {
+            const reason = window.prompt('Reason for unlocking? Its AWBs can then be edited by users with AWB unlock rights.');
+            if (reason) void act.run(async () => setData(await api(`/invoices/${inv.id}/unlock`, { body: { reason } })));
+          }}>Unlock</button>
+        )}
         <button onClick={() => act.run(() => openFile(`/invoices/${inv.id}/print`))}>Print / PDF</button>
         {can('invoice:unlock') && inv.status !== 'CANCELLED' && (
           <button className="danger" disabled={act.busy} onClick={() => {
