@@ -11,6 +11,7 @@ import { providersFromEnv, Provider, SendError } from './providers';
 import { isEmail, MAX_ATTEMPTS, normalizePhone, orderedParams, placeholders, render, RETRY_MINUTES } from './render';
 import { Channel, DEFAULT_TEMPLATES, EVENT_VARS, EVENTS, EventKey, Recipient, TRACKING_EVENTS } from './templates';
 import { ci, isSqlite, settingOn } from '../common/db';
+import { istDay, istEnd, istStart } from '../common/dates';
 
 type Template = Prisma.NotificationTemplateGetPayload<object>;
 type Address = { name?: string; company?: string; phone?: string; email?: string; country?: string } | null;
@@ -453,6 +454,55 @@ export class NotificationsController {
     const since = new Date(Date.now() - 86_400_000);
     const counts = await this.prisma.notification.groupBy({ by: ['status'], where: { createdAt: { gte: since } }, _count: true });
     return { channels: this.svc.status(), last24h: Object.fromEntries(counts.map((c) => [c.status, c._count])) };
+  }
+
+  /**
+   * ITD notifications dashboard: counts per channel and status for a period
+   * (today, last 7 / 30 days, this month, or from / to), by event and by day.
+   */
+  @Get('dashboard') @RequirePermission('notifications:view')
+  async dashboard(@ZodQuery(z.object({ period: z.enum(['today', '7d', '30d', 'month', 'custom']).default('today'), from: z.coerce.date().optional(), to: z.coerce.date().optional() })) q: { period: string; from?: Date; to?: Date }) {
+    const today = istDay(new Date());
+    const day = 86_400_000;
+    const from =
+      q.period === 'custom' ? (q.from ?? today) :
+      q.period === '7d' ? new Date(today.getTime() - 6 * day) :
+      q.period === '30d' ? new Date(today.getTime() - 29 * day) :
+      q.period === 'month' ? new Date(today.toISOString().slice(0, 8) + '01T00:00:00Z') : today;
+    const to = q.period === 'custom' ? (q.to ?? today) : today;
+    if (to < from) throw new BadRequestException('To date is before from date');
+    if (to.getTime() - from.getTime() > 366 * day) throw new BadRequestException('Pick at most one year');
+    const where = { createdAt: { gte: istStart(from), lte: istEnd(to) } };
+    const [byChannel, byEvent, rows] = await Promise.all([
+      this.prisma.notification.groupBy({ by: ['channel', 'status'], where, _count: true }),
+      this.prisma.notification.groupBy({ by: ['event', 'channel'], where, _count: true }),
+      this.prisma.notification.findMany({ where, select: { createdAt: true, status: true } }),
+    ]);
+    const STATUSES = ['QUEUED', 'SENT', 'FAILED', 'SKIPPED'] as const;
+    const empty = () => Object.fromEntries([...STATUSES.map((st) => [st, 0]), ['total', 0]]) as Record<string, number>;
+    const channels = Object.fromEntries(['EMAIL', 'SMS', 'WHATSAPP'].map((c) => [c, empty()]));
+    for (const r of byChannel) {
+      channels[r.channel][r.status] += r._count;
+      channels[r.channel].total += r._count;
+    }
+    const events: Record<string, Record<string, number>> = {};
+    for (const r of byEvent) {
+      const e = (events[r.event] ??= { EMAIL: 0, SMS: 0, WHATSAPP: 0, total: 0 });
+      e[r.channel] += r._count;
+      e.total += r._count;
+    }
+    const days: Record<string, Record<string, number>> = {};
+    for (let t = from.getTime(); t <= to.getTime(); t += day) days[new Date(t).toISOString().slice(0, 10)] = empty();
+    for (const r of rows) {
+      const d = days[istDay(r.createdAt).toISOString().slice(0, 10)];
+      if (d) { d[r.status] += 1; d.total += 1; }
+    }
+    return {
+      from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10),
+      channels,
+      events: Object.entries(events).map(([event, c]) => ({ event, label: (EVENTS as any)[event]?.label ?? event, ...c }) as { event: string; label: string; total: number } & Record<string, unknown>).sort((a, b) => b.total - a.total),
+      days: Object.entries(days).map(([date, c]) => ({ date, ...c })),
+    };
   }
 
   @Get('templates') @RequirePermission('notifications:view')

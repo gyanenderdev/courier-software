@@ -14,3 +14,6 @@ export const istEnd = (d: Date): Date => new Date((isDateOnly(d) ? d.getTime() -
 export const istEndOpt = (d?: Date | null) => (d ? istEnd(d) : undefined);
 /** Today's IST date as a bare date (UTC midnight), for date-only fields such as invoice date. */
 export const istToday = (): Date => new Date(new Date(Date.now() + IST).toISOString().slice(0, 10) + 'T00:00:00Z');
+
+/** The Indian calendar day of a moment, as a date-only value (UTC midnight), to compare with date-only columns. */
+export const istDay = (d: Date): Date => new Date(new Date(d.getTime() + IST).toISOString().slice(0, 10) + 'T00:00:00Z');

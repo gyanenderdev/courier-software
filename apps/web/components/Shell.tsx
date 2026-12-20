@@ -38,6 +38,7 @@ const NAV: { group: string; items: { href: string; label: string; perm: string }
     { href: '/contracts', label: 'Rate contracts', perm: 'contracts:view' },
     { href: '/charges', label: 'Charge master', perm: 'contracts:view' },
     { href: '/weight-rules', label: 'Weight rules (CFT)', perm: 'contracts:view' },
+    { href: '/fsc', label: 'FSC (fuel surcharge)', perm: 'contracts:view' },
   ] },
   { group: 'CRM', items: [
     { href: '/crm', label: 'CRM dashboard', perm: 'crm:view' },

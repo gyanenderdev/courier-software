@@ -285,6 +285,24 @@ model FuelSurcharge {
   @@index([vendorId, effectiveFrom])
 }
 
+/** ITD FSC master: fuel surcharge % by billing side, customer, service and vendor, with dates. */
+model FscRule {
+  id            String    @id @default(cuid())
+  side          String // SALES | PURCHASE
+  customerId    String?
+  serviceId     String?
+  vendorId      String?
+  percent       Decimal   @db.Decimal(6, 2)
+  effectiveFrom DateTime
+  effectiveTo   DateTime?
+  active        Boolean   @default(true)
+  createdById   String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([side, effectiveFrom])
+}
+
 // ---------------------------------------------------------------------------
 // Rates
 // ---------------------------------------------------------------------------

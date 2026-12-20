@@ -7,6 +7,7 @@ import { Badge, ErrorBox, useAction, useApi } from '@/components/ui';
 import { api, can, fmt } from '@/lib/api';
 import { CHANNEL_LABEL, RECIPIENT_LABEL } from '@/lib/alerts';
 import { qs } from '@/lib/reports';
+import AlertDashboard from '@/components/AlertDashboard';
 
 export default function AlertLog() {
   const [f, setF] = useState({ status: '', channel: '', q: '' });
@@ -29,6 +30,7 @@ export default function AlertLog() {
         {edit && <button className="primary" disabled={act.busy} onClick={() => act.run(async () => { await api('/notifications/run', { method: 'POST' }); await reload(); })}>{act.busy ? 'Sending…' : 'Send pending now'}</button>}
       </div>
       <ErrorBox error={act.error || list.error || status.error} />
+      <AlertDashboard />
       {status.data && (
         <div className="grid4" style={{ marginBottom: 16 }}>
           {status.data.channels.map((c: any) => (
