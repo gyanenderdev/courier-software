@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { EWAY_RE, parseEmailList } from './validation';
 import { BoxSchema, WeightOverrideSchema } from '../rates/rates.module';
 
 export const AddressSchema = z.object({
@@ -6,8 +7,9 @@ export const AddressSchema = z.object({
   company: z.string().trim().max(120).optional(),
   phone: z.string().trim().min(5).max(30),
   email: z.string().trim().email().optional().or(z.literal('')),
-  line1: z.string().trim().min(1).max(200),
-  line2: z.string().trim().max(200).optional(),
+  // ITD (and most carrier APIs) take address lines up to 60 characters
+  line1: z.string().trim().min(1).max(60, 'Address line can be at most 60 characters'),
+  line2: z.string().trim().max(60, 'Address line can be at most 60 characters').optional(),
   city: z.string().trim().min(1).max(80),
   state: z.string().trim().max(80).optional(),
   pincode: z.string().trim().max(20).optional(),
@@ -21,6 +23,40 @@ export const ItemSchema = z.object({
   quantity: z.coerce.number().int().positive().default(1),
   unitValue: z.coerce.number().min(0).default(0),
 });
+
+const opt = (max: number) => z.string().trim().max(max).optional();
+/** ITD booking header fields, shared by create and update. */
+const BookingHeader = {
+  companyId: z.string().optional(),
+  forwardingNo2: opt(40),
+  forwardingNo3: opt(40),
+  mawbNo: opt(30),
+  commercialInvoiceNo: opt(40),
+  commercialInvoiceDate: z.coerce.date().optional(),
+  ewayBillNo: z.string().trim().regex(EWAY_RE, 'E-way bill no. must be 12 digits').optional().or(z.literal('').transform(() => undefined)),
+  salesmanId: z.string().optional(),
+  poNumber: opt(40),
+  projectCode: opt(40),
+  remarks: opt(500),
+  codAmount: z.coerce.number().min(0).max(10_000_000).optional(),
+  insuredValue: z.coerce.number().min(0).max(100_000_000).optional(),
+  pickupAt: z.coerce.date().optional(),
+  pickupRequestId: z.string().optional(),
+  alertEmails: z
+    .string()
+    .trim()
+    .max(500)
+    .transform((v, ctx) => {
+      if (!v) return undefined;
+      const r = parseEmailList(v);
+      if (!r.ok) {
+        ctx.addIssue({ code: 'custom', message: r.error });
+        return z.NEVER;
+      }
+      return r.emails.join(', ');
+    })
+    .optional(),
+};
 
 export const ShipmentFields = z.object({
   awbNo: z.string().trim().regex(/^[A-Za-z0-9-]{4,30}$/).optional(), // omit to auto-generate
@@ -45,12 +81,18 @@ export const ShipmentFields = z.object({
   paymentMode: z.enum(['CREDIT', 'CASH', 'TOPAY', 'WALLET']).default('CREDIT'),
   bookWithCarrier: z.boolean().optional(),
   salesBilling: z.lazy(() => SalesBillingSchema).optional(),
+  ...BookingHeader,
+  /** go ahead although the customer is over the credit / aging limit (customers set to "ask") */
+  confirmOverLimit: z.boolean().optional(),
+  /** save the shipper / consignee to the customer's address book under this code */
+  saveShipperAs: z.string().trim().min(1).max(20).optional(),
+  saveConsigneeAs: z.string().trim().min(1).max(20).optional(),
 });
 const hasWeight = (s: { boxes: unknown[]; actualWeight?: number }) => s.boxes.length > 0 || (s.actualWeight ?? 0) > 0;
 const weightMsg = { message: 'Enter weight or at least one box', path: ['actualWeight'] };
 export const CreateShipmentSchema = ShipmentFields.refine(hasWeight, weightMsg);
 /** What a customer can send from the portal: no customer, hub, AWB no., date, carrier push or payment mode. */
-export const PortalBookingSchema = ShipmentFields.omit({ customerId: true, hubId: true, awbNo: true, bookingDate: true, bookWithCarrier: true, paymentMode: true, salesBilling: true, addWeight: true, weightOverride: true }).refine(hasWeight, weightMsg);
+export const PortalBookingSchema = ShipmentFields.omit({ customerId: true, hubId: true, awbNo: true, bookingDate: true, bookWithCarrier: true, paymentMode: true, salesBilling: true, addWeight: true, weightOverride: true, companyId: true, forwardingNo2: true, forwardingNo3: true, mawbNo: true, salesmanId: true, confirmOverLimit: true }).refine(hasWeight, weightMsg);
 
 export type CreateShipmentInput = z.infer<typeof CreateShipmentSchema>;
 
@@ -73,6 +115,7 @@ export const UpdateShipmentSchema = z.object({
   currency: z.string().length(3).optional(),
   contents: z.string().trim().max(300).optional(),
   paymentMode: z.enum(['CREDIT', 'CASH', 'TOPAY', 'WALLET']).optional(),
+  ...BookingHeader,
 });
 export type UpdateShipmentInput = z.infer<typeof UpdateShipmentSchema>;
 

@@ -23,11 +23,11 @@ export class StorageService {
     return TYPES.find((t) => t.magic.every((b, i) => buf[i] === b));
   }
 
-  async save(folder: 'pod', buf: Buffer): Promise<string> {
+  async save(folder: 'pod' | 'kyc', buf: Buffer, allowed: string[] = ['jpg', 'png', 'pdf']): Promise<string> {
     if (!buf?.length) throw new BadRequestException('Empty file');
     if (buf.length > MAX_UPLOAD_BYTES) throw new BadRequestException('File is larger than 5 MB');
     const type = this.detect(buf);
-    if (!type) throw new BadRequestException('Only JPG, PNG or PDF files are allowed');
+    if (!type || !allowed.includes(type.ext)) throw new BadRequestException(`Only ${allowed.map((x) => x.toUpperCase()).join(', ')} files are allowed`);
     const name = `${folder}/${new Date().toISOString().slice(0, 7)}/${randomUUID()}.${type.ext}`;
     const full = join(this.root, name);
     await mkdir(join(full, '..'), { recursive: true });

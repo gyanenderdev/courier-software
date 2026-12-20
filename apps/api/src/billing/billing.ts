@@ -10,7 +10,7 @@ export const BillingSettingsSchema = z.object({
   /** Unpaid invoice older than this many days stops (or holds) new bookings; 0 = off. */
   agingLimitDays: z.coerce.number().int().min(0).max(365).default(0),
   /** What to do when credit limit or aging limit is crossed. */
-  limitAction: z.enum(['BLOCK', 'HOLD']).default('BLOCK'),
+  limitAction: z.enum(['BLOCK', 'HOLD', 'CONFIRM']).default('BLOCK'),
   /** Weekly outstanding statement email to the customer. */
   emailOutstanding: z.boolean().default(false),
 });
