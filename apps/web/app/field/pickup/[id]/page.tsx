@@ -4,7 +4,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useState } from 'react';
 import FieldShell, { useField } from '@/components/FieldShell';
 import Scanner, { canScan } from '@/components/Scanner';
-import { addressLine, mapsUrl, PICKUP_FAIL_REASONS, queue, telUrl } from '@/lib/field';
+import { addressLine, inr, mapsUrl, PICKUP_FAIL_REASONS, queue, queueCash, telUrl } from '@/lib/field';
 
 export default function FieldPickup() {
   const { id } = useParams<{ id: string }>();
@@ -17,6 +17,8 @@ export default function FieldPickup() {
   const [awb, setAwb] = useState('');
   const [awbs, setAwbs] = useState<string[]>([]);
   const [reason, setReason] = useState('');
+  const [cashAmt, setCashAmt] = useState('');
+  const [cashMode, setCashMode] = useState<'CASH' | 'UPI'>('CASH');
   const [scan, setScan] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -34,8 +36,11 @@ export default function FieldPickup() {
       ? { status: 'PICKED', awbNos: awbs, pieces: pieces ? Number(pieces) : undefined, weight: weight ? Number(weight) : undefined }
       : { status: 'FAILED', reason: reason.trim() };
     if (mode === 'failed' && body.reason!.length < 3) return setErr('Pick or type a reason');
+    const amount = Number(cashAmt || 0);
+    if (cashAmt && !(amount > 0)) return setErr('Enter a valid amount, or leave it empty');
     try {
       queue.add({ kind: 'pickup', ref: p.id, path: `/pickups/${p.id}/result`, body, label: `${p.pickupNo} ${mode === 'picked' ? 'picked' : 'not picked'}` });
+      if (mode === 'picked' && amount > 0) queueCash({ kind: 'PICKUP', mode: cashMode, amount, pickupId: p.id, awbNo: awbs[0] }, p.id, `${p.pickupNo} ${cashMode === 'UPI' ? 'UPI' : 'cash'} ${inr(amount)}`);
     } catch (e) {
       return setErr((e as Error).message);
     }
@@ -87,6 +92,13 @@ export default function FieldPickup() {
           </div>
           {scan && <Scanner onCode={addAwb} onClose={() => setScan(false)} />}
           <div className="f-chips">{awbs.map((a) => <button key={a} type="button" className="f-chip" onClick={() => setAwbs(awbs.filter((x) => x !== a))}>{a} ✕</button>)}</div>
+          <div className="f-cash">
+            <b>Cash / UPI taken (cash customer)</b>
+            <div className="f-row" style={{ gap: 8, marginTop: 6 }}>
+              <input inputMode="decimal" value={cashAmt} onChange={(e) => setCashAmt(e.target.value.replace(/[^\d.]/g, ''))} placeholder="Leave empty if none" aria-label="Amount taken" style={{ flex: 1 }} />
+              <div className="f-chips" style={{ margin: 0 }}>{(['CASH', 'UPI'] as const).map((m) => <button key={m} type="button" className={`f-chip ${cashMode === m ? 'on' : ''}`} onClick={() => setCashMode(m)}>{m === 'CASH' ? 'Cash' : 'UPI'}</button>)}</div>
+            </div>
+          </div>
           {err && <div className="f-err">{err}</div>}
           <div className="f-actions"><button className="f-btn" onClick={() => setMode(null)}>Back</button><button className="f-btn ok" onClick={save}>Save pickup</button></div>
         </div>

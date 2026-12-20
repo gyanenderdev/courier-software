@@ -44,6 +44,7 @@ const NAV: { group: string; items: { href: string; label: string; perm: string }
     { href: '/notes', label: 'Credit / debit notes', perm: 'accounts:view' },
     { href: '/purchase', label: 'Vendor bills', perm: 'purchase:view' },
     { href: '/vendor-payments', label: 'Vendor payments', perm: 'purchase:view' },
+    { href: '/field-cash', label: 'Field cash', perm: 'accounts:view' },
     { href: '/tally', label: 'Tally export', perm: 'accounts:export' },
     { href: '/tally/settings', label: 'Tally ledgers', perm: 'accounts:view' },
   ] },

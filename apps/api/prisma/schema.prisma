@@ -1208,3 +1208,54 @@ model TallyExport {
 
   @@index([companyId, createdAt])
 }
+
+// ---------- Field cash (money collected by pickup / delivery staff) ----------
+
+enum FieldCashKind {
+  TOPAY // freight collected on delivery of a to-pay AWB
+  PICKUP // cash taken from the shipper at pickup
+  OTHER
+}
+
+enum FieldCashMode {
+  CASH
+  UPI // paid straight to the company account; nothing to hand over
+}
+
+model FieldCash {
+  id         String        @id @default(cuid())
+  // Id made by the phone, so an entry re-sent after a network drop is saved once.
+  clientRef  String        @unique
+  userId     String
+  kind       FieldCashKind
+  mode       FieldCashMode @default(CASH)
+  amount     Decimal       @db.Decimal(12, 2)
+  awbNo      String?
+  pickupId   String?
+  drsItemId  String?
+  note       String?
+  handoverId String?
+  handover   CashHandover? @relation(fields: [handoverId], references: [id])
+  createdAt  DateTime      @default(now())
+
+  @@index([userId, createdAt])
+  @@index([handoverId])
+}
+
+model CashHandover {
+  id            String      @id @default(cuid())
+  handoverNo    String      @unique
+  userId        String
+  amount        Decimal     @db.Decimal(12, 2)
+  // PENDING until someone in the office counts it; SHORT when less was received.
+  status        String      @default("PENDING") // PENDING | RECEIVED | SHORT
+  receivedAmt   Decimal?    @db.Decimal(12, 2)
+  receivedById  String?
+  receivedAt    DateTime?
+  remarks       String?
+  createdAt     DateTime    @default(now())
+  entries       FieldCash[]
+
+  @@index([userId, createdAt])
+  @@index([status])
+}

@@ -2,6 +2,7 @@ import { Controller, Get, Injectable, Module } from '@nestjs/common';
 import { AuthUser, CurrentUser } from '../auth/decorators';
 import { hasPermission } from '../auth/permissions';
 import { PrismaService } from '../prisma/prisma.service';
+import { FieldCashController, FieldCashService } from './cash';
 
 /** Open work older than this is still shown; closed work only for today. */
 const LOOKBACK_DAYS = 7;
@@ -54,6 +55,9 @@ export class FieldService {
     ]);
     const pickups = sheets.flatMap((s) => s.pickups);
     const items = runs.flatMap((r) => r.items);
+    const cash = items.length ? await this.prisma.fieldCash.findMany({ where: { drsItemId: { in: items.map((i) => i.id) } }, select: { drsItemId: true, amount: true, mode: true } }) : [];
+    const cashBy = new Map(cash.map((c) => [c.drsItemId, { amount: c.amount, mode: c.mode }]));
+    const inHand = await this.prisma.fieldCash.aggregate({ where: { userId: user.id, mode: 'CASH', handoverId: null }, _sum: { amount: true } });
     return {
       user: { name: user.name, role: user.role },
       canPickup,
@@ -67,9 +71,10 @@ export class FieldService {
         delivered: items.filter((i) => i.result === 'DELIVERED').length,
         undelivered: items.filter((i) => i.result === 'UNDELIVERED').length,
         podMissing: items.filter((i) => i.result === 'DELIVERED' && !i.podPath).length,
+        cashInHand: inHand._sum.amount ?? 0,
       },
       sheets: sheets.map((s) => ({ id: s.id, sheetNo: s.sheetNo, date: s.date, hub: s.hub, pickups: s.pickups })),
-      runs: runs.map((r) => ({ id: r.id, drsNo: r.drsNo, date: r.date, vehicleNo: r.vehicleNo, hub: r.hub, items: r.items.map((i) => ({ ...i, hasPod: !!i.podPath, podPath: undefined })) })),
+      runs: runs.map((r) => ({ id: r.id, drsNo: r.drsNo, date: r.date, vehicleNo: r.vehicleNo, hub: r.hub, items: r.items.map((i) => ({ ...i, hasPod: !!i.podPath, podPath: undefined, cash: cashBy.get(i.id) ?? null })) })),
     };
   }
 }
@@ -84,5 +89,5 @@ export class FieldController {
   }
 }
 
-@Module({ providers: [FieldService], controllers: [FieldController] })
+@Module({ providers: [FieldService, FieldCashService], controllers: [FieldController, FieldCashController] })
 export class FieldModule {}
