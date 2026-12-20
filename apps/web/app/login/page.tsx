@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { FormEvent, useState } from 'react';
 import { ErrorBox, useAction } from '@/components/ui';
 import { api, session } from '@/lib/api';
+import { isFieldUser } from '@/lib/field';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -16,7 +17,7 @@ export default function LoginPage() {
     const r = await run(() => api('/auth/login', { body: { email, password } }));
     if (r) {
       session.set(r.accessToken, r.user);
-      router.replace(r.user.permissions?.includes('portal:use') ? '/portal' : '/');
+      router.replace(r.user.permissions?.includes('portal:use') ? '/portal' : isFieldUser(r.user.permissions ?? []) ? '/field' : '/');
     }
   }
 

@@ -244,6 +244,26 @@ Gateway → Import → Vouchers.
   vendor (Sundry Creditors) ledgers in Tally before the first voucher import.
 - Needs `accounts:export` to export, `accounts:update` to change names.
 
+## Phase 10: field app (pickup / delivery staff)
+
+A phone app at `/field`, installable from the browser ("Add to Home screen"),
+no Play Store needed. Pick Up Boy and Delivery Boy logins land there directly;
+staff with `drs:update` also see "Field app (phone)" in the menu.
+
+- **My work**: pickups on the person's open pickup sheets and AWBs on their
+  dispatched DRS (`GET /api/field/work`, always only their own), with counts.
+- **Pickup**: call / map, "Picked up" (pieces, weight, AWB numbers typed or
+  scanned with the camera where the phone's browser supports it) or "Could not
+  pick" with a reason.
+- **Delivery**: call / map, to-pay cash reminder, "Delivered" (receiver,
+  relation, POD photo from the camera, shrunk to about 1280 px before upload)
+  or "Not delivered" with a reason. Missing POD photos can be added later.
+- **No network**: the last work list stays on the phone and results (photos
+  too) are saved there and sent in order when the network is back. Anything
+  the office refuses is listed under "Saved on phone" to discard.
+- A service worker (`public/sw.js`) keeps the app screens for offline opening;
+  it never caches API data. The app needs HTTPS when deployed (camera, install).
+
 ## Carriers
 
 Every carrier is one class implementing `CarrierAdapter`
@@ -263,5 +283,5 @@ in the database or code; every API call is logged with secrets masked.
 
 ## Planned next
 
-Mobile app for pickup / delivery staff, live deploy, and
+Live deploy, and
 data migration from the ITD panel.
