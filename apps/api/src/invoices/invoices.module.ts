@@ -9,6 +9,7 @@ import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { computeGst } from '../rates/rate-engine';
 import { EInvoiceModule, EInvoiceService } from '../einvoice/einvoice.module';
+import { lockRows } from '../common/db';
 
 const PeriodSchema = z.object({
   customerId: z.string(),
@@ -77,7 +78,7 @@ export class InvoicesService {
       // Lock the rows so a parallel invoice can't take the same AWBs.
       const ids = (await tx.shipment.findMany({ where: this.unbilledWhere(p), select: { id: true } })).map((s) => s.id);
       if (!ids.length) throw new BadRequestException('No unbilled shipments in this period');
-      await tx.$executeRaw`SELECT 1 FROM "Shipment" WHERE "id" = ANY(${ids}) FOR UPDATE`;
+      await lockRows(tx, 'Shipment', ids);
       const ships = await tx.shipment.findMany({ where: { id: { in: ids }, invoiceId: null } });
       if (ships.length !== ids.length) throw new BadRequestException('Some shipments were just invoiced by someone else. Try again.');
       const zeroRated = ships.filter((s) => D(s.taxableAmount).lte(0)).map((s) => s.awbNo);
@@ -85,7 +86,7 @@ export class InvoicesService {
 
       const rows = await tx.$queryRaw<{ no: number }[]>`
         UPDATE "InvoiceSeries" SET "nextNo" = "nextNo" + 1 WHERE "id" = ${series.id} RETURNING "nextNo" - 1 AS no`;
-      const invoiceNo = series.prefix + String(rows[0].no).padStart(series.width, '0');
+      const invoiceNo = series.prefix + String(Number(rows[0].no)).padStart(series.width, '0');
       const t = this.totals(ships, gstRate, sameState);
       const inv = await tx.invoice.create({
         data: {

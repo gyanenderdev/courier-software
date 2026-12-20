@@ -11,6 +11,34 @@ more carriers can plug in later.
 | `apps/api` | Node.js 22, TypeScript, NestJS, PostgreSQL via Prisma, Zod validation, JWT auth |
 | `apps/web` | Next.js (React) admin panel |
 
+
+## Run it on your own computer (Windows, SQLite)
+
+For testing on one PC. No database server is needed: the data is kept in one file (`apps/api/local.db`), and carriers, SMS / WhatsApp / email, payments and e-invoice all run in test mode, so nothing leaves the computer.
+
+1. Install **Node.js LTS** (20 or newer) from https://nodejs.org (keep the default options).
+2. Get the code: on GitHub open the repository, **Code → Download ZIP**, and unzip it (for example to `C:\courier-software`). Or with Git: `git clone https://github.com/gyanenderdev/courier-software.git`.
+3. Double-click **`start-local.cmd`** in that folder.
+   - The first time it installs everything, creates the database with demo data and builds the screens. This takes 5–10 minutes.
+   - It then opens http://localhost:3000 in the browser. The admin email and password are shown in the window and saved in `LOCAL-LOGIN.txt`.
+4. Keep the black window open while you use the software. Close it (or press Ctrl+C) to stop.
+
+Next time, double-click `start-local.cmd` again: it starts in under a minute.
+
+Other commands (from a Command Prompt in the folder):
+
+| Command | What it does |
+|---|---|
+| `node scripts\local.mjs start` | Start (sets up first if needed) |
+| `node scripts\local.mjs setup` | Install again and rebuild after you download new code |
+| `node scripts\local.mjs reset` | Delete the local database and start fresh with demo data |
+
+Notes:
+- After downloading a newer version of the code, run `node scripts\local.mjs setup` once.
+- If port 3000 or 4000 is busy, close the other program using it and start again.
+- `apps\api\.env` holds the local settings (made on first run). It is never uploaded to GitHub.
+- The same tests run on SQLite and PostgreSQL in CI. The live server will use MS SQL Server (planned) or PostgreSQL.
+
 ## Run locally
 
 ```bash

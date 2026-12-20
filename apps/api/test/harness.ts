@@ -1,6 +1,7 @@
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { execSync } from 'node:child_process';
+import { rmSync } from 'node:fs';
 import { Client } from 'pg';
 import request from 'supertest';
 
@@ -19,15 +20,23 @@ export async function bootTestApp() {
   process.env.NOTIFY_WORKER = 'false';
   process.env.AUTO_INVOICE_WORKER = 'false';
   process.env.UPLOAD_DIR = process.env.UPLOAD_DIR ?? '/tmp/courier-test-uploads';
-  const dbName = new URL(DB).pathname.slice(1);
-  if (!dbName.endsWith('_test')) throw new Error(`TEST_DATABASE_URL must point at a *_test database (got ${dbName})`);
   const env = { ...process.env, DATABASE_URL: DB, SEED_ADMIN_EMAIL: 'admin@test.local', SEED_ADMIN_PASSWORD: 'admin-password-1' };
-  execSync('npx prisma migrate deploy', { env, stdio: 'pipe' });
-  const pg = new Client({ connectionString: DB });
-  await pg.connect();
-  const { rows } = await pg.query(`SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'`);
-  await pg.query(`TRUNCATE ${rows.map((r) => `"${r.tablename}"`).join(', ')} CASCADE`);
-  await pg.end();
+  if (DB.startsWith('file:')) {
+    // SQLite (local testing): a fresh file per run, tables from the schema
+    const file = DB.slice('file:'.length);
+    if (!/_test\.db$/.test(file)) throw new Error(`TEST_DATABASE_URL must point at a *_test.db file (got ${file})`);
+    rmSync(file, { force: true });
+    execSync('node prisma/sqlite-schema.mjs && npx prisma db push', { env, stdio: 'pipe' });
+  } else {
+    const dbName = new URL(DB).pathname.slice(1);
+    if (!dbName.endsWith('_test')) throw new Error(`TEST_DATABASE_URL must point at a *_test database (got ${dbName})`);
+    execSync('npx prisma migrate deploy', { env, stdio: 'pipe' });
+    const pg = new Client({ connectionString: DB });
+    await pg.connect();
+    const { rows } = await pg.query(`SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'`);
+    await pg.query(`TRUNCATE ${rows.map((r) => `"${r.tablename}"`).join(', ')} CASCADE`);
+    await pg.end();
+  }
   execSync('npx tsx prisma/seed.ts --demo', { env, stdio: 'pipe' });
 
   const { AppModule } = await import('../src/app.module');

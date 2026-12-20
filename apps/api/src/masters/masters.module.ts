@@ -5,6 +5,7 @@ import { AuthUser, CurrentUser, RequirePermission } from '../auth/decorators';
 import { ZodBody, ZodQuery } from '../common/zod';
 import { PageQuery, pageArgs } from '../common/pagination';
 import { PrismaService } from '../prisma/prisma.service';
+import { ci } from '../common/db';
 
 const code = z.string().trim().min(1).max(40).transform((s) => s.toUpperCase());
 const opt = z.string().trim().max(500).optional().nullable();
@@ -38,7 +39,7 @@ const FuelSchema = z.object({ vendorId: z.string(), percent: z.coerce.number().m
 
 function textFilter(q: string | undefined, fields: string[]) {
   if (!q) return {};
-  return { OR: fields.map((f) => ({ [f]: { contains: q, mode: 'insensitive' } })) };
+  return { OR: fields.map((f) => ({ [f]: { contains: q, ...ci() } })) };
 }
 function activeFilter(a?: string) {
   return a === undefined ? {} : { active: a === 'true' };

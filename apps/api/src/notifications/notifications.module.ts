@@ -10,6 +10,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { providersFromEnv, Provider, SendError } from './providers';
 import { isEmail, MAX_ATTEMPTS, normalizePhone, orderedParams, placeholders, render, RETRY_MINUTES } from './render';
 import { Channel, DEFAULT_TEMPLATES, EVENT_VARS, EVENTS, EventKey, Recipient, TRACKING_EVENTS } from './templates';
+import { ci, isSqlite, settingOn } from '../common/db';
 
 type Template = Prisma.NotificationTemplateGetPayload<object>;
 type Address = { name?: string; company?: string; phone?: string; email?: string; country?: string } | null;
@@ -76,7 +77,22 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
 
   /** Adds any missing default template; never overwrites staff edits. */
   ensureTemplates() {
-    return this.prisma.notificationTemplate.createMany({ data: DEFAULT_TEMPLATES.map((t) => ({ ...t, subject: t.subject ?? null })), skipDuplicates: true });
+    const data = DEFAULT_TEMPLATES.map((t) => ({ ...t, subject: t.subject ?? null }));
+    if (!isSqlite()) return this.prisma.notificationTemplate.createMany({ data, ...({ skipDuplicates: true } as object) });
+    return this.createMissing(data, async () => new Set((await this.prisma.notificationTemplate.findMany({ select: { event: true, channel: true, recipient: true } })).map((t) => `${t.event}|${t.channel}|${t.recipient}`)), (t) => `${t.event}|${t.channel}|${t.recipient}`, (d) => this.prisma.notificationTemplate.createMany({ data: d as any }));
+  }
+
+  /** createMany without the rows that already exist (SQLite has no skipDuplicates). */
+  private async createMissing<T>(data: T[], existing: () => Promise<Set<string>>, key: (t: T) => string, create: (d: T[]) => Promise<{ count: number }>) {
+    const have = await existing();
+    const seen = new Set<string>();
+    const fresh = data.filter((d) => {
+      const k = key(d);
+      if (have.has(k) || seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+    return fresh.length ? create(fresh) : { count: 0 };
   }
 
   async tick() {
@@ -217,7 +233,9 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
   private async fromOutstanding(since: Date, until: Date): Promise<Happening[]> {
     const run = weeklyMoment(since, until);
     if (!run) return [];
-    const customers = await this.prisma.customer.findMany({ where: { active: true, settings: { path: ['billing', 'emailOutstanding'], equals: true } }, select: this.customerSelect });
+    const customers = (
+      await this.prisma.customer.findMany({ where: { active: true, ...(isSqlite() ? {} : ({ settings: { path: ['billing', 'emailOutstanding'], equals: true } } as any)) }, select: { ...this.customerSelect, settings: true } })
+    ).filter((c) => settingOn(c.settings, ['billing', 'emailOutstanding']));
     if (!customers.length) return [];
     const open = (await invoiceOutstanding(this.prisma, { customerId: { in: customers.map((c) => c.id) } })).filter((i) => i.outstanding.gt(0));
     const fallback = await this.companyFallback();
@@ -315,7 +333,9 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       }
     }
     if (!rows.length) return 0;
-    return (await this.prisma.notification.createMany({ data: rows, skipDuplicates: true })).count;
+    if (!isSqlite()) return (await this.prisma.notification.createMany({ data: rows, ...({ skipDuplicates: true } as object) })).count;
+    const keys = rows.map((r) => r.dedupeKey);
+    return (await this.createMissing(rows, async () => new Set((await this.prisma.notification.findMany({ where: { dedupeKey: { in: keys } }, select: { dedupeKey: true } })).map((n) => n.dedupeKey)), (r) => r.dedupeKey, (d) => this.prisma.notification.createMany({ data: d }))).count;
   }
 
   // ---------- sending ----------
@@ -463,10 +483,10 @@ export class NotificationsController {
 
   @Get() @RequirePermission('notifications:view')
   async list(@ZodQuery(ListQuery) q: z.infer<typeof ListQuery>) {
-    const awbIds = q.q ? (await this.prisma.shipment.findMany({ where: { awbNo: { contains: q.q, mode: 'insensitive' } }, select: { id: true }, take: 50 })).map((s) => s.id) : [];
+    const awbIds = q.q ? (await this.prisma.shipment.findMany({ where: { awbNo: { contains: q.q, ...ci() } }, select: { id: true }, take: 50 })).map((s) => s.id) : [];
     const where: Prisma.NotificationWhereInput = {
       status: q.status, channel: q.channel, event: q.event, shipmentId: q.shipmentId, customerId: q.customerId,
-      OR: q.q ? [{ to: { contains: q.q, mode: 'insensitive' } }, { shipmentId: { in: awbIds } }] : undefined,
+      OR: q.q ? [{ to: { contains: q.q, ...ci() } }, { shipmentId: { in: awbIds } }] : undefined,
     };
     const [items, total] = await Promise.all([
       this.prisma.notification.findMany({ where, orderBy: { createdAt: 'desc' }, skip: (q.page - 1) * q.pageSize, take: q.pageSize }),

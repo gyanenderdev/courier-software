@@ -47,7 +47,7 @@ export class AuthGuard implements CanActivate {
       email: user.email,
       name: user.name,
       role: user.role.name,
-      permissions: user.role.permissions,
+      permissions: (user.role.permissions as string[]) ?? [],
       hubIds: user.hubs.map((h) => h.hubId),
       customerId: user.customerId,
     };

@@ -11,6 +11,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { istDay, istRange } from '../reports/aggregate';
 import { moveWallet, rechargeWallet } from './ledger';
 import { OnlinePaymentsController, OnlinePaymentsService, PaymentWebhookController, PortalTopupController } from './online';
+import { ci } from '../common/db';
 
 const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const StatementQuery = z.object({ from: Day.optional(), to: Day.optional() });
@@ -48,7 +49,7 @@ export class WalletService {
   async list(q: z.infer<typeof ListQuery>) {
     const where: Prisma.CustomerWhereInput = {
       ...(q.all === 'true' ? {} : { OR: [{ walletEnabled: true }, { walletTxns: { some: {} } }] }),
-      ...(q.q ? { AND: [{ OR: [{ code: { contains: q.q, mode: 'insensitive' } }, { name: { contains: q.q, mode: 'insensitive' } }] }] } : {}),
+      ...(q.q ? { AND: [{ OR: [{ code: { contains: q.q, ...ci() } }, { name: { contains: q.q, ...ci() } }] }] } : {}),
     };
     const rows = await this.prisma.customer.findMany({
       where, orderBy: { code: 'asc' }, take: 300,

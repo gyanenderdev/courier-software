@@ -15,6 +15,7 @@ import { RatesModule, RatesService } from '../rates/rates.module';
 import { PortalBookingSchema } from '../shipments/shipments.schemas';
 import { ShipmentsModule } from '../shipments/shipments.module';
 import { ShipmentsService } from '../shipments/shipments.service';
+import { ci, jsonNameContains } from '../common/db';
 
 /**
  * Customer portal API. Every route here is for a login tied to one customer
@@ -182,7 +183,7 @@ export class PortalController {
       status: q.status ? { in: q.status.split(',') as any } : undefined,
       bookingDate: q.from || q.to ? { gte: q.from, lte: q.to ? new Date(q.to.getTime() + 86_399_999) : undefined } : undefined,
       OR: q.q
-        ? [{ awbNo: { contains: q.q, mode: 'insensitive' } }, { referenceNo: { contains: q.q, mode: 'insensitive' } }, { consignee: { path: ['name'], string_contains: q.q } }]
+        ? [{ awbNo: { contains: q.q, ...ci() } }, { referenceNo: { contains: q.q, ...ci() } }, ...(jsonNameContains('consignee', q.q) as Prisma.ShipmentWhereInput[])]
         : undefined,
     };
     const [items, total] = await Promise.all([
