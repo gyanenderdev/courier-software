@@ -12,6 +12,7 @@ const NAV: { href: string; label: string; need?: string }[] = [
   { href: '/portal/book', label: 'Book shipment', need: 'allowBooking' },
   { href: '/portal/shipments', label: 'My shipments' },
   { href: '/portal/pickups', label: 'Pickups', need: 'allowPickupRequest' },
+  { href: '/portal/manifests', label: 'Handover manifests', need: 'allowBooking' },
   { href: '/portal/spot-rates', label: 'Spot rates', need: 'allowSpotRate' },
   { href: '/portal/invoices', label: 'Invoices & ledger', need: 'showInvoices' },
   { href: '/portal/reports', label: 'Reports' },
