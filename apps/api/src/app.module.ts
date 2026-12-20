@@ -14,6 +14,7 @@ import { PrismaModule } from './prisma/prisma.service';
 import { RatesModule } from './rates/rates.module';
 import { ShipmentsModule } from './shipments/shipments.module';
 import { AwbDocsModule } from './shipments/awb-docs.module';
+import { EInvoiceModule } from './einvoice/einvoice.module';
 import { TrackingModule } from './tracking/tracking.module';
 import { UsersModule } from './users/users.module';
 import { DrsModule } from './drs/drs.module';
@@ -41,7 +42,7 @@ class HealthController {
 }
 
 @Module({
-  imports: [PrismaModule, AuthModule, UsersModule, MastersModule, CarriersModule, RatesModule, ShipmentsModule, TrackingModule, ManifestsModule, InvoicesModule, StorageModule, PickupsModule, DrsModule, TransfersModule, AccountsModule, PurchaseModule, CrmModule, PortalModule, ReportsModule, NotificationsModule, CustomsModule, TallyModule, FieldModule, WalletModule, BillingModule, VendorCostModule, ChargesModule, WeightRulesModule, AddressBookModule, AwbDocsModule],
+  imports: [PrismaModule, AuthModule, UsersModule, MastersModule, CarriersModule, RatesModule, ShipmentsModule, TrackingModule, ManifestsModule, InvoicesModule, StorageModule, PickupsModule, DrsModule, TransfersModule, AccountsModule, PurchaseModule, CrmModule, PortalModule, ReportsModule, NotificationsModule, CustomsModule, TallyModule, FieldModule, WalletModule, BillingModule, VendorCostModule, ChargesModule, WeightRulesModule, AddressBookModule, AwbDocsModule, EInvoiceModule],
   controllers: [HealthController],
 })
 export class AppModule {}

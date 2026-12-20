@@ -359,3 +359,14 @@ in the database or code; every API call is logged with secrets masked.
 
 Live deploy, and
 data migration from the ITD panel.
+
+## Phase 18: GST e-invoicing (IRN)
+
+- **Settings per company** (`/einvoice/settings`): on/off, start date, auto-generate on save, 30-day rule (turnover 10 crore or more), company pincode and city.
+- **Which documents**: tax invoices and credit / debit notes to customers with a GSTIN (B2B), and foreign customers (export, with or without IGST). Customers without GSTIN (B2C) are skipped.
+- **IRP JSON v1.1** (`src/einvoice/irn-payload.ts`): courier SAC 996812, discount, non-taxable charges as other charges, notes refer to the original invoice. Checked before sending: GSTINs, 6-digit pincodes, document no. format (16 chars), totals, IGST vs CGST+SGST.
+- **Generate / cancel**: from the invoice page, the register (bulk) or automatically on save. Cancel only within 24 hours with reason code and remark. An invoice or note with a live IRN cannot be cancelled in the books until its IRN is cancelled; after 24 hours issue a credit note.
+- **Print**: QR code, IRN and ack no./date on the invoice.
+- **Register** (`/einvoice`): every invoice and note in a period with its IRN state (pending, failed with reason, generated, cancelled, not needed).
+- **Mode**: `EINVOICE_MODE=sandbox` (default) makes test IRNs locally and prints "SANDBOX IRN". `EINVOICE_MODE=gsp` is for the live IRP through a GSP; its login goes only in env (`EINVOICE_GSP_URL`, `EINVOICE_GSP_USER`, `EINVOICE_GSP_PASSWORD`, `EINVOICE_GSP_CLIENT_ID`, `EINVOICE_GSP_CLIENT_SECRET`). The GSP connector is written once the GSP and its API document are known.
+- New permission `invoice:einvoice` (Manager, Billing). Run `npx tsx prisma/seed.ts --sync-roles` after deploy.
