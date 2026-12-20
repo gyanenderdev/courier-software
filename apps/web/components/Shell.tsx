@@ -65,6 +65,8 @@ const NAV: { group: string; items: { href: string; label: string; perm: string }
   ] },
   { group: 'Masters', items: [
     { href: '/customers', label: 'Customers', perm: 'customers:view' },
+    { href: '/address-book', label: 'Address book', perm: 'awb:view' },
+    { href: '/pincodes', label: 'Pincodes', perm: 'hubs:view' },
     { href: '/services', label: 'Vendors & services', perm: 'services:view' },
     { href: '/users', label: 'Users & roles', perm: 'users:view' },
   ] },

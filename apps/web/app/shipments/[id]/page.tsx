@@ -158,6 +158,15 @@ function Detail() {
             <div>Hub</div><div>{s.hub?.name ?? '–'}</div>
             <div>Type / payment</div><div>{s.docType} · {s.paymentMode}</div>
             <div>Reference</div><div>{s.referenceNo ?? '–'}</div>
+            {s.poNumber && <><div>PO / project</div><div>{s.poNumber}{s.projectCode ? ` · ${s.projectCode}` : ''}</div></>}
+            {s.commercialInvoiceNo && <><div>Commercial invoice</div><div>{s.commercialInvoiceNo}{s.commercialInvoiceDate ? ` · ${fmt.date(s.commercialInvoiceDate)}` : ''}</div></>}
+            {s.ewayBillNo && <><div>E-way bill</div><div>{s.ewayBillNo}</div></>}
+            {(s.mawbNo || s.forwardingNo2 || s.forwardingNo3) && <><div>MAWB / fwd. 2, 3</div><div>{[s.mawbNo, s.forwardingNo2, s.forwardingNo3].filter(Boolean).join(' · ')}</div></>}
+            {(Number(s.codAmount) > 0 || Number(s.insuredValue) > 0) && <><div>COD / insured</div><div>{Number(s.codAmount) > 0 ? `COD ₹ ${fmt.money(s.codAmount)}` : ''}{Number(s.insuredValue) > 0 ? ` Insured ₹ ${fmt.money(s.insuredValue)}` : ''}</div></>}
+            {s.pickupAt && <><div>Pickup</div><div>{fmt.dateTime(s.pickupAt)}</div></>}
+            {s.isOda && <><div>Delivery area</div><div><span className="badge ON_HOLD">ODA</span> out of delivery area pincode</div></>}
+            {s.alertEmails && <><div>Alert emails</div><div>{s.alertEmails}</div></>}
+            {s.remarks && <><div>Remarks</div><div>{s.remarks}</div></>}
             <div>Pieces</div><div>{s.pieces}</div>
             <div>Weight</div><div>Actual {Number(s.actualWeight)} · Vol {Number(s.volumetricWeight)} · <b>Chargeable {Number(s.chargeableWeight)} kg</b></div>
             {s.inScannedAt && <><div>In-scan</div><div>{fmt.dateTime(s.inScannedAt)} {s.inScanWeight ? `(${Number(s.inScanWeight)} kg)` : ''}</div></>}
