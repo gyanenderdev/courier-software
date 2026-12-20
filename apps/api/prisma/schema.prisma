@@ -56,6 +56,7 @@ model Company {
 
 model Hub {
   id           String             @id @default(cuid())
+  customerManifests CustomerManifest[]
   code         String             @unique
   name         String
   city         String?
@@ -154,6 +155,7 @@ model UserHub {
 
 model Customer {
   id               String          @id @default(cuid())
+  incomingManifests CustomerManifest[]
   code             String          @unique
   name             String
   contactPerson    String?
@@ -590,6 +592,7 @@ model Shipment {
   cloneReason      String?
   drsItems         DrsItem[]
   transferItems    TransferItem[]
+  customerManifestItems CustomerManifestItem[]
   billLines        PurchaseBillLine[]
   tickets          Ticket[]
   customs          CustomsEntry?
@@ -1785,4 +1788,41 @@ model VendorComparison {
   createdAt   DateTime @default(now())
 
   @@index([kind, createdAt])
+}
+
+// ---------- Customer incoming transfer manifest (ITD) ----------
+// A customer hands over many AWBs at once: they make the manifest on the portal (or staff make it for them),
+// and the hub receives it by scanning each AWB, which in-scans the shipment.
+
+model CustomerManifest {
+  id           String                 @id @default(cuid())
+  manifestNo   String                 @unique
+  customerId   String
+  customer     Customer               @relation(fields: [customerId], references: [id])
+  hubId        String?
+  hub          Hub?                   @relation(fields: [hubId], references: [id])
+  manifestDate DateTime               @default(now())
+  status       String                 @default("SUBMITTED") // SUBMITTED | PARTIAL | RECEIVED | CANCELLED
+  bags         Int                    @default(0)
+  vehicleNo    String?
+  remarks      String?
+  createdById  String?
+  receivedAt   DateTime?
+  createdAt    DateTime               @default(now())
+  updatedAt    DateTime               @updatedAt
+  items        CustomerManifestItem[]
+
+  @@index([customerId, manifestDate])
+}
+
+model CustomerManifestItem {
+  id           String           @id @default(cuid())
+  manifestId   String
+  manifest     CustomerManifest @relation(fields: [manifestId], references: [id], onDelete: Cascade)
+  shipmentId   String
+  shipment     Shipment         @relation(fields: [shipmentId], references: [id])
+  receivedAt   DateTime?
+  receivedById String?
+
+  @@unique([manifestId, shipmentId])
 }

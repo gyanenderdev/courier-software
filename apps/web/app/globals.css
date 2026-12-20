@@ -511,3 +511,6 @@ a.button.primary { background: var(--brand); border-color: var(--brand); color: 
 .cust-head h1 { margin: 0; }
 .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin-bottom: 10px; }
 .filters label { min-width: 140px; }
+.badge.SUBMITTED { background: #e8f0fb; color: #2b5d9b; }
+.badge.PARTIAL { background: #fff1dc; color: var(--warn); }
+table.dense tr.ok td { background: #f2faf5; }

@@ -17,6 +17,7 @@ const NAV: { group: string; items: { href: string; label: string; perm: string }
     { href: '/shipments', label: 'All AWBs', perm: 'awb:view' },
     { href: '/inscan', label: 'In-scan', perm: 'awb:inscan' },
     { href: '/transfers', label: 'Hub transfers', perm: 'transfer:view' },
+    { href: '/customer-manifests', label: 'Customer incoming manifests', perm: 'transfer:view' },
     { href: '/bags', label: 'Bagging', perm: 'manifest:view' },
     { href: '/manifests', label: 'Manifests', perm: 'manifest:view' },
     { href: '/master-events', label: 'Master tracking events', perm: 'tracking:view' },
