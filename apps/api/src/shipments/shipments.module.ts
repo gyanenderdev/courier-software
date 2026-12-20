@@ -1,4 +1,6 @@
-import { Controller, Get, Module, Param, Patch, Post, Res } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Module, Param, Patch, Post, Res } from '@nestjs/common';
+import { csvCell, csvObjects } from '../common/csv';
+import { IMPORT_COLUMNS, IMPORT_SAMPLE, rowToBooking } from './import';
 import type { Response } from 'express';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, RequirePermission } from '../auth/decorators';
@@ -60,6 +62,55 @@ export class ShipmentsController {
       }),
     ]);
     return { total, page: q.page, pageSize: q.pageSize, items: items.map((s) => this.shipments.redact(s, user)) };
+  }
+
+  @Get('import/template')
+  @RequirePermission('awb:import')
+  template(@Res() res: Response) {
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="awb-import-template.csv"');
+    res.send('\uFEFF' + [IMPORT_COLUMNS.map((c) => c.replace('*', '')).map(csvCell).join(','), IMPORT_SAMPLE.map(csvCell).join(',')].join('\r\n'));
+  }
+
+  /**
+   * Bulk booking from CSV text (see the template). Each row is validated and
+   * booked on its own; the response says which rows failed and why.
+   */
+  @Post('import')
+  @RequirePermission('awb:import')
+  async import(@ZodBody(z.object({ csv: z.string().min(1).max(5_000_000), dryRun: z.boolean().default(false) })) b: { csv: string; dryRun: boolean }, @CurrentUser() user: AuthUser) {
+    const rows = csvObjects(b.csv);
+    if (!rows.length) throw new BadRequestException('CSV has no data rows');
+    if (rows.length > 1000) throw new BadRequestException('Max 1000 rows per import');
+    const [customers, services] = await Promise.all([
+      this.prisma.customer.findMany({ select: { id: true, code: true } }),
+      this.prisma.service.findMany({ select: { id: true, code: true } }),
+    ]);
+    const cust = new Map(customers.map((c) => [c.code, c.id]));
+    const svc = new Map(services.map((s) => [s.code, s.id]));
+    const results: { row: number; ok: boolean; awbNo?: string; error?: string }[] = [];
+    for (const [i, r] of rows.entries()) {
+      const row = i + 2; // header is row 1
+      try {
+        const { customerCode, serviceCode, body } = rowToBooking(r);
+        const customerId = cust.get(customerCode);
+        const serviceId = svc.get(serviceCode);
+        if (!customerId) throw new Error(`Unknown customer code "${customerCode}"`);
+        if (!serviceId) throw new Error(`Unknown service code "${serviceCode}"`);
+        const parsed = CreateShipmentSchema.safeParse({ ...body, customerId, serviceId });
+        if (!parsed.success) throw new Error(parsed.error.issues.map((x) => `${x.path.join('.')}: ${x.message}`).join('; '));
+        if (b.dryRun) {
+          results.push({ row, ok: true, awbNo: parsed.data.awbNo });
+          continue;
+        }
+        const s = await this.shipments.create(parsed.data, user);
+        results.push({ row, ok: true, awbNo: s.awbNo });
+      } catch (e) {
+        const msg = (e as any)?.response?.message ?? (e as Error).message;
+        results.push({ row, ok: false, error: Array.isArray(msg) ? msg.join('; ') : String(msg) });
+      }
+    }
+    return { total: rows.length, ok: results.filter((r) => r.ok).length, failed: results.filter((r) => !r.ok).length, dryRun: b.dryRun, results };
   }
 
   @Post()

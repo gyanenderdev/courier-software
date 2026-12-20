@@ -4,14 +4,11 @@
  * plus role checks. All tables of the *_test database are emptied at the start.
  */
 import { INestApplication } from '@nestjs/common';
-import { Test } from '@nestjs/testing';
-import { execSync } from 'node:child_process';
-import { Client } from 'pg';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { bootTestApp, TEST_DB } from './harness';
 
-const DB = process.env.TEST_DATABASE_URL;
-const run = DB ? describe : describe.skip;
+const run = TEST_DB ? describe : describe.skip;
 
 run('courier flow (e2e)', () => {
   let app: INestApplication;
@@ -23,35 +20,10 @@ run('courier flow (e2e)', () => {
     (http as any)[method](`/api${path}`).set('Authorization', `Bearer ${token}`);
 
   beforeAll(async () => {
-    process.env.DATABASE_URL = DB;
-    process.env.JWT_SECRET = 'test-secret-test-secret';
-    process.env.CARRIER_MOCK_ENABLED = 'true';
-    process.env.TRACKING_POLL_MINUTES = '0';
-    const env = { ...process.env, DATABASE_URL: DB, SEED_ADMIN_EMAIL: 'admin@test.local', SEED_ADMIN_PASSWORD: 'admin-password-1' };
-    // Safety: only ever wipe a database whose name ends in _test.
-    const dbName = new URL(DB!).pathname.slice(1);
-    if (!dbName.endsWith('_test')) throw new Error(`TEST_DATABASE_URL must point at a *_test database (got ${dbName})`);
-    execSync('npx prisma migrate deploy', { env, stdio: 'pipe' });
-    const pg = new Client({ connectionString: DB });
-    await pg.connect();
-    const { rows } = await pg.query(`SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'`);
-    await pg.query(`TRUNCATE ${rows.map((r) => `"${r.tablename}"`).join(', ')} CASCADE`);
-    await pg.end();
-    execSync('npx tsx prisma/seed.ts --demo', { env, stdio: 'pipe' });
-
-    const { AppModule } = await import('../src/app.module');
-    const { PrismaErrorFilter } = await import('../src/common/prisma-error.filter');
-    const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
-    app = mod.createNestApplication();
-    app.setGlobalPrefix('api');
-    app.useGlobalFilters(new PrismaErrorFilter());
-    await app.init();
-    http = request(app.getHttpServer()) as any;
-
-    const login = await http.post('/api/auth/login').send({ email: 'admin@test.local', password: 'admin-password-1' });
-    expect(login.status).toBe(201);
-    admin = login.body.accessToken;
-
+    const h = await bootTestApp();
+    app = h.app;
+    http = h.http as any;
+    admin = h.admin;
     const [customers, services, hubs, vendors, companies] = await Promise.all([
       api('get', '/customers'), api('get', '/services'), api('get', '/hubs'), api('get', '/vendors'), api('get', '/companies'),
     ]);

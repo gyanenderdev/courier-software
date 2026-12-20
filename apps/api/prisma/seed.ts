@@ -4,6 +4,7 @@
  *
  *   SEED_ADMIN_EMAIL=you@company.com SEED_ADMIN_PASSWORD='...' npm run db:seed
  *   npm run db:seed -- --demo
+ *   npm run db:seed -- --sync-roles   (after an upgrade that adds permissions)
  */
 import 'dotenv/config';
 import { PrismaPg } from '@prisma/adapter-pg';
@@ -20,6 +21,19 @@ async function main() {
       create: { name, description: r.description, permissions: r.permissions, system: true },
       update: {}, // never overwrite roles edited in the app
     });
+  }
+  // After an upgrade adds new permissions: `npm run db:seed -- --sync-roles`
+  // adds the missing default permissions to the built-in roles (never removes any).
+  if (process.argv.includes('--sync-roles')) {
+    for (const [name, r] of Object.entries(DEFAULT_ROLES)) {
+      const role = await prisma.role.findUnique({ where: { name } });
+      if (!role?.system) continue;
+      const missing = r.permissions.filter((p) => !role.permissions.includes(p));
+      if (missing.length) {
+        await prisma.role.update({ where: { id: role.id }, data: { permissions: [...role.permissions, ...missing] } });
+        console.log(`${name}: +${missing.length} permissions`);
+      }
+    }
   }
   console.log(`Roles: ${Object.keys(DEFAULT_ROLES).length}`);
 
@@ -52,6 +66,7 @@ async function demo() {
     update: {},
   });
   const hub = await prisma.hub.upsert({ where: { code: 'DEL' }, create: { code: 'DEL', name: 'Delhi Hub', city: 'New Delhi' }, update: {} });
+  await prisma.hub.upsert({ where: { code: 'BOM' }, create: { code: 'BOM', name: 'Mumbai Hub', city: 'Mumbai' }, update: {} });
   const vendors = [
     { code: 'HPL', name: 'HPL Logistics', carrierCode: 'hpl' },
     { code: 'SKYNET', name: 'Skynet Worldwide', carrierCode: 'skynet' },
