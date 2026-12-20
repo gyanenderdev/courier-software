@@ -87,7 +87,7 @@ export class PortalService {
   async customer(user: AuthUser) {
     const c = await this.prisma.customer.findUnique({
       where: { id: user.customerId! },
-      select: { id: true, code: true, name: true, contactPerson: true, email: true, phone: true, address: true, city: true, state: true, pincode: true, country: true, gstin: true, creditLimit: true, settings: true, active: true },
+      select: { id: true, code: true, name: true, contactPerson: true, email: true, phone: true, address: true, city: true, state: true, pincode: true, country: true, gstin: true, creditLimit: true, walletEnabled: true, walletBalance: true, walletLowAlert: true, settings: true, active: true },
     });
     if (!c || !c.active) throw new ForbiddenException('Your account is inactive. Please contact us.');
     return c;

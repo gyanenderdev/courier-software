@@ -39,7 +39,7 @@ export const ShipmentFields = z.object({
   declaredValue: z.coerce.number().min(0).default(0),
   currency: z.string().length(3).default('INR'),
   contents: z.string().trim().max(300).optional(),
-  paymentMode: z.enum(['CREDIT', 'CASH', 'TOPAY']).default('CREDIT'),
+  paymentMode: z.enum(['CREDIT', 'CASH', 'TOPAY', 'WALLET']).default('CREDIT'),
   bookWithCarrier: z.boolean().optional(),
 });
 const hasWeight = (s: { boxes: unknown[]; actualWeight?: number }) => s.boxes.length > 0 || (s.actualWeight ?? 0) > 0;
@@ -64,7 +64,7 @@ export const UpdateShipmentSchema = z.object({
   declaredValue: z.coerce.number().min(0).optional(),
   currency: z.string().length(3).optional(),
   contents: z.string().trim().max(300).optional(),
-  paymentMode: z.enum(['CREDIT', 'CASH', 'TOPAY']).optional(),
+  paymentMode: z.enum(['CREDIT', 'CASH', 'TOPAY', 'WALLET']).optional(),
 });
 export type UpdateShipmentInput = z.infer<typeof UpdateShipmentSchema>;
 

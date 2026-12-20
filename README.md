@@ -264,6 +264,16 @@ staff with `drs:update` also see "Field app (phone)" in the menu.
 - A service worker (`public/sw.js`) keeps the app screens for offline opening;
   it never caches API data. The app needs HTTPS when deployed (camera, install).
 
+## Phase 11: prepaid wallet
+
+- Switch on per customer (Accounts → Prepaid wallets, `accounts:update`) with a low-balance alert level.
+- **Recharge** (`accounts:create`): adds to the balance and is also saved as an on-account receipt (`RC/...`), so the ledger, outstanding and Tally see the money. Cancelling that receipt takes the amount back out of the wallet.
+- **Bookings:** for a wallet customer a normal (CREDIT) booking from staff, portal or bulk import becomes `WALLET` and is paid at booking (taxable + GST). Not enough balance = booking refused, unless the user has `accounts:credit_override`. Re-weigh / re-price charges or refunds the difference; cancel refunds it all. TO-PAY and CASH bookings are not touched. Wallet AWBs are still invoiced as usual for GST; allocate the recharge receipts against those invoices.
+- **Corrections** (`accounts:update`) need a reason. Every change is a `WalletTxn` with the balance after it.
+- **Alert:** `WALLET_LOW` when a debit takes the balance below the alert level (email on by default; SMS / WhatsApp texts ready, off until provider templates are approved).
+- **Portal:** wallet card on the dashboard (red when low) and `/portal/wallet` statement with CSV.
+- API: `GET /wallets`, `GET /wallets/:customerId`, `GET /wallets/:customerId/statement.csv`, `PUT /wallets/:customerId/settings`, `POST /wallets/:customerId/recharge`, `POST /wallets/:customerId/adjust`, `GET /portal/wallet`, `GET /portal/wallet/statement.csv`.
+
 ## Carriers
 
 Every carrier is one class implementing `CarrierAdapter`

@@ -92,6 +92,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       ['invoice', (a, b) => this.fromInvoices(a, b)],
       ['receipt', (a, b) => this.fromReceipts(a, b)],
       ['ticket', (a, b) => this.fromTickets(a, b)],
+      ['wallet', (a, b) => this.fromWallet(a, b)],
     ];
     const templates = await this.prisma.notificationTemplate.findMany({ where: { active: true } });
     let queued = 0;
@@ -180,6 +181,20 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
         receiptNo: r.receiptNo, date: istDate(r.receiptDate), amount: money(r.amount).toFixed(2), tds: money(r.tdsAmount).toFixed(2), mode: r.mode, reference: r.reference ?? '',
         customerName: r.customer.name, companyName: r.company.name,
       },
+    }));
+  }
+
+  private async fromWallet(since: Date, until: Date): Promise<Happening[]> {
+    const list = await this.prisma.walletTxn.findMany({
+      where: { createdAt: { gt: since, lte: until }, lowAlert: true },
+      select: { id: true, awbNo: true, balanceAfter: true, customer: { select: { ...this.customerSelect, walletLowAlert: true } } },
+    });
+    const fallback = list.some((t) => !t.customer.billingCompany) ? await this.companyFallback() : '';
+    return list.map((t) => ({
+      event: 'WALLET_LOW' as const,
+      key: `WALLET_LOW:${t.id}`,
+      customer: t.customer,
+      vars: { balance: money(t.balanceAfter).toFixed(2), lowAlert: money(t.customer.walletLowAlert).toFixed(2), awbNo: t.awbNo ?? '', customerName: t.customer.name, companyName: t.customer.billingCompany?.name ?? fallback },
     }));
   }
 
