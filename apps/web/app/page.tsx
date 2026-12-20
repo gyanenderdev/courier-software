@@ -10,7 +10,7 @@ const STATUSES = ['BOOKED', 'IN_SCANNED', 'BAGGED', 'MANIFESTED', 'IN_TRANSIT', 
 function Count({ status }: { status: string }) {
   const { data } = useApi<{ total: number }>(`/shipments?status=${status}&pageSize=1`);
   return (
-    <Link href={`/shipments?status=${status}`} className="panel" style={{ display: 'block', margin: 0 }}>
+    <Link href={`/shipments?status=${status}`} className={`panel tile ${status}`} style={{ display: 'block', margin: 0 }}>
       <div className="muted">{status.replace(/_/g, ' ')}</div>
       <div className="stat">{data?.total ?? '–'}</div>
     </Link>
@@ -25,7 +25,7 @@ export default function Dashboard() {
     <Shell title="Dashboard">
       <h1>Dashboard</h1>
       <div className="grid4" style={{ marginBottom: 16 }}>
-        <div className="panel" style={{ margin: 0 }}>
+        <div className="panel tile TODAY" style={{ margin: 0 }}>
           <div className="muted">Booked today</div>
           <div className="stat">{todays.data?.total ?? '–'}</div>
         </div>

@@ -14,6 +14,8 @@ import { DrsModule } from './drs/drs.module';
 import { PickupsModule } from './pickups/pickups.module';
 import { StorageModule } from './storage/storage.service';
 import { TransfersModule } from './transfers/transfers.module';
+import { AccountsModule } from './accounts/accounts.module';
+import { PurchaseModule } from './accounts/purchase.module';
 
 @Controller()
 class HealthController {
@@ -25,7 +27,7 @@ class HealthController {
 }
 
 @Module({
-  imports: [PrismaModule, AuthModule, UsersModule, MastersModule, CarriersModule, RatesModule, ShipmentsModule, TrackingModule, ManifestsModule, InvoicesModule, StorageModule, PickupsModule, DrsModule, TransfersModule],
+  imports: [PrismaModule, AuthModule, UsersModule, MastersModule, CarriersModule, RatesModule, ShipmentsModule, TrackingModule, ManifestsModule, InvoicesModule, StorageModule, PickupsModule, DrsModule, TransfersModule, AccountsModule, PurchaseModule],
   controllers: [HealthController],
 })
 export class AppModule {}

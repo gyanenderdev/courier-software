@@ -26,21 +26,39 @@ export default function InvoicePage() {
         )}
       </div>
       <ErrorBox error={act.error} />
-      <div className="grid2">
-        <div className="panel kv">
-          <div>Customer</div><div>{inv.customer.code} · {inv.customer.name}</div>
-          <div>Billed by</div><div>{inv.company.name}</div>
-          <div>Date</div><div>{fmt.date(inv.invoiceDate)}</div>
-          <div>Period</div><div>{fmt.date(inv.periodFrom)} – {fmt.date(inv.periodTo)}</div>
-        </div>
-        <div className="panel kv">
-          <div>Freight</div><div>{fmt.money(inv.freight)}</div>
-          <div>Fuel surcharge</div><div>{fmt.money(inv.fuelSurcharge)}</div>
-          <div>Other charges</div><div>{fmt.money(inv.otherCharges)}</div>
-          <div>Taxable</div><div>{fmt.money(inv.taxableAmount)}</div>
-          {Number(inv.igst) > 0 ? <><div>IGST {Number(inv.gstRate)}%</div><div>{fmt.money(inv.igst)}</div></> : <><div>CGST + SGST</div><div>{fmt.money(inv.cgst)} + {fmt.money(inv.sgst)}</div></>}
-          <div><b>Total</b></div><div><b>₹ {fmt.money(inv.total)}</b></div>
-        </div>
+      <div className="panel inv-head">
+        <section>
+          <div className="inv-label">Bill to</div>
+          <div className="inv-name">{inv.customer.name}</div>
+          <div className="muted">Code {inv.customer.code}</div>
+          {(inv.customer.city || inv.customer.state) && <div>{[inv.customer.city, inv.customer.state].filter(Boolean).join(', ')}</div>}
+          <div>GSTIN <span className="mono">{inv.customer.gstin || '–'}</span></div>
+        </section>
+        <section>
+          <div className="inv-label">Invoice details</div>
+          <dl className="inv-dl">
+            <dt>Invoice no.</dt><dd className="mono">{inv.invoiceNo}</dd>
+            <dt>Invoice date</dt><dd>{fmt.date(inv.invoiceDate)}</dd>
+            <dt>Billing period</dt><dd>{fmt.date(inv.periodFrom)} – {fmt.date(inv.periodTo)}</dd>
+            <dt>Billed by</dt><dd>{inv.company.name}</dd>
+            <dt>AWBs</dt><dd>{inv.shipments.length}</dd>
+          </dl>
+        </section>
+        <section className="inv-sum">
+          <div className="inv-label">Amount</div>
+          <dl className="inv-dl num">
+            <dt>Freight</dt><dd>{fmt.money(inv.freight)}</dd>
+            <dt>Fuel surcharge</dt><dd>{fmt.money(inv.fuelSurcharge)}</dd>
+            <dt>Other charges</dt><dd>{fmt.money(inv.otherCharges)}</dd>
+            <dt className="sub">Taxable value</dt><dd className="sub">{fmt.money(inv.taxableAmount)}</dd>
+            {Number(inv.igst) > 0 ? (
+              <><dt>IGST @ {Number(inv.gstRate)}%</dt><dd>{fmt.money(inv.igst)}</dd></>
+            ) : (
+              <><dt>CGST @ {Number(inv.gstRate) / 2}%</dt><dd>{fmt.money(inv.cgst)}</dd><dt>SGST @ {Number(inv.gstRate) / 2}%</dt><dd>{fmt.money(inv.sgst)}</dd></>
+            )}
+          </dl>
+          <div className="inv-total"><span>Total</span><span>₹ {fmt.money(inv.total)}</span></div>
+        </section>
       </div>
       <div className="panel">
         <table>

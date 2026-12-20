@@ -82,6 +82,29 @@ that database first).
 After upgrading an existing database, run `npm run db:seed -- --sync-roles`
 to give the built-in roles the new permissions (it only adds, never removes).
 
+## Phase 3: accounts
+
+- **Receipts**: money received from a customer, with TDS, split across invoices
+  (or left on account). Numbered `RC/<company>/00001`. Cancel = cheque bounce.
+- **Credit / debit notes**: GST notes `CN/<company>/…`, `DN/<company>/…`. A note
+  against an invoice follows that invoice's CGST+SGST or IGST and can't exceed
+  what is still open on it.
+- **Ledger and outstanding**: customer statement with opening/closing balance
+  and CSV export; outstanding with 0-30 / 31-60 / 61-90 / 90+ ageing, unbilled
+  AWB value and exposure against the credit limit.
+- **Credit limit**: a CREDIT booking that would take outstanding + unbilled over
+  the customer's limit is refused, unless the user has `accounts:credit_override`
+  (Director/Manager). Limit 0 means no limit.
+- **Vendor bills**: enter the aggregator's bill with AWB-wise lines (paste or
+  upload CSV `awb,weight,amount`; AWB or forwarding no. both match). The
+  reconciliation shows MATCHED / HIGHER / LOWER / NOT_FOUND / DUPLICATE per line,
+  the total over-billed, and our AWBs in the period the vendor hasn't billed.
+- **Vendor payments** and vendor statement (what we owe).
+- An invoice with receipts or notes against it can't be cancelled until those are.
+
+New permission modules `accounts` and `purchase`; on an existing database run
+`npm run db:seed -- --sync-roles` once.
+
 ## Carriers
 
 Every carrier is one class implementing `CarrierAdapter`
@@ -101,6 +124,6 @@ in the database or code; every API call is logged with secrets masked.
 
 ## Planned next
 
-Customer portal, receipts / ledger / credit notes / vendor
-reconciliation, reports, SMS / WhatsApp / email, customs (CSB / EDI), Tally,
-credit-limit enforcement, and data migration from the ITD panel.
+CRM (complaint tickets, sales inquiries, follow-ups, staff tasks), reports,
+customer portal, SMS / WhatsApp / email, customs (CSB / EDI), Tally export, and
+data migration from the ITD panel.

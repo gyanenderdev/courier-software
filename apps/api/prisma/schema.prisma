@@ -35,6 +35,10 @@ model Company {
   customers Customer[]
   invoices  Invoice[]
   series    InvoiceSeries[]
+  receipts  Receipt[]
+  notes     CustomerNote[]
+  bills     PurchaseBill[]
+  vendorPayments VendorPayment[]
 }
 
 model Hub {
@@ -130,6 +134,8 @@ model Customer {
   invoices         Invoice[]
   users            User[]
   pickups          PickupRequest[]
+  receipts         Receipt[]
+  notes            CustomerNote[]
 }
 
 // A vendor is who actually moves the parcel: an aggregator (HPL, Skynet,
@@ -147,6 +153,8 @@ model Vendor {
   contracts   RateContract[]
   manifests   Manifest[]
   fuel        FuelSurcharge[]
+  bills       PurchaseBill[]
+  payments    VendorPayment[]
 }
 
 model Service {
@@ -360,6 +368,7 @@ model Shipment {
   carrierLogs      CarrierLog[]
   drsItems         DrsItem[]
   transferItems    TransferItem[]
+  billLines        PurchaseBillLine[]
 
   @@index([customerId, bookingDate])
   @@index([status])
@@ -526,6 +535,8 @@ model Invoice {
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
   shipments     Shipment[]
+  allocations   ReceiptAllocation[]
+  notes         CustomerNote[]
 }
 
 // ---------------------------------------------------------------------------
@@ -681,4 +692,144 @@ model TransferItem {
   receivedById String?
 
   @@unique([transferId, shipmentId])
+}
+
+// ---------- Phase 3: accounts ----------
+
+enum PaymentMode {
+  CASH
+  CHEQUE
+  NEFT
+  UPI
+  CARD
+  OTHER
+}
+
+enum EntryStatus {
+  ACTIVE
+  CANCELLED
+}
+
+/// Money received from a customer, optionally split across invoices.
+model Receipt {
+  id          String              @id @default(cuid())
+  receiptNo   String              @unique
+  receiptDate DateTime
+  companyId   String
+  company     Company             @relation(fields: [companyId], references: [id])
+  customerId  String
+  customer    Customer            @relation(fields: [customerId], references: [id])
+  amount      Decimal             @db.Decimal(12, 2) // money actually received
+  tdsAmount   Decimal             @default(0) @db.Decimal(12, 2) // TDS deducted by the customer
+  mode        PaymentMode
+  reference   String? // cheque / UTR no.
+  notes       String?
+  status      EntryStatus         @default(ACTIVE)
+  createdById String?
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+  allocations ReceiptAllocation[]
+
+  @@index([customerId, receiptDate])
+}
+
+model ReceiptAllocation {
+  id        String  @id @default(cuid())
+  receiptId String
+  receipt   Receipt @relation(fields: [receiptId], references: [id], onDelete: Cascade)
+  invoiceId String
+  invoice   Invoice @relation(fields: [invoiceId], references: [id])
+  amount    Decimal @db.Decimal(12, 2) // includes TDS share
+
+  @@unique([receiptId, invoiceId])
+}
+
+enum NoteKind {
+  CREDIT
+  DEBIT
+}
+
+/// GST credit / debit note to a customer (rate correction, discount, extra charge).
+model CustomerNote {
+  id            String      @id @default(cuid())
+  noteNo        String      @unique
+  kind          NoteKind
+  noteDate      DateTime
+  companyId     String
+  company       Company     @relation(fields: [companyId], references: [id])
+  customerId    String
+  customer      Customer    @relation(fields: [customerId], references: [id])
+  invoiceId     String?
+  invoice       Invoice?    @relation(fields: [invoiceId], references: [id])
+  reason        String
+  taxableAmount Decimal     @db.Decimal(12, 2)
+  gstRate       Decimal     @db.Decimal(5, 2)
+  cgst          Decimal     @db.Decimal(12, 2)
+  sgst          Decimal     @db.Decimal(12, 2)
+  igst          Decimal     @db.Decimal(12, 2)
+  total         Decimal     @db.Decimal(12, 2)
+  status        EntryStatus @default(ACTIVE)
+  createdById   String?
+  createdAt     DateTime    @default(now())
+
+  @@index([customerId, noteDate])
+}
+
+/// A vendor's (aggregator's) bill, entered by us, with AWB-wise lines for reconciliation.
+model PurchaseBill {
+  id            String             @id @default(cuid())
+  vendorId      String
+  vendor        Vendor             @relation(fields: [vendorId], references: [id])
+  companyId     String
+  company       Company            @relation(fields: [companyId], references: [id])
+  billNo        String // vendor's own number
+  billDate      DateTime
+  periodFrom    DateTime?
+  periodTo      DateTime?
+  taxableAmount Decimal            @db.Decimal(12, 2)
+  gstAmount     Decimal            @db.Decimal(12, 2)
+  total         Decimal            @db.Decimal(12, 2)
+  notes         String?
+  status        EntryStatus        @default(ACTIVE)
+  createdById   String?
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+  lines         PurchaseBillLine[]
+
+  @@unique([vendorId, billNo])
+  @@index([vendorId, billDate])
+}
+
+model PurchaseBillLine {
+  id             String       @id @default(cuid())
+  billId         String
+  bill           PurchaseBill @relation(fields: [billId], references: [id], onDelete: Cascade)
+  ref            String // AWB or forwarding no. as printed on the vendor bill
+  shipmentId     String?
+  shipment       Shipment?    @relation(fields: [shipmentId], references: [id])
+  billedWeight   Decimal?     @db.Decimal(10, 3)
+  billedAmount   Decimal      @db.Decimal(12, 2)
+  expectedAmount Decimal?     @db.Decimal(12, 2) // our purchaseAmount at the time of entry
+
+  @@index([shipmentId])
+}
+
+model VendorPayment {
+  id          String      @id @default(cuid())
+  paymentNo   String      @unique
+  paymentDate DateTime
+  vendorId    String
+  vendor      Vendor      @relation(fields: [vendorId], references: [id])
+  companyId   String
+  company     Company     @relation(fields: [companyId], references: [id])
+  amount      Decimal     @db.Decimal(12, 2)
+  tdsAmount   Decimal     @default(0) @db.Decimal(12, 2)
+  mode        PaymentMode
+  reference   String?
+  notes       String?
+  status      EntryStatus @default(ACTIVE)
+  createdById String?
+  createdAt   DateTime    @default(now())
+
+  @@index([vendorId, paymentDate])
 }

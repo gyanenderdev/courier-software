@@ -118,6 +118,11 @@ export class InvoicesService {
   async cancel(id: string, reason: string, user: AuthUser) {
     const inv = await this.get(id);
     if (inv.status === 'CANCELLED') throw new BadRequestException('Already cancelled');
+    const [paid, notes] = await Promise.all([
+      this.prisma.receiptAllocation.count({ where: { invoiceId: inv.id, receipt: { status: 'ACTIVE' } } }),
+      this.prisma.customerNote.count({ where: { invoiceId: inv.id, status: 'ACTIVE' } }),
+    ]);
+    if (paid || notes) throw new BadRequestException('Receipts or credit/debit notes are linked to this invoice. Cancel those first.');
     await this.prisma.$transaction([
       this.prisma.shipment.updateMany({ where: { invoiceId: inv.id }, data: { invoiceId: null } }),
       // Number is kept (no gaps in GST series); the invoice stays as CANCELLED.
