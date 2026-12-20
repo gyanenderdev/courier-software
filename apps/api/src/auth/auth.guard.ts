@@ -3,7 +3,7 @@ import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthUser, PERMISSION_KEY, PUBLIC_KEY } from './decorators';
-import { hasPermission } from './permissions';
+import { effectivePermissions, hasPermission } from './permissions';
 
 /**
  * Global guard: every route needs a valid bearer token unless marked @Public(),
@@ -41,15 +41,17 @@ export class AuthGuard implements CanActivate {
     });
     if (!user || !user.active) throw new UnauthorizedException('User is disabled');
     if (user.validTill && user.validTill < new Date()) throw new UnauthorizedException('Login validity expired');
+    if (user.onLeave) throw new UnauthorizedException('User is marked on leave');
 
     const authUser: AuthUser = {
       id: user.id,
       email: user.email,
       name: user.name,
       role: user.role.name,
-      permissions: (user.role.permissions as string[]) ?? [],
+      permissions: effectivePermissions(user.role.permissions, user.extraPermissions, user.deniedPermissions),
       hubIds: user.hubs.map((h) => h.hubId),
       customerId: user.customerId,
+      serviceModes: (user.awbServiceTypes as string[]) ?? [],
     };
     req.user = authUser;
 

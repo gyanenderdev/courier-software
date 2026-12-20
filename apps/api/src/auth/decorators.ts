@@ -17,6 +17,8 @@ export interface AuthUser {
   permissions: string[];
   hubIds: string[];
   customerId: string | null;
+  /** service modes (AIR / SURFACE / OCEAN) this user may book; empty or missing = all */
+  serviceModes?: string[];
 }
 
 export const CurrentUser = createParamDecorator((_: unknown, ctx: ExecutionContext): AuthUser => {

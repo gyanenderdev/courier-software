@@ -67,6 +67,20 @@ export function hasPermission(granted: readonly string[], required: string): boo
   return granted.includes(`${mod}:*`);
 }
 
+/**
+ * What a user may do: their role's rights plus the ones ticked on the user, minus the ones
+ * unticked on the user. Superadmin ("*") keeps everything.
+ */
+export function effectivePermissions(role: unknown, extra: unknown, denied: unknown): string[] {
+  const r = (Array.isArray(role) ? role : []) as string[];
+  const add = (Array.isArray(extra) ? extra : []) as string[];
+  const deny = new Set((Array.isArray(denied) ? denied : []) as string[]);
+  if (r.includes('*')) return ['*'];
+  if (!deny.size) return [...new Set([...r, ...add])];
+  const expanded = allPermissionKeys().filter((k) => hasPermission(r, k));
+  return [...new Set([...expanded, ...r.filter((k) => !k.endsWith(':*')), ...add])].filter((k) => !deny.has(k));
+}
+
 const crud = (m: Module, actions: Action[] = ['create', 'update', 'view']) => actions.map((a) => `${m}:${a}`);
 const view = (...ms: Module[]) => ms.map((m) => `${m}:view`);
 

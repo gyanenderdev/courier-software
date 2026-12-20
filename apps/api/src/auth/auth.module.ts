@@ -7,7 +7,7 @@ import { ZodBody } from '../common/zod';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthGuard } from './auth.guard';
 import { AuthUser, CurrentUser, Public } from './decorators';
-import { allPermissionKeys, SPECIAL_PERMISSIONS } from './permissions';
+import { ACTIONS, allPermissionKeys, effectivePermissions, MODULES, SPECIAL_PERMISSIONS } from './permissions';
 
 const LoginSchema = z.object({ email: z.string().email(), password: z.string().min(1) });
 
@@ -24,12 +24,17 @@ export class AuthService {
     const ok = user ? await bcrypt.compare(password, user.passwordHash) : false;
     if (!user || !ok || !user.active) throw new UnauthorizedException('Invalid email or password');
     if (user.validTill && user.validTill < new Date()) throw new UnauthorizedException('Login validity expired');
+    if (user.onLeave) throw new UnauthorizedException('This user is marked on leave');
     await this.prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
     const accessToken = await this.jwt.signAsync({ sub: user.id });
     return {
       accessToken,
-      user: { id: user.id, name: user.name, email: user.email, role: user.role.name, permissions: user.role.permissions },
+      user: { id: user.id, name: user.name, email: user.email, role: user.role.name, permissions: effectivePermissions(user.role.permissions, user.extraPermissions, user.deniedPermissions) },
     };
+  }
+
+  async logout(userId: string) {
+    await this.prisma.user.update({ where: { id: userId }, data: { lastLogoutAt: new Date() } });
   }
 }
 
@@ -43,6 +48,13 @@ export class AuthController {
     return this.auth.login(body.email, body.password);
   }
 
+  /** Records the logout time (ITD All Users shows login / logout dates). The token itself expires on its own. */
+  @Post('logout')
+  async logout(@CurrentUser() user: AuthUser) {
+    await this.auth.logout(user.id);
+    return { ok: true };
+  }
+
   @Get('me')
   me(@CurrentUser() user: AuthUser) {
     return user;
@@ -50,7 +62,7 @@ export class AuthController {
 
   @Get('permissions')
   permissions() {
-    return { all: allPermissionKeys(), special: SPECIAL_PERMISSIONS };
+    return { all: allPermissionKeys(), special: SPECIAL_PERMISSIONS, modules: MODULES, actions: ACTIONS };
   }
 }
 
