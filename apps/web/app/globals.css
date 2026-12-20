@@ -429,3 +429,16 @@ ul.comments li.shared { border-left-color: var(--brand); }
 .einv-problems { margin: 8px 0 0; padding-left: 18px; color: var(--bad); }
 .check-row { display: flex; flex-direction: row; gap: 8px; align-items: flex-start; margin: 8px 0; }
 .small { font-size: 11px; }
+
+/* Masters screen: list of masters on the left, records on the right */
+.masters { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 14px; align-items: start; }
+.masters-nav { padding: 10px; position: sticky; top: 10px; max-height: calc(100vh - 20px); overflow: auto; }
+.masters-nav input { width: 100%; margin-bottom: 6px; }
+.masters-nav .masters-group { font-size: 11px; font-weight: 600; color: var(--muted, #667085); text-transform: none; margin: 10px 0 2px; }
+.masters-nav button.link { display: block; width: 100%; text-align: left; padding: 3px 6px; border-radius: 6px; color: inherit; }
+.masters-nav button.link.on { background: #e4f0fa; color: var(--brand); font-weight: 600; }
+label.button { display: inline-block; font: inherit; padding: 7px 14px; border-radius: var(--radius); border: 1px solid #cfd4dc; background: #fff; cursor: pointer; }
+td.nowrap { white-space: nowrap; }
+td.nowrap button.link + button.link { margin-left: 10px; }
+form.tab-form label.check { display: flex; }
+@media (max-width: 900px) { .masters { grid-template-columns: 1fr; } .masters-nav { position: static; max-height: none; } }
