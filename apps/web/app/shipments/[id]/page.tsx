@@ -52,6 +52,7 @@ function Detail() {
         {can('awb:carrier_book') && !s.forwardingNo && s.status !== 'CANCELLED' && (
           <button className="primary" disabled={act.busy} onClick={() => act.run(async () => setData(await api(`/shipments/${s.id}/carrier-book`, { method: 'POST' })))}>Book with carrier</button>
         )}
+        {can('crm:create') && <Link className="button" href={`/tickets?awb=${s.awbNo}`}>Raise complaint</Link>}
         {s.forwardingNo && <button onClick={() => act.run(() => openFile(`/shipments/${s.id}/label`))}>Label</button>}
         {s.podPath && <button onClick={() => act.run(() => openFile(`/shipments/${s.id}/pod`))}>POD</button>}
         {can('awb:delete') && !['CANCELLED', 'DELIVERED'].includes(s.status) && !s.invoice && !s.bag && (

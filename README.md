@@ -105,6 +105,23 @@ to give the built-in roles the new permissions (it only adds, never removes).
 New permission modules `accounts` and `purchase`; on an existing database run
 `npm run db:seed -- --sync-roles` once.
 
+## Phase 4: CRM
+
+- **Complaints** (`/tickets`): open from an AWB (customer filled in) or for a
+  customer; type, priority, assignee. SLA due time from priority (urgent 4h,
+  high 24h, medium 48h, low 72h), past-SLA flag, conversation with internal
+  notes, status history, resolution required before resolve/close. "Raise
+  complaint" button on the AWB page.
+- **Sales inquiries** (`/inquiries`): lead with source, volume, destinations and
+  expected business; stages New → Contacted → Quoted → Negotiation → Won/Lost
+  (lost needs a reason). "Convert to customer" creates the customer master.
+- **Follow-ups** (`/follow-ups`): calls/visits on an inquiry, customer or
+  complaint; today / missed / upcoming; marking done can plan the next one.
+- **Tasks** (`/tasks`): staff to-dos with due time and priority. Without
+  `crm:update` you see only tasks given to you or by you.
+- **CRM dashboard** (`/crm`): open / past-SLA / unassigned complaints,
+  pipeline by stage and value, 90-day conversion, today's follow-ups.
+
 ## Carriers
 
 Every carrier is one class implementing `CarrierAdapter`
@@ -124,6 +141,6 @@ in the database or code; every API call is logged with secrets masked.
 
 ## Planned next
 
-CRM (complaint tickets, sales inquiries, follow-ups, staff tasks), reports,
+Reports,
 customer portal, SMS / WhatsApp / email, customs (CSB / EDI), Tally export, and
 data migration from the ITD panel.
