@@ -42,6 +42,8 @@ const NAV: { group: string; items: { href: string; label: string; perm: string }
     { href: '/notes', label: 'Credit / debit notes', perm: 'accounts:view' },
     { href: '/purchase', label: 'Vendor bills', perm: 'purchase:view' },
     { href: '/vendor-payments', label: 'Vendor payments', perm: 'purchase:view' },
+    { href: '/tally', label: 'Tally export', perm: 'accounts:export' },
+    { href: '/tally/settings', label: 'Tally ledgers', perm: 'accounts:view' },
   ] },
   { group: 'Reports', items: [
     { href: '/reports', label: 'MIS summary', perm: 'reports:view' },
@@ -77,7 +79,7 @@ export default function Shell({ children, title }: { children: React.ReactNode; 
   }, [title]);
 
   if (!user) return null;
-  const active = (href: string) => (href === '/' ? path === '/' : path === href || (path.startsWith(href + '/') && href !== '/shipments' && href !== '/reports' && href !== '/alerts' && href !== '/customs') || (href === '/shipments' && /^\/shipments\/(?!new|import)/.test(path)));
+  const active = (href: string) => (href === '/' ? path === '/' : path === href || (path.startsWith(href + '/') && href !== '/shipments' && href !== '/reports' && href !== '/alerts' && href !== '/customs' && href !== '/tally') || (href === '/shipments' && /^\/shipments\/(?!new|import)/.test(path)));
 
   return (
     <div className="shell">

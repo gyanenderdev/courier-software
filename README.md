@@ -226,6 +226,24 @@ shipments arriving are imports (CBE-XI documents, CBE-XII gifts / samples up to
 - The ECCS file columns are our own layout until matched to the exact upload
   template in use. Permissions: `customs:*` (export needs `customs:export`).
 
+## Phase 9: Tally export
+
+Accounts entries go to Tally (TallyPrime / ERP 9) as an XML file imported via
+Gateway → Import → Vouchers.
+
+- **Ledger names** (`/tally/settings`): per company, the Tally company name,
+  sales / GST / TDS / purchase / round-off ledgers, cash or bank ledger per
+  payment mode, and voucher type names. Customer and vendor party ledger names
+  default to their own name and can be overridden.
+- **Export** (`/tally`): pick company, dates and entry types (sales invoices,
+  credit / debit notes, receipts with TDS and bill-wise allocation, vendor
+  bills, vendor payments), preview every voucher with debit / credit lines,
+  then export. Exported entries are marked, so "only new" never sends them
+  twice; every file is kept and can be downloaded again.
+- **Party ledgers file**: XML to create the customer (Sundry Debtors) and
+  vendor (Sundry Creditors) ledgers in Tally before the first voucher import.
+- Needs `accounts:export` to export, `accounts:update` to change names.
+
 ## Carriers
 
 Every carrier is one class implementing `CarrierAdapter`
@@ -245,5 +263,5 @@ in the database or code; every API call is logged with secrets masked.
 
 ## Planned next
 
-Tally export, mobile app for pickup / delivery staff, and
+Mobile app for pickup / delivery staff, live deploy, and
 data migration from the ITD panel.
