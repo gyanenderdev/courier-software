@@ -29,6 +29,8 @@ model Company {
   bankName  String?
   bankAccNo String?
   bankIfsc  String?
+  // Courier registration no., port code etc. printed on CSB / CBE and in the ECCS file.
+  customsSettings Json      @default("{}")
   active    Boolean         @default(true)
   createdAt DateTime        @default(now())
   updatedAt DateTime        @updatedAt
@@ -125,6 +127,10 @@ model Customer {
   gstin            String?
   pan              String?
   iec              String?
+  // Export KYC for CSB-V: authorised dealer (bank) code and Letter of Undertaking.
+  adCode           String?
+  lutNo            String?
+  lutValidTill     DateTime?       @db.Date
   creditLimit      Decimal         @default(0) @db.Decimal(12, 2)
   // Customer-wise switches (notifications, auto invoice, portal options...).
   settings         Json            @default("{}")
@@ -377,6 +383,7 @@ model Shipment {
   transferItems    TransferItem[]
   billLines        PurchaseBillLine[]
   tickets          Ticket[]
+  customs          CustomsEntry?
 
   @@index([customerId, bookingDate])
   @@index([status])
@@ -401,6 +408,7 @@ model ShipmentItem {
   description String
   hsCode      String?
   quantity    Int      @default(1)
+  unit        String   @default("PCS")
   unitValue   Decimal  @default(0) @db.Decimal(12, 2)
 }
 
@@ -1090,4 +1098,87 @@ model Notification {
 model NotificationCursor {
   key String   @id
   at  DateTime
+}
+
+// ---------- Customs (courier CSB / CBE under the ECCS regulations) ----------
+
+enum CustomsForm {
+  CSB_III // export: documents
+  CSB_IV // export: gifts / samples, no export benefit
+  CSB_V // export: commercial goods up to Rs 10 lakh
+  CBE_XI // import: documents
+  CBE_XII // import: gifts / samples (duty free)
+  CBE_XIII // import: dutiable goods
+}
+
+enum CustomsStatus {
+  DRAFT // checks still failing
+  READY // all checks pass, can go in a batch
+  FILED // filed on ECCS, waiting for clearance
+  CLEARED
+  HELD // query / hold by customs
+}
+
+enum CustomsTax {
+  LUT // export under Letter of Undertaking, no IGST
+  IGST_PAID
+  NOT_APPLICABLE
+}
+
+model CustomsEntry {
+  id               String         @id @default(cuid())
+  shipmentId       String         @unique
+  shipment         Shipment       @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  form             CustomsForm
+  status           CustomsStatus  @default(DRAFT)
+  batchId          String?
+  batch            CustomsBatch?  @relation(fields: [batchId], references: [id])
+  invoiceNo        String?
+  invoiceDate      DateTime?      @db.Date
+  currency         String         @default("USD")
+  exchangeRate     Decimal        @default(1) @db.Decimal(12, 4)
+  invoiceValueFc   Decimal        @default(0) @db.Decimal(14, 2)
+  // FOB value for exports, assessable value for imports, in rupees.
+  valueInr         Decimal        @default(0) @db.Decimal(14, 2)
+  iec              String?
+  adCode           String?
+  gstin            String?
+  kycType          String?
+  kycNo            String?
+  taxStatus        CustomsTax     @default(NOT_APPLICABLE)
+  lutNo            String?
+  igstAmount       Decimal        @default(0) @db.Decimal(12, 2)
+  stateOfOrigin    String?
+  districtOfOrigin String?
+  ecommerce        Boolean        @default(false)
+  dutyAmount       Decimal        @default(0) @db.Decimal(12, 2)
+  // Number given by ECCS after filing.
+  filedRef         String?
+  filedAt          DateTime?
+  clearedAt        DateTime?
+  holdReason       String?
+  remarks          String?
+  updatedById      String?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  @@index([status])
+  @@index([batchId])
+}
+
+model CustomsBatch {
+  id          String         @id @default(cuid())
+  batchNo     String         @unique
+  direction   String // EXPORT | IMPORT
+  port        String?
+  mawbNo      String?
+  flightNo    String?
+  flightDate  DateTime?      @db.Date
+  manifestId  String?
+  status      CustomsStatus  @default(READY)
+  filedAt     DateTime?
+  createdById String?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  entries     CustomsEntry[]
 }

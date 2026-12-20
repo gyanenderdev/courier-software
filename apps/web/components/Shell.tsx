@@ -19,6 +19,11 @@ const NAV: { group: string; items: { href: string; label: string; perm: string }
     { href: '/manifests', label: 'Manifests', perm: 'manifest:view' },
     { href: '/drs', label: 'Delivery (DRS)', perm: 'drs:view' },
   ] },
+  { group: 'Customs', items: [
+    { href: '/customs', label: 'CSB / CBE worklist', perm: 'customs:view' },
+    { href: '/customs/batches', label: 'Filing batches', perm: 'customs:view' },
+    { href: '/customs/settings', label: 'Customs settings', perm: 'companies:update' },
+  ] },
   { group: 'Billing', items: [
     { href: '/invoices', label: 'Invoices', perm: 'invoice:view' },
     { href: '/rates', label: 'Rate calculator', perm: 'contracts:view' },
@@ -72,7 +77,7 @@ export default function Shell({ children, title }: { children: React.ReactNode; 
   }, [title]);
 
   if (!user) return null;
-  const active = (href: string) => (href === '/' ? path === '/' : path === href || (path.startsWith(href + '/') && href !== '/shipments' && href !== '/reports' && href !== '/alerts') || (href === '/shipments' && /^\/shipments\/(?!new|import)/.test(path)));
+  const active = (href: string) => (href === '/' ? path === '/' : path === href || (path.startsWith(href + '/') && href !== '/shipments' && href !== '/reports' && href !== '/alerts' && href !== '/customs') || (href === '/shipments' && /^\/shipments\/(?!new|import)/.test(path)));
 
   return (
     <div className="shell">

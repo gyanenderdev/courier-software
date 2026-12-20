@@ -24,6 +24,7 @@ export const MODULES = [
   'crm',
   'reports',
   'notifications',
+  'customs',
 ] as const;
 
 export const ACTIONS = ['create', 'update', 'view', 'delete', 'history', 'export', 'import'] as const;
@@ -71,14 +72,14 @@ export const DEFAULT_ROLES: Record<string, { description: string; permissions: s
     description: 'Full business access, no user admin',
     permissions: [
       'awb:*', 'manifest:*', 'pickup:*', 'drs:*', 'transfer:*', 'invoice:*', 'accounts:*', 'purchase:*', 'crm:*', 'tracking:*', 'contracts:*', 'customers:*', 'vendors:*',
-      'services:*', 'zones:*', 'hubs:*', 'companies:*', 'reports:*', 'notifications:*', 'users:view', 'roles:view',
+      'services:*', 'zones:*', 'hubs:*', 'companies:*', 'reports:*', 'notifications:*', 'customs:*', 'users:view', 'roles:view',
       ...Object.keys(SPECIAL_PERMISSIONS).filter((k) => k !== 'portal:use'),
     ],
   },
   Manager: {
     description: 'Operations + billing manager',
     permissions: [
-      'awb:*', 'manifest:*', 'pickup:*', 'drs:*', 'transfer:*', 'invoice:*', 'accounts:*', 'purchase:*', 'crm:*', 'tracking:*', 'contracts:*', 'customers:*', 'reports:*', 'notifications:*',
+      'awb:*', 'manifest:*', 'pickup:*', 'drs:*', 'transfer:*', 'invoice:*', 'accounts:*', 'purchase:*', 'crm:*', 'tracking:*', 'contracts:*', 'customers:*', 'reports:*', 'notifications:*', 'customs:*',
       ...view('vendors', 'services', 'zones', 'hubs', 'companies', 'users'),
       'awb.vendor:view', 'awb.vendor:edit', 'awb.weight:edit_after_inscan', 'awb:inscan', 'awb:unlock',
       'awb:carrier_book', 'awb.label:reprint', 'manifest:unlock', 'reports:profitability', 'accounts:credit_override',
@@ -88,7 +89,7 @@ export const DEFAULT_ROLES: Record<string, { description: string; permissions: s
     description: 'Hub supervisor',
     permissions: [
       ...crud('awb'), 'awb:export', 'awb:import', ...crud('manifest'), 'manifest:export', ...crud('tracking'),
-      ...crud('pickup'), ...crud('drs'), ...crud('transfer'), 'drs:pod_upload', ...crud('crm'),
+      ...crud('pickup'), ...crud('drs'), ...crud('transfer'), 'drs:pod_upload', ...crud('crm'), ...crud('customs'), 'customs:export',
       ...view('customers', 'services', 'zones', 'hubs', 'reports'),
       'awb.vendor:view', 'awb:inscan', 'awb.weight:edit_after_inscan', 'awb:carrier_book', 'awb.label:reprint',
     ],
@@ -97,7 +98,7 @@ export const DEFAULT_ROLES: Record<string, { description: string; permissions: s
     description: 'Operations staff',
     permissions: [
       ...crud('awb'), ...crud('manifest'), ...crud('tracking'),
-      ...crud('pickup'), ...crud('drs'), ...crud('transfer'), 'drs:pod_upload', 'crm:create', 'crm:view',
+      ...crud('pickup'), ...crud('drs'), ...crud('transfer'), 'drs:pod_upload', 'crm:create', 'crm:view', ...crud('customs'),
       ...view('customers', 'services', 'zones', 'hubs'),
       'awb.vendor:view', 'awb:inscan', 'awb:carrier_book', 'awb.label:reprint',
     ],

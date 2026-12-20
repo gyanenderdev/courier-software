@@ -44,7 +44,7 @@ export async function bootTestApp() {
     return r.body.accessToken as string;
   };
   const admin = await login('admin@test.local', 'admin-password-1');
-  const api = (method: 'get' | 'post' | 'patch', path: string, token = admin) =>
+  const api = (method: 'get' | 'post' | 'patch' | 'put' | 'delete', path: string, token = admin) =>
     (http as any)[method](`/api${path}`).set('Authorization', `Bearer ${token}`);
 
   /** Creates a user with a built-in role and returns their token. */

@@ -19,7 +19,8 @@ const CompanySchema = z.object({
 const HubSchema = z.object({ code, name: z.string().min(1), city: opt, country: country.optional(), active: z.boolean().optional() });
 const CustomerSchema = z.object({
   code, name: z.string().min(1), contactPerson: opt, email: z.string().email().optional().nullable(), phone: opt,
-  address: opt, city: opt, state: opt, pincode: opt, country: country.optional(), gstin: opt, pan: opt, iec: opt,
+  address: opt, city: opt, state: opt, pincode: opt, country: country.optional(), gstin: opt, pan: opt, iec: opt, adCode: opt, lutNo: opt,
+  lutValidTill: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish().transform((v) => (v ? new Date(`${v}T00:00:00Z`) : v)),
   creditLimit: z.coerce.number().min(0).optional(), settings: z.record(z.string(), z.unknown()).optional(),
   billingCompanyId: z.string().optional().nullable(), active: z.boolean().optional(),
 });
