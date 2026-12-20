@@ -346,6 +346,25 @@ model RateContract {
   active        Boolean          @default(true)
   createdAt     DateTime         @default(now())
   updatedAt     DateTime         @updatedAt
+  // ITD contract scope: when set, the AWB must match (more matching fields = more specific contract)
+  productCode   String?
+  originHubId   String?
+  originZoneId  String?
+  originStates  String? // comma separated
+  destStates    String? // comma separated
+  destCities    String? // comma separated
+  destPincodes  String? // comma separated
+  destHubCode   String?
+  // ITD contract details
+  contractType  String? // e.g. NORMAL / SPECIAL / SPOT
+  weightUnit    String  @default("KG") // KG | LB
+  calcMethod    String? // SLAB | PER_KG | FLAT (shown for reference; slabs carry the math)
+  tatDays       Int?
+  airline       String?
+  flightNo      String?
+  incoterm      String?
+  remarks       String?
+  notes         String?
   slabs         RateSlab[]
   charges       ContractCharge[]
 
@@ -430,6 +449,13 @@ model Pincode {
   hubCode     String?
   oda         Boolean  @default(false)
   serviceable Boolean  @default(true)
+  // ITD pincode master extras
+  code             String?
+  district         String?
+  brandingPickup   Boolean @default(false)
+  brandingDelivery Boolean @default(false)
+  zoneCodes        String? // comma separated zone codes
+  active           Boolean @default(true)
   updatedAt   DateTime @updatedAt
 
   @@unique([country, pincode])
@@ -447,6 +473,19 @@ model ChargeMaster {
   active        Boolean  @default(true)
   sortOrder     Int      @default(0)
   createdAt     DateTime @default(now())
+  // ITD Charge master switches
+  sac               String?
+  applyFscPurchase  Boolean @default(false) // applyFsc above is the sales side
+  isManual          Boolean @default(false) // typed by hand on the AWB, never from a rule
+  isDefault         Boolean @default(false) // starts on every AWB's sales billing
+  customerOptional  Boolean @default(false)
+  vendorOptional    Boolean @default(false)
+  specialService    Boolean @default(false)
+  editableName      Boolean @default(false) // name can be changed on the AWB
+  hideInInvoice     Boolean @default(false)
+  showOnAwb         Boolean @default(true) // display in AWB applied charges
+  showInDutyInvoice Boolean @default(false)
+  drsAttemptCharge  Boolean @default(false) // applied per extra delivery attempt
 }
 
 model ContractCharge {

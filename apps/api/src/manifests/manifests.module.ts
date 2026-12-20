@@ -8,7 +8,7 @@ import { audit } from '../common/audit';
 import { D } from '../common/money';
 import { csvCell } from '../common/csv';
 import { nextNumber } from '../common/sequence';
-import { ZodBody, ZodQuery } from '../common/zod';
+import { ZodBody, ZodQuery, patchOf } from '../common/zod';
 import { PrismaService } from '../prisma/prisma.service';
 import { ci } from '../common/db';
 import { istEnd, istStart, istToday } from '../common/dates';
@@ -47,7 +47,7 @@ const ManifestSchema = z.object({
   comment: z.string().trim().max(500).optional(),
 });
 // Hub and vendor decide which bags fit, so they only change while the manifest is open and empty.
-const ManifestUpdateSchema = ManifestSchema.partial().extend({
+const ManifestUpdateSchema = patchOf(ManifestSchema).extend({
   departureAt: z.coerce.date().nullable().optional(),
   arrivalAt: z.coerce.date().nullable().optional(),
   vendorWeight: z.coerce.number().min(0).max(1_000_000).nullable().optional(),
@@ -511,7 +511,7 @@ export class ManifestsController {
   @Post('manifests/:id/charges') @RequirePermission('manifest:update')
   addCharge(@Param('id') id: string, @ZodBody(ChargeSchema) b: z.infer<typeof ChargeSchema>, @CurrentUser() u: AuthUser) { return this.svc.addCharge(id, b, u); }
   @Patch('manifests/:id/charges/:cid') @RequirePermission('manifest:update')
-  updateCharge(@Param('id') id: string, @Param('cid') cid: string, @ZodBody(ChargeSchema.partial()) b: Partial<z.infer<typeof ChargeSchema>>, @CurrentUser() u: AuthUser) { return this.svc.updateCharge(id, cid, b, u); }
+  updateCharge(@Param('id') id: string, @Param('cid') cid: string, @ZodBody(patchOf(ChargeSchema)) b: Partial<z.infer<typeof ChargeSchema>>, @CurrentUser() u: AuthUser) { return this.svc.updateCharge(id, cid, b, u); }
   @Delete('manifests/:id/charges/:cid') @RequirePermission('manifest:update')
   removeCharge(@Param('id') id: string, @Param('cid') cid: string, @CurrentUser() u: AuthUser) { return this.svc.removeCharge(id, cid, u); }
   @Post('manifests/:id/images/:kind') @RequirePermission('manifest:update')

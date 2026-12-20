@@ -6,7 +6,7 @@ import { AuthUser, CurrentUser, RequirePermission } from '../auth/decorators';
 import { audit } from '../common/audit';
 import { assertHub, onlyOwn, yymmdd } from '../common/scope';
 import { nextNumber } from '../common/sequence';
-import { ZodBody, ZodQuery } from '../common/zod';
+import { ZodBody, ZodQuery, patchOf } from '../common/zod';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -35,7 +35,7 @@ const PickupSchema = z.object({
   serviceCode: z.string().trim().max(40).optional(),
   boxes: z.array(z.object({ length: z.coerce.number().min(0), breadth: z.coerce.number().min(0), height: z.coerce.number().min(0), weight: z.coerce.number().min(0), count: z.coerce.number().int().min(1).max(999).default(1) })).max(200).optional(),
 });
-const PickupUpdateSchema = PickupSchema.omit({ customerId: true }).partial();
+const PickupUpdateSchema = patchOf(PickupSchema.omit({ customerId: true }));
 const ListSchema = z.object({
   status: z.enum(['PENDING', 'ASSIGNED', 'PICKED', 'FAILED', 'CANCELLED']).optional(),
   hubId: z.string().optional(),

@@ -2,7 +2,7 @@ import { BadRequestException, Controller, Get, Module, NotFoundException, Param,
 import { z } from 'zod';
 import { AuthUser, CurrentUser, RequirePermission } from '../auth/decorators';
 import { audit } from '../common/audit';
-import { ZodBody } from '../common/zod';
+import { ZodBody, patchOf } from '../common/zod';
 import { PrismaService } from '../prisma/prisma.service';
 import { DEFAULT_CHARGES } from './default-charges';
 import { RateError } from './rate-engine';
@@ -18,6 +18,18 @@ const ChargeMasterSchema = z.object({
   taxable: z.boolean().default(true),
   active: z.boolean().default(true),
   sortOrder: z.coerce.number().int().default(0),
+  sac: z.string().trim().max(10).optional().nullable(),
+  applyFscPurchase: z.boolean().default(false),
+  isManual: z.boolean().default(false),
+  isDefault: z.boolean().default(false),
+  customerOptional: z.boolean().default(false),
+  vendorOptional: z.boolean().default(false),
+  specialService: z.boolean().default(false),
+  editableName: z.boolean().default(false),
+  hideInInvoice: z.boolean().default(false),
+  showOnAwb: z.boolean().default(true),
+  showInDutyInvoice: z.boolean().default(false),
+  drsAttemptCharge: z.boolean().default(false),
 });
 
 const PreviewSchema = z.object({
@@ -52,7 +64,7 @@ export class ChargesController {
 
   @Patch('charge-master/:id')
   @RequirePermission('contracts:update')
-  async update(@Param('id') id: string, @ZodBody(ChargeMasterSchema.partial()) b: Partial<z.infer<typeof ChargeMasterSchema>>, @CurrentUser() user: AuthUser) {
+  async update(@Param('id') id: string, @ZodBody(patchOf(ChargeMasterSchema)) b: Partial<z.infer<typeof ChargeMasterSchema>>, @CurrentUser() user: AuthUser) {
     const c = await this.prisma.chargeMaster.findUnique({ where: { id } });
     if (!c) throw new NotFoundException();
     if (b.code && b.code !== c.code && (await this.prisma.chargeMaster.findUnique({ where: { code: b.code } }))) throw new BadRequestException(`Charge ${b.code} already exists`);

@@ -1,0 +1,18 @@
+-- AlterTable
+ALTER TABLE "RateContract" ADD COLUMN     "airline" TEXT,
+ADD COLUMN     "calcMethod" TEXT,
+ADD COLUMN     "contractType" TEXT,
+ADD COLUMN     "destCities" TEXT,
+ADD COLUMN     "destHubCode" TEXT,
+ADD COLUMN     "destPincodes" TEXT,
+ADD COLUMN     "destStates" TEXT,
+ADD COLUMN     "flightNo" TEXT,
+ADD COLUMN     "incoterm" TEXT,
+ADD COLUMN     "notes" TEXT,
+ADD COLUMN     "originHubId" TEXT,
+ADD COLUMN     "originStates" TEXT,
+ADD COLUMN     "originZoneId" TEXT,
+ADD COLUMN     "productCode" TEXT,
+ADD COLUMN     "remarks" TEXT,
+ADD COLUMN     "tatDays" INTEGER,
+ADD COLUMN     "weightUnit" TEXT NOT NULL DEFAULT 'KG';

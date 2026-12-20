@@ -5,8 +5,8 @@ import Shell from '@/components/Shell';
 import { ErrorBox, useAction, useApi } from '@/components/ui';
 import { api, can } from '@/lib/api';
 
-type Pin = { id: string; country: string; pincode: string; city: string; state: string | null; hubCode: string | null; oda: boolean; serviceable: boolean };
-const blank = { country: 'IN', pincode: '', city: '', state: '', hubCode: '', oda: false, serviceable: true };
+type Pin = { id: string; country: string; pincode: string; city: string; state: string | null; hubCode: string | null; oda: boolean; serviceable: boolean; code: string | null; district: string | null; brandingPickup: boolean; brandingDelivery: boolean; zoneCodes: string | null };
+const blank = { country: 'IN', pincode: '', city: '', state: '', hubCode: '', oda: false, serviceable: true, code: '', district: '', brandingPickup: false, brandingDelivery: false, zoneCodes: '' };
 
 /** Pincode master: city / state / hub autofill on the booking form, ODA and not-serviceable pincodes. */
 export default function Pincodes() {
@@ -21,7 +21,7 @@ export default function Pincodes() {
 
   async function save(e: FormEvent) {
     e.preventDefault();
-    if (await act.run(() => api('/pincodes', { method: 'PUT', body: { ...f, state: f.state || null, hubCode: f.hubCode || null } }))) {
+    if (await act.run(() => api('/pincodes', { method: 'PUT', body: { ...f, state: f.state || null, hubCode: f.hubCode || null, code: f.code || null, district: f.district || null, zoneCodes: f.zoneCodes || null } }))) {
       setF(blank);
       await list.reload();
     }
@@ -48,10 +48,15 @@ export default function Pincodes() {
               <label>City<input required value={f.city} onChange={(e) => setF({ ...f, city: e.target.value })} /></label>
               <label>State<input value={f.state} onChange={(e) => setF({ ...f, state: e.target.value })} /></label>
               <label>Hub code<input value={f.hubCode} onChange={(e) => setF({ ...f, hubCode: e.target.value.toUpperCase() })} /></label>
+              <label>Code<input value={f.code} onChange={(e) => setF({ ...f, code: e.target.value.toUpperCase() })} /></label>
+              <label>District<input value={f.district} onChange={(e) => setF({ ...f, district: e.target.value })} /></label>
+              <label>Zones<input placeholder="zone codes, comma separated" value={f.zoneCodes} onChange={(e) => setF({ ...f, zoneCodes: e.target.value.toUpperCase() })} /></label>
             </div>
             <div className="row" style={{ marginTop: 8 }}>
               <label style={{ flexDirection: 'row', gap: 6 }}><input type="checkbox" checked={f.oda} onChange={(e) => setF({ ...f, oda: e.target.checked })} />Out of delivery area (ODA)</label>
               <label style={{ flexDirection: 'row', gap: 6 }}><input type="checkbox" checked={f.serviceable} onChange={(e) => setF({ ...f, serviceable: e.target.checked })} />Serviceable</label>
+              <label style={{ flexDirection: 'row', gap: 6 }}><input type="checkbox" checked={f.brandingPickup} onChange={(e) => setF({ ...f, brandingPickup: e.target.checked })} />Branding pickup available</label>
+              <label style={{ flexDirection: 'row', gap: 6 }}><input type="checkbox" checked={f.brandingDelivery} onChange={(e) => setF({ ...f, brandingDelivery: e.target.checked })} />Branding delivery available</label>
               <div className="spacer" />
               <button className="primary" disabled={act.busy}>Save</button>
             </div>
@@ -76,13 +81,13 @@ export default function Pincodes() {
           <span className="muted">{list.data?.length ?? 0} shown (max 200)</span>
         </div>
         <table>
-          <thead><tr><th>Country</th><th>Pincode</th><th>City</th><th>State</th><th>Hub</th><th>ODA</th><th>Serviceable</th><th /></tr></thead>
+          <thead><tr><th>Country</th><th>Pincode</th><th>City</th><th>State</th><th>District</th><th>Hub</th><th>Zones</th><th>ODA</th><th>Serviceable</th><th>Branding</th><th /></tr></thead>
           <tbody>
             {(list.data ?? []).map((p) => (
               <tr key={p.id}>
-                <td>{p.country}</td><td><b>{p.pincode}</b></td><td>{p.city}</td><td>{p.state ?? ''}</td><td>{p.hubCode ?? ''}</td>
-                <td>{p.oda ? <span className="badge ON_HOLD">ODA</span> : '–'}</td><td>{p.serviceable ? 'Yes' : <span className="neg">No</span>}</td>
-                <td>{edit && <button className="link" onClick={() => setF({ country: p.country, pincode: p.pincode, city: p.city, state: p.state ?? '', hubCode: p.hubCode ?? '', oda: p.oda, serviceable: p.serviceable })}>Edit</button>}</td>
+                <td>{p.country}</td><td><b>{p.pincode}</b></td><td>{p.city}</td><td>{p.state ?? ''}</td><td>{p.district ?? ''}</td><td>{p.hubCode ?? ''}</td><td>{p.zoneCodes ?? ''}</td>
+                <td>{p.oda ? <span className="badge ON_HOLD">ODA</span> : '–'}</td><td>{p.serviceable ? 'Yes' : <span className="neg">No</span>}</td><td>{[p.brandingPickup && 'Pickup', p.brandingDelivery && 'Delivery'].filter(Boolean).join(', ') || '–'}</td>
+                <td>{edit && <button className="link" onClick={() => setF({ country: p.country, pincode: p.pincode, city: p.city, state: p.state ?? '', hubCode: p.hubCode ?? '', oda: p.oda, serviceable: p.serviceable, code: p.code ?? '', district: p.district ?? '', brandingPickup: p.brandingPickup, brandingDelivery: p.brandingDelivery, zoneCodes: p.zoneCodes ?? '' })}>Edit</button>}</td>
               </tr>
             ))}
           </tbody>

@@ -23,9 +23,32 @@ export interface RuleContext {
   declaredValue?: number;
   contents?: string | null;
   docType?: string;
-  /** per-box weight and longest side, for per-box limits */
-  boxes?: { weight: number; maxSide: number }[];
+  volumetricWeight?: number;
+  destCity?: string | null;
+  destState?: string | null;
+  originCountry?: string | null;
+  originCity?: string | null;
+  originState?: string | null;
+  originPincode?: string | null;
+  originOda?: boolean;
+  paymentMode?: string | null;
+  insuranceBy?: string | null;
+  dispatchType?: string | null;
+  incoterm?: string | null;
+  csbForm?: string | null;
+  flightNo?: string | null;
+  /** per-box weight and sides, for per-box limits */
+  boxes?: { weight: number; maxSide: number; length?: number; breadth?: number; height?: number; volumetric?: number }[];
 }
+
+const up = (v: unknown) => String(v ?? '').trim().toUpperCase();
+/** Girth of a box: longest side + 2 x (other two sides). */
+export const girth = (b: { length?: number; breadth?: number; height?: number; maxSide: number }) => {
+  const sides = [b.length ?? b.maxSide, b.breadth ?? 0, b.height ?? 0].sort((x, y) => y - x);
+  return sides[0] + 2 * (sides[1] + sides[2]);
+};
+/** Second-longest side of a box. */
+const side2 = (b: { length?: number; breadth?: number; height?: number; maxSide: number }) => [b.length ?? b.maxSide, b.breadth ?? 0, b.height ?? 0].sort((x, y) => y - x)[1];
 
 type Rule = { id: string; name: string; data: Record<string, any> };
 
@@ -35,7 +58,7 @@ const inRange = (v: number | undefined, min: unknown, max: unknown) =>
   (min === undefined || (v !== undefined && v >= Number(min))) && (max === undefined || (v !== undefined && v <= Number(max)));
 
 /** Pure: does a rule match, and how specific is it (number of conditions set)? */
-export function matchRule(data: Record<string, any>, ctx: RuleContext, extra: { productId?: string | null; destZoneIds?: string[] } = {}): number | null {
+export function matchRule(data: Record<string, any>, ctx: RuleContext, extra: { productId?: string | null; destZoneIds?: string[]; originZoneIds?: string[] } = {}): number | null {
   let score = 0;
   const eq = (key: string, value: string | null | undefined) => {
     if (data[key] === undefined || data[key] === null || data[key] === '') return true;
@@ -54,6 +77,10 @@ export function matchRule(data: Record<string, any>, ctx: RuleContext, extra: { 
     score++;
     if (!extra.destZoneIds?.includes(data.destZone)) return null;
   }
+  if (data.originZone) {
+    score++;
+    if (!extra.originZoneIds?.includes(data.originZone)) return null;
+  }
   if (Array.isArray(data.destCountries) && data.destCountries.length) {
     score++;
     if (!ctx.destCountry || !data.destCountries.includes(ctx.destCountry.toUpperCase())) return null;
@@ -61,6 +88,43 @@ export function matchRule(data: Record<string, any>, ctx: RuleContext, extra: { 
   if (Array.isArray(data.destPincodes) && data.destPincodes.length) {
     score++;
     if (!ctx.destPincode || !data.destPincodes.includes(ctx.destPincode.toUpperCase())) return null;
+  }
+  // Text lists (states, cities, pincodes) on both ends of the route.
+  const lists: [string, string | null | undefined][] = [
+    ['destStates', ctx.destState], ['destCities', ctx.destCity], ['originStates', ctx.originState], ['originCities', ctx.originCity], ['originPincodes', ctx.originPincode],
+    ['originCountries', ctx.originCountry],
+  ];
+  for (const [key, v] of lists) {
+    if (!Array.isArray(data[key]) || !data[key].length) continue;
+    score++;
+    if (!v || !data[key].map(up).includes(up(v))) return null;
+  }
+  // Single-value choices typed on the AWB.
+  const picks: [string, string | null | undefined][] = [
+    ['paymentMethod', ctx.paymentMode], ['insuranceType', ctx.insuranceBy], ['dispatchType', ctx.dispatchType], ['incoterm', ctx.incoterm], ['flightNumber', ctx.flightNo],
+  ];
+  for (const [key, v] of picks) {
+    if (data[key] === undefined || data[key] === null || data[key] === '') continue;
+    score++;
+    if (up(data[key]) !== up(v)) return null;
+  }
+  for (const [key, form] of [['csbIV', 'CSB_IV'], ['csbV', 'CSB_V']] as const) {
+    if (!data[key]) continue;
+    score++;
+    if (ctx.csbForm !== form) return null;
+  }
+  if (data.dryIce) {
+    score++;
+    if (!/dry\s*ice/i.test(ctx.contents ?? '')) return null;
+  }
+  if (data.originOda) {
+    score++;
+    if (!ctx.originOda) return null;
+  }
+  if (data.highValueAmount !== undefined && data.highValueAmount !== null) {
+    // High value charge: only when shipment value (or freight-free value) is above the amount.
+    score++;
+    if (!((ctx.declaredValue ?? 0) > Number(data.highValueAmount))) return null;
   }
   if (Array.isArray(data.contents) && data.contents.length) {
     score++;
@@ -81,6 +145,7 @@ export function matchRule(data: Record<string, any>, ctx: RuleContext, extra: { 
     ['minChargeable', 'maxChargeable', ctx.chargeableWeight],
     ['minActual', 'maxActual', ctx.actualWeight],
     ['minValue', 'maxValue', ctx.declaredValue],
+    ['minVolumetric', 'maxVolumetric', ctx.volumetricWeight],
   ];
   for (const [lo, hi, v] of ranges) {
     if (data[lo] === undefined && data[hi] === undefined) continue;
@@ -88,10 +153,18 @@ export function matchRule(data: Record<string, any>, ctx: RuleContext, extra: { 
     if (!inRange(v, data[lo], data[hi])) return null;
   }
   // Per-box limits: at least one box in the range.
-  for (const [lo, hi, pick] of [['minBoxWeight', 'maxBoxWeight', 'weight'], ['minDimension', 'maxDimension', 'maxSide']] as const) {
+  const boxPick: [string, string, (b: NonNullable<RuleContext['boxes']>[number]) => number | undefined][] = [
+    ['minBoxWeight', 'maxBoxWeight', (b) => b.weight],
+    ['minBoxVolumetric', 'maxBoxVolumetric', (b) => b.volumetric],
+    ['minBoxChargeable', 'maxBoxChargeable', (b) => Math.max(b.weight, b.volumetric ?? 0)],
+    ['minDimension', 'maxDimension', (b) => b.maxSide],
+    ['minGirth', 'maxGirth', (b) => girth(b)],
+    ['minSecondSide', 'maxSecondSide', (b) => side2(b)],
+  ];
+  for (const [lo, hi, pick] of boxPick) {
     if (data[lo] === undefined && data[hi] === undefined) continue;
     score++;
-    if (!(ctx.boxes ?? []).some((b) => inRange(b[pick], data[lo], data[hi]))) return null;
+    if (!(ctx.boxes ?? []).some((b) => inRange(pick(b), data[lo], data[hi]))) return null;
   }
   return score;
 }
@@ -99,6 +172,19 @@ export function matchRule(data: Record<string, any>, ctx: RuleContext, extra: { 
 /** Pure: amount of one rate-modifier rule. */
 export function modifierAmount(data: Record<string, any>, ctx: RuleContext, freight: Decimal, fsc: Decimal): Decimal {
   let amount = D(0);
+  // Slab-wise rate per kg, e.g. "0-10:50, 10-25:45, 25-:40" (chargeable weight slab : rate per kg).
+  if (typeof data.slabRate === 'string' && data.slabRate.trim()) {
+    const w = ctx.chargeableWeight ?? 0;
+    for (const part of data.slabRate.split(',')) {
+      const m = /^\s*([\d.]+)\s*-\s*([\d.]*)\s*:\s*([\d.]+)\s*$/.exec(part);
+      if (m && w > Number(m[1]) - 1e-9 && (m[2] === '' || w <= Number(m[2]))) { amount = amount.add(D(m[3]).mul(w)); break; }
+    }
+  }
+  // Per-box charge only on boxes whose any side is over this length (ITD "Per-PC dimension").
+  if (data.perPcDimension !== undefined && data.fixedAmount !== undefined) {
+    const n = (ctx.boxes ?? []).filter((b) => b.maxSide > Number(data.perPcDimension)).length;
+    return money(Decimal.max(D(data.fixedAmount).mul(n), data.minAmount !== undefined && n ? D(data.minAmount) : D(0)));
+  }
   if (data.fixedAmount !== undefined) {
     const per = data.ratePer ?? 'AWB';
     const qty = per === 'PCS' ? (ctx.pieces ?? 1) : per === 'KG' ? (ctx.chargeableWeight ?? 0) : per === 'HALF_KG' ? Math.ceil((ctx.chargeableWeight ?? 0) * 2) : 1;
@@ -132,11 +218,12 @@ export class RulesService {
   }
 
   private async extra(ctx: RuleContext) {
-    const [product, zones] = await Promise.all([
+    const [product, zones, origin] = await Promise.all([
       ctx.productCode ? this.prisma.masterRecord.findFirst({ where: { type: 'product', code: ctx.productCode.toUpperCase() }, select: { id: true } }) : null,
       ctx.destCountry ? this.prisma.zoneCountry.findMany({ where: { countryCode: ctx.destCountry.toUpperCase() }, select: { zoneId: true } }) : [],
+      this.prisma.zoneCountry.findMany({ where: { countryCode: (ctx.originCountry ?? 'IN').toUpperCase() }, select: { zoneId: true } }),
     ]);
-    return { productId: product?.id ?? null, destZoneIds: zones.map((z) => z.zoneId) };
+    return { productId: product?.id ?? null, destZoneIds: zones.map((z) => z.zoneId), originZoneIds: origin.map((z) => z.zoneId) };
   }
 
   private best(rules: Rule[], ctx: RuleContext, extra: Awaited<ReturnType<RulesService['extra']>>) {

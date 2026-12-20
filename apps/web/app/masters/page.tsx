@@ -6,7 +6,7 @@ import Shell from '@/components/Shell';
 import { ErrorBox, useAction, useApi } from '@/components/ui';
 import { api, can, openFile } from '@/lib/api';
 
-type Field = { key: string; label: string; kind: string; required?: boolean; options?: string[]; ref?: string; list?: boolean };
+type Field = { key: string; label: string; kind: string; required?: boolean; options?: string[]; ref?: string; list?: boolean; hint?: string };
 type MType = { type: string; label: string; group: string; code?: 'required' | 'optional' | 'none'; codeLabel?: string; nameLabel?: string; fields: Field[]; hint?: string };
 type Rec = { id: string; code: string | null; name: string; active: boolean; data: Record<string, any>; updatedAt: string };
 type Page = { total: number; page: number; pageSize: number; items: Rec[]; refs: Record<string, string> };
@@ -226,7 +226,7 @@ function FieldInput({ f, value, onChange }: { f: Field; value: any; onChange: (v
     return <label>{label}<input placeholder="comma separated" value={Array.isArray(value) ? value.join(', ') : value ?? ''} onChange={(e) => onChange(e.target.value)} /></label>;
   }
   const type = f.kind === 'number' ? 'number' : f.kind === 'date' ? 'date' : f.kind === 'email' ? 'email' : 'text';
-  return <label>{label}<input type={type} step={f.kind === 'number' ? 'any' : undefined} required={f.required} value={value ?? ''} onChange={(e) => onChange(e.target.value)} /></label>;
+  return <label title={f.hint}>{label}<input type={type} step={f.kind === 'number' ? 'any' : undefined} required={f.required} placeholder={f.hint} value={value ?? ''} onChange={(e) => onChange(e.target.value)} /></label>;
 }
 
 function RefSelect({ f, label, value, onChange }: { f: Field; label: string; value: any; onChange: (v: unknown) => void }) {

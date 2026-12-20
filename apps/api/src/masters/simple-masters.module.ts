@@ -6,7 +6,7 @@ import { audit } from '../common/audit';
 import { csvCell, csvObjects } from '../common/csv';
 import { ci } from '../common/db';
 import { PageQuery } from '../common/pagination';
-import { ZodBody, ZodQuery } from '../common/zod';
+import { ZodBody, ZodQuery, patchOf } from '../common/zod';
 import { PortalGuard } from '../portal/portal.module';
 import { PrismaService } from '../prisma/prisma.service';
 import { dependentsOf, LINK_KINDS, MASTER_TYPES, MasterField, MasterType, masterType } from './master-types';
@@ -270,13 +270,14 @@ export class SimpleMastersService {
     return { rows: rows.length, created, updated, errors: errors.slice(0, 200) };
   }
 
-  /** Portal popups that are live today and meant for all customers. */
-  async livePopups() {
+  /** Portal popups live today for this customer: ALL, or SINGLE / MULTIPLE naming its code. */
+  async livePopups(customerCode?: string | null) {
     const today = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
     const rows = await this.prisma.masterRecord.findMany({ where: { type: 'popup', active: true }, orderBy: { createdAt: 'desc' } });
     return rows
       .map((r): Record<string, any> => ({ id: r.id, title: r.name, ...(r.data as Record<string, any>) }))
-      .filter((p) => p.target === 'ALL' && p.from <= today && p.till >= today)
+      .filter((p) => p.from <= today && p.till >= today)
+      .filter((p) => p.target === 'ALL' || ((p.target === 'SINGLE' || p.target === 'MULTIPLE') && !!customerCode && (p.customers ?? []).map((c: string) => String(c).toUpperCase()).includes(customerCode.toUpperCase())))
       .map(({ id, title, description, buttonText }) => ({ id, title, description, buttonText: buttonText ?? null }));
   }
 }
@@ -320,7 +321,7 @@ export class SimpleMastersController {
   }
 
   @Patch(':type/:id') @RequirePermission('masters:update')
-  update(@Param('type') type: string, @Param('id') id: string, @ZodBody(RecordBody.partial()) b: Partial<RecordInput>, @CurrentUser() u: AuthUser) {
+  update(@Param('type') type: string, @Param('id') id: string, @ZodBody(patchOf(RecordBody)) b: Partial<RecordInput>, @CurrentUser() u: AuthUser) {
     return this.svc.update(type, id, b, u);
   }
 
@@ -333,11 +334,12 @@ export class SimpleMastersController {
 @Controller('portal/announcements')
 @UseGuards(PortalGuard)
 export class PortalAnnouncementsController {
-  constructor(private readonly svc: SimpleMastersService) {}
+  constructor(private readonly svc: SimpleMastersService, private readonly prisma: PrismaService) {}
 
   @Get() @RequirePermission('portal:use')
-  list() {
-    return this.svc.livePopups();
+  async list(@CurrentUser() u: AuthUser) {
+    const c = u.customerId ? await this.prisma.customer.findUnique({ where: { id: u.customerId }, select: { code: true } }) : null;
+    return this.svc.livePopups(c?.code);
   }
 }
 

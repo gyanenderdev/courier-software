@@ -6,7 +6,7 @@ import { audit } from '../common/audit';
 import { money } from '../common/money';
 import { yymmdd } from '../common/scope';
 import { nextNumber } from '../common/sequence';
-import { ZodBody, ZodQuery } from '../common/zod';
+import { ZodBody, ZodQuery, patchOf } from '../common/zod';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ci } from '../common/db';
@@ -247,7 +247,7 @@ const InquiryFields = z.object({
 });
 const InquiryCreate = InquiryFields.extend({ source: z.enum(SOURCES).default('PHONE'), destinations: z.array(country).default([]) });
 // No defaults here: a PATCH must not reset fields it doesn't send.
-const InquiryUpdate = InquiryFields.partial().extend({
+const InquiryUpdate = patchOf(InquiryFields).extend({
   status: z.enum(INQ_STATUSES).optional(),
   quotedNote: optStr(2000),
   lostReason: optStr(500),
@@ -455,7 +455,7 @@ const TaskCreate = z.object({
   dueAt: z.coerce.date().optional().nullable(),
   assignedToId: z.string().optional(),
 });
-const TaskUpdate = TaskCreate.partial().extend({ status: z.enum(TASK_STATUSES).optional() });
+const TaskUpdate = patchOf(TaskCreate).extend({ status: z.enum(TASK_STATUSES).optional() });
 const TaskList = z.object({ status: csvList(TASK_STATUSES), mine: bool, assignedToId: z.string().optional(), createdByMe: bool });
 
 @Injectable()

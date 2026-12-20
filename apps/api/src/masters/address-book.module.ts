@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { AuthUser, CurrentUser, RequirePermission } from '../auth/decorators';
 import { audit } from '../common/audit';
 import { csvObjects } from '../common/csv';
-import { ZodBody, ZodQuery } from '../common/zod';
+import { ZodBody, ZodQuery, patchOf } from '../common/zod';
 import { PrismaService } from '../prisma/prisma.service';
 import { AddressSchema } from '../shipments/shipments.schemas';
 import { customerExposure } from '../accounts/accounts.module';
@@ -31,6 +31,12 @@ const PincodeSchema = z.object({
   hubCode: z.string().trim().max(20).nullish(),
   oda: z.boolean().default(false),
   serviceable: z.boolean().default(true),
+  code: z.string().trim().max(20).nullish(),
+  district: z.string().trim().max(80).nullish(),
+  brandingPickup: z.boolean().default(false),
+  brandingDelivery: z.boolean().default(false),
+  zoneCodes: z.string().trim().max(200).nullish(),
+  active: z.boolean().default(true),
 });
 const yes = (v?: string) => /^(1|y|yes|true)$/i.test((v ?? '').trim());
 
@@ -91,7 +97,7 @@ export class AddressBookController {
 
   @Patch('address-book/:id')
   @RequirePermission('awb:update')
-  async update(@Param('id') id: string, @ZodBody(EntrySchema.partial().extend({ active: z.boolean().optional() })) b: Partial<Entry> & { active?: boolean }, @CurrentUser() u: AuthUser) {
+  async update(@Param('id') id: string, @ZodBody(patchOf(EntrySchema).extend({ active: z.boolean().optional() })) b: Partial<Entry> & { active?: boolean }, @CurrentUser() u: AuthUser) {
     const e = await this.entry(id, u);
     const k = b.kycType !== undefined || b.kycNumber !== undefined ? kyc({ kycType: b.kycType ?? e.kycType, kycNumber: b.kycNumber ?? e.kycNumber }) : {};
     const r = await this.prisma.addressBook.update({ where: { id }, data: { ...b, ...(b.email !== undefined ? { email: b.email || null } : {}), ...k } });
@@ -182,7 +188,7 @@ export class AddressBookController {
     return r;
   }
 
-  /** CSV: pincode, city, state, hub, oda (yes/no), serviceable (yes/no), country (default IN). */
+  /** CSV: pincode, city, state, hub, oda (yes/no), serviceable (yes/no), country (default IN), code, district, branding pickup / delivery (yes/no), zones. */
   @Post('pincodes/import')
   @RequirePermission('hubs:update')
   async import(@ZodBody(z.object({ csv: z.string().min(1).max(10_000_000) })) b: { csv: string }, @CurrentUser() u: AuthUser) {
@@ -193,6 +199,8 @@ export class AddressBookController {
       const parsed = PincodeSchema.safeParse({
         country: r.country || 'IN', pincode: r.pincode ?? r.pin ?? '', city: r.city ?? '', state: r.state || null, hubCode: r.hub || r.hubcode || null,
         oda: yes(r.oda), serviceable: r.serviceable === undefined || r.serviceable === '' ? true : yes(r.serviceable),
+        code: r.code || null, district: r.district || null, brandingPickup: yes(r.brandingpickup ?? r.branding_pickup), brandingDelivery: yes(r.brandingdelivery ?? r.branding_delivery),
+        zoneCodes: r.zones || r.zone || null,
       });
       if (!parsed.success) {
         errors.push({ row: i + 2, error: parsed.error.issues.map((x) => `${x.path.join('.')}: ${x.message}`).join('; ') });

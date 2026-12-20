@@ -559,3 +559,4 @@ form.booking .inline-check input[type=checkbox] { width: 15px; height: 15px; fle
 .nd-bars { display: flex; align-items: flex-end; gap: 2px; height: 60px; margin-top: 6px; }
 .nd-bars span { flex: 1; background: #9cc3dd; min-height: 1px; border-radius: 2px 2px 0 0; }
 .ok-msg { color: #166534; font-weight: 500; }
+label.check { flex-direction: row; align-items: center; gap: 6px; }

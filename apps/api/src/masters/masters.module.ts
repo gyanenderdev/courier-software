@@ -2,7 +2,7 @@ import { BadRequestException, Controller, Delete, Get, Module, NotFoundException
 import { z } from 'zod';
 import { audit } from '../common/audit';
 import { AuthUser, CurrentUser, RequirePermission } from '../auth/decorators';
-import { ZodBody, ZodQuery } from '../common/zod';
+import { ZodBody, ZodQuery, patchOf } from '../common/zod';
 import { PageQuery, pageArgs } from '../common/pagination';
 import { PrismaService } from '../prisma/prisma.service';
 import { ci } from '../common/db';
@@ -70,7 +70,7 @@ export class CompaniesController {
   @Post() @RequirePermission('companies:create')
   create(@ZodBody(CompanySchema) b: z.infer<typeof CompanySchema>) { return this.prisma.company.create({ data: b }); }
   @Patch(':id') @RequirePermission('companies:update')
-  update(@Param('id') id: string, @ZodBody(CompanySchema.partial()) b: Partial<z.infer<typeof CompanySchema>>) {
+  update(@Param('id') id: string, @ZodBody(patchOf(CompanySchema)) b: Partial<z.infer<typeof CompanySchema>>) {
     return this.prisma.company.update({ where: { id }, data: b });
   }
   @Post(':id/invoice-series') @RequirePermission('companies:update')
@@ -81,7 +81,7 @@ export class CompaniesController {
   }
   /** Change a range. The next number can only move forward, so no invoice number is used twice. */
   @Patch(':id/invoice-series/:sid') @RequirePermission('companies:update')
-  async updateSeries(@Param('id') companyId: string, @Param('sid') sid: string, @ZodBody(SeriesSchema.partial()) b: Partial<z.infer<typeof SeriesSchema>>, @CurrentUser() u: AuthUser) {
+  async updateSeries(@Param('id') companyId: string, @Param('sid') sid: string, @ZodBody(patchOf(SeriesSchema)) b: Partial<z.infer<typeof SeriesSchema>>, @CurrentUser() u: AuthUser) {
     const cur = await this.prisma.invoiceSeries.findFirst({ where: { id: sid, companyId } });
     if (!cur) throw new NotFoundException('Invoice range not found');
     if (b.nextNo !== undefined && b.nextNo < cur.nextNo) throw new BadRequestException(`Next number cannot go back below ${cur.nextNo}`);
@@ -103,7 +103,7 @@ export class HubsController {
   @Post() @RequirePermission('hubs:create')
   create(@ZodBody(HubSchema) b: z.infer<typeof HubSchema>) { return this.prisma.hub.create({ data: b }); }
   @Patch(':id') @RequirePermission('hubs:update')
-  update(@Param('id') id: string, @ZodBody(HubSchema.partial()) b: Partial<z.infer<typeof HubSchema>>) {
+  update(@Param('id') id: string, @ZodBody(patchOf(HubSchema)) b: Partial<z.infer<typeof HubSchema>>) {
     return this.prisma.hub.update({ where: { id }, data: b });
   }
 }
@@ -134,7 +134,7 @@ export class CustomersController {
     return c;
   }
   @Patch(':id') @RequirePermission('customers:update')
-  async update(@Param('id') id: string, @ZodBody(CustomerSchema.partial()) b: any, @CurrentUser() u: AuthUser) {
+  async update(@Param('id') id: string, @ZodBody(patchOf(CustomerSchema)) b: any, @CurrentUser() u: AuthUser) {
     const c = await this.prisma.customer.update({ where: { id }, data: b });
     await audit(this.prisma, u.id, 'customer', id, 'update', b);
     return c;
@@ -149,7 +149,7 @@ export class VendorsController {
   @Post() @RequirePermission('vendors:create')
   create(@ZodBody(VendorSchema) b: z.infer<typeof VendorSchema>) { return this.prisma.vendor.create({ data: b }); }
   @Patch(':id') @RequirePermission('vendors:update')
-  update(@Param('id') id: string, @ZodBody(VendorSchema.partial()) b: Partial<z.infer<typeof VendorSchema>>) {
+  update(@Param('id') id: string, @ZodBody(patchOf(VendorSchema)) b: Partial<z.infer<typeof VendorSchema>>) {
     return this.prisma.vendor.update({ where: { id }, data: b });
   }
   @Get(':id/fuel') @RequirePermission('vendors:view')
@@ -168,7 +168,7 @@ export class ServicesController {
   @Post() @RequirePermission('services:create')
   create(@ZodBody(ServiceSchema) b: z.infer<typeof ServiceSchema>) { return this.prisma.service.create({ data: b }); }
   @Patch(':id') @RequirePermission('services:update')
-  update(@Param('id') id: string, @ZodBody(ServiceSchema.partial()) b: Partial<z.infer<typeof ServiceSchema>>) {
+  update(@Param('id') id: string, @ZodBody(patchOf(ServiceSchema)) b: Partial<z.infer<typeof ServiceSchema>>) {
     return this.prisma.service.update({ where: { id }, data: b });
   }
 }
@@ -186,7 +186,7 @@ export class ZonesController {
     });
   }
   @Patch(':id') @RequirePermission('zones:update')
-  async update(@Param('id') id: string, @ZodBody(ZoneSchema.partial()) b: Partial<z.infer<typeof ZoneSchema>>) {
+  async update(@Param('id') id: string, @ZodBody(patchOf(ZoneSchema)) b: Partial<z.infer<typeof ZoneSchema>>) {
     return this.prisma.$transaction(async (tx) => {
       if (b.countries) {
         await tx.zoneCountry.deleteMany({ where: { zoneId: id } });

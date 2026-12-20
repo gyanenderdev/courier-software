@@ -6,6 +6,9 @@ import { ErrorBox, useAction, useApi } from '@/components/ui';
 import { api, can, fmt } from '@/lib/api';
 
 type Slab = { fromWeight: string; toWeight: string; type: string; rate: string; step: string };
+const XKEYS = ['productCode', 'originHubId', 'originZoneId', 'originStates', 'destStates', 'destCities', 'destPincodes', 'destHubCode', 'contractType', 'weightUnit', 'calcMethod', 'tatDays', 'airline', 'flightNo', 'incoterm', 'remarks', 'notes'] as const;
+type X = Record<(typeof XKEYS)[number], string>;
+const blankX: X = Object.fromEntries(XKEYS.map((k) => [k, k === 'weightUnit' ? 'KG' : ''])) as X;
 const blank = { name: '', kind: 'CUSTOMER', customerId: '', vendorId: '', serviceId: '', destZoneId: '', basis: 'WEIGHT', minFreight: '0', fscPercent: '', effectiveFrom: new Date().toISOString().slice(0, 10), effectiveTo: '' };
 
 export default function Contracts() {
@@ -17,6 +20,10 @@ export default function Contracts() {
   const [editId, setEditId] = useState<string | null>(null);
   const [slabs, setSlabs] = useState<Slab[]>([{ fromWeight: '0', toWeight: '0.5', type: 'FLAT', rate: '', step: '0.5' }]);
   const [showForm, setShowForm] = useState(false);
+  const [x, setX] = useState<X>(blankX);
+  const hubs = useApi<any[]>('/hubs');
+  const products = useApi<any[]>('/masters/product/options');
+  const sx = (k: keyof X) => (e: { target: { value: string } }) => setX({ ...x, [k]: e.target.value });
   const act = useAction();
 
   async function edit(id: string) {
@@ -25,6 +32,7 @@ export default function Contracts() {
     setEditId(id);
     setShowForm(true);
     setF({ name: c.name, kind: c.kind, customerId: c.customerId ?? '', vendorId: c.vendorId ?? '', serviceId: c.serviceId, destZoneId: c.destZoneId, basis: c.basis, minFreight: String(Number(c.minFreight)), fscPercent: c.fscPercent === null ? '' : String(Number(c.fscPercent)), effectiveFrom: c.effectiveFrom.slice(0, 10), effectiveTo: c.effectiveTo ? c.effectiveTo.slice(0, 10) : '' });
+    setX(Object.fromEntries(XKEYS.map((k) => [k, c[k] === null || c[k] === undefined ? (k === 'weightUnit' ? 'KG' : '') : String(c[k])])) as X);
     setSlabs(c.slabs.map((s: any) => ({ fromWeight: String(Number(s.fromWeight)), toWeight: String(Number(s.toWeight)), type: s.type, rate: String(Number(s.rate)), step: String(Number(s.step)) })));
   }
 
@@ -38,6 +46,9 @@ export default function Contracts() {
       minFreight: Number(f.minFreight || 0),
       fscPercent: f.fscPercent === '' ? null : Number(f.fscPercent),
       effectiveTo: f.effectiveTo || null,
+      ...Object.fromEntries(XKEYS.map((k) => [k, x[k] === '' ? null : x[k]])),
+      weightUnit: x.weightUnit || 'KG',
+      tatDays: x.tatDays === '' ? null : Number(x.tatDays),
       slabs: slabs.map((s) => ({ fromWeight: +s.fromWeight, toWeight: +s.toWeight, type: s.type, rate: +s.rate, step: s.type === 'ADDITIONAL' ? +s.step : undefined })),
       charges: [],
     };
@@ -46,6 +57,7 @@ export default function Contracts() {
       setShowForm(false);
       setEditId(null);
       setF(blank);
+      setX(blankX);
       await list.reload();
     }
   }
@@ -61,7 +73,7 @@ export default function Contracts() {
       <div className="row" style={{ marginBottom: 12 }}>
         <h1 style={{ margin: 0 }}>Rate contracts</h1>
         <div className="spacer" />
-        {can('contracts:create') && <button className="primary" onClick={() => { setShowForm(true); setEditId(null); setF(blank); }}>New contract</button>}
+        {can('contracts:create') && <button className="primary" onClick={() => { setShowForm(true); setEditId(null); setF(blank); setX(blankX); }}>New contract</button>}
       </div>
       <ErrorBox error={act.error || list.error} />
       {showForm && (
@@ -78,7 +90,31 @@ export default function Contracts() {
             <label>FSC % (blank = vendor FSC)<input type="number" min="0" step="0.01" value={f.fscPercent} onChange={(e) => setF({ ...f, fscPercent: e.target.value })} /></label>
             <label>Effective from<input type="date" value={f.effectiveFrom} onChange={(e) => setF({ ...f, effectiveFrom: e.target.value })} required /></label>
             <label>Effective to<input type="date" value={f.effectiveTo} onChange={(e) => setF({ ...f, effectiveTo: e.target.value })} /></label>
+            <label>Contract type<select value={x.contractType} onChange={sx('contractType')}><option value="">Normal</option><option value="SPECIAL">Special</option><option value="SPOT">Spot</option><option value="PROMO">Promo</option></select></label>
+            <label>Weight unit<select value={x.weightUnit} onChange={sx('weightUnit')}><option value="KG">KG</option><option value="LB">LB</option></select></label>
+            <label>Calculation method<select value={x.calcMethod} onChange={sx('calcMethod')}><option value="">Slab-wise</option><option value="PER_KG">Per kg</option><option value="FLAT">Flat</option><option value="BOX">Box-wise</option></select></label>
+            <label>TAT (days)<input type="number" min={0} value={x.tatDays} onChange={sx('tatDays')} /></label>
           </div>
+          <h2 style={{ marginTop: 12 }}>Applies to (blank = any)</h2>
+          <div className="grid4">
+            <label>Product<select value={x.productCode} onChange={sx('productCode')}><option value="">Any</option>{(products.data ?? []).map((p: any) => <option key={p.id} value={p.code}>{p.code} · {p.name}</option>)}</select></label>
+            <label>Origin hub<select value={x.originHubId} onChange={sx('originHubId')}><option value="">Any</option>{(hubs.data ?? []).map((h) => <option key={h.id} value={h.id}>{h.code}</option>)}</select></label>
+            <label>Origin zone<select value={x.originZoneId} onChange={sx('originZoneId')}><option value="">Any</option>{zones.data?.map((z) => <option key={z.id} value={z.id}>{z.code}</option>)}</select></label>
+            <label>Origin states<input placeholder="comma separated" value={x.originStates} onChange={sx('originStates')} /></label>
+            <label>Destination states<input placeholder="comma separated" value={x.destStates} onChange={sx('destStates')} /></label>
+            <label>Destination cities<input placeholder="comma separated" value={x.destCities} onChange={sx('destCities')} /></label>
+            <label>Destination pincodes<input placeholder="comma separated" value={x.destPincodes} onChange={sx('destPincodes')} /></label>
+            <label>Destination hub code<input value={x.destHubCode} onChange={sx('destHubCode')} /></label>
+          </div>
+          {f.kind === 'CUSTOMER' && (
+            <div className="grid4" style={{ marginTop: 8 }}>
+              <label>Airline<input value={x.airline} onChange={sx('airline')} /></label>
+              <label>Flight<input value={x.flightNo} onChange={sx('flightNo')} /></label>
+              <label>Incoterm<input value={x.incoterm} onChange={(e) => setX({ ...x, incoterm: e.target.value.toUpperCase() })} /></label>
+              <label>Notes<input value={x.notes} onChange={sx('notes')} /></label>
+            </div>
+          )}
+          <label style={{ marginTop: 8 }}>Remarks<input value={x.remarks} onChange={sx('remarks')} /></label>
           <h2 style={{ marginTop: 16 }}>Slabs</h2>
           <p className="muted">FLAT = fixed price in the slab · PER_KG = rate × weight · ADDITIONAL = price at slab start + rate for every step (e.g. 0.5 kg).</p>
           <table>

@@ -100,8 +100,8 @@ run('Simple masters (e2e)', () => {
 
     const exp = await h.api('get', '/masters/mode/export.csv');
     expect(exp.status).toBe(200);
-    expect(exp.text).toContain('"AIR","Air express","yes"');
-    expect(exp.text).toContain('"SUR","Surface","yes"');
+    expect(exp.text).toContain(`"AIR","Air express","","yes"`);
+    expect(exp.text).toContain(`"SUR","Surface","","yes"`);
 
     // Exported refs are codes, so the file imports back.
     await h.api('post', '/masters/expense-type').send({ code: 'FUEL', name: 'Fuel' });
@@ -124,9 +124,12 @@ run('Simple masters (e2e)', () => {
     const customers = await h.api('get', '/customers');
     await h.api('post', `/customers/${customers.body.items[0].id}/portal-users`).send({ name: 'Popup portal', email: 'popup@portal.test', password: 'portal-pass-123' });
     const portal = await h.login('popup@portal.test', 'portal-pass-123');
+    const code = customers.body.items[0].code;
+    await h.api('post', '/masters/popup').send({ name: 'Just you', data: { description: 'Rate change', from: '2020-01-01', till: today, target: 'SINGLE', customers: [code.toLowerCase()] } });
+    await h.api('post', '/masters/popup').send({ name: 'Someone else', data: { description: 'x', from: '2020-01-01', till: today, target: 'MULTIPLE', customers: ['NOPE1', 'NOPE2'] } });
     const live = await h.api('get', '/portal/announcements', portal);
     expect(live.status).toBe(200);
-    expect(live.body.map((p: any) => p.title)).toEqual(['Diwali holiday']);
+    expect(live.body.map((p: any) => p.title).sort()).toEqual(['Diwali holiday', 'Just you']);
     expect((await h.api('get', '/masters/popup', portal)).status).toBe(403);
   });
   it('keeps full company, hub and invoice range details', async () => {

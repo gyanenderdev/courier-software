@@ -11,7 +11,7 @@ import { audit } from '../common/audit';
 import { csvObjects } from '../common/csv';
 import { D, money } from '../common/money';
 import { nextNumber } from '../common/sequence';
-import { ZodBody, ZodQuery } from '../common/zod';
+import { ZodBody, ZodQuery, patchOf } from '../common/zod';
 import { PrismaService } from '../prisma/prisma.service';
 import { computeGst } from '../rates/rate-engine';
 import { checkBankAccount } from './bank';
@@ -232,7 +232,7 @@ export class BankAccountsController {
   constructor(private readonly svc: FinanceService) {}
   @Get() @RequirePermission('accounts:view') list() { return this.svc.bankAccounts(); }
   @Post() @RequirePermission('accounts:create') create(@ZodBody(BankSchema) b: z.infer<typeof BankSchema>, @CurrentUser() u: AuthUser) { return this.svc.createBank(b, u); }
-  @Patch(':id') @RequirePermission('accounts:update') update(@Param('id') id: string, @ZodBody(BankSchema.partial()) b: Partial<z.infer<typeof BankSchema>>, @CurrentUser() u: AuthUser) { return this.svc.updateBank(id, b, u); }
+  @Patch(':id') @RequirePermission('accounts:update') update(@Param('id') id: string, @ZodBody(patchOf(BankSchema)) b: Partial<z.infer<typeof BankSchema>>, @CurrentUser() u: AuthUser) { return this.svc.updateBank(id, b, u); }
   @Get(':id/ledger') @RequirePermission('accounts:view') ledger(@Param('id') id: string, @ZodQuery(Range) q: z.infer<typeof Range>) { return this.svc.bankLedger(id, q); }
 }
 

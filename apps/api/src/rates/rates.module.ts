@@ -7,7 +7,7 @@ import { hasPermission } from '../auth/permissions';
 import { audit } from '../common/audit';
 import { ZodBody, ZodQuery } from '../common/zod';
 import { PrismaService } from '../prisma/prisma.service';
-import { D, money } from '../common/money';
+import { D, Decimal, money } from '../common/money';
 import { RuleContext, RulesService } from '../masters/rules';
 import { Box, computeRate, computeWeights, RateError, RateResult, WeightResult } from './rate-engine';
 
@@ -91,6 +91,23 @@ const ContractSchema = z
     effectiveFrom: z.coerce.date(),
     effectiveTo: z.coerce.date().optional().nullable(),
     active: z.boolean().default(true),
+    productCode: z.string().trim().max(40).optional().nullable(),
+    originHubId: z.string().optional().nullable(),
+    originZoneId: z.string().optional().nullable(),
+    originStates: z.string().trim().max(500).optional().nullable(),
+    destStates: z.string().trim().max(500).optional().nullable(),
+    destCities: z.string().trim().max(1000).optional().nullable(),
+    destPincodes: z.string().trim().max(5000).optional().nullable(),
+    destHubCode: z.string().trim().max(20).optional().nullable(),
+    contractType: z.string().trim().max(30).optional().nullable(),
+    weightUnit: z.enum(['KG', 'LB']).default('KG'),
+    calcMethod: z.string().trim().max(30).optional().nullable(),
+    tatDays: z.coerce.number().int().min(0).max(365).optional().nullable(),
+    airline: z.string().trim().max(60).optional().nullable(),
+    flightNo: z.string().trim().max(20).optional().nullable(),
+    incoterm: z.string().trim().max(10).optional().nullable(),
+    remarks: z.string().trim().max(500).optional().nullable(),
+    notes: z.string().trim().max(2000).optional().nullable(),
     slabs: z.array(SlabSchema).min(1),
     charges: z.array(ChargeSchema).default([]),
   })
@@ -118,6 +135,51 @@ export interface ServiceQuote {
   /** Vendor whose purchase rate was used (vendor mapping may change it). */
   vendorId?: string;
   error?: string;
+}
+
+export interface ContractScope {
+  productCode?: string | null;
+  originHubId?: string | null;
+  originCountry?: string | null;
+  originState?: string | null;
+  destState?: string | null;
+  destCity?: string | null;
+  destPincode?: string | null;
+}
+type Scoped = {
+  productCode: string | null; originHubId: string | null; originZoneId: string | null; originStates: string | null;
+  destStates: string | null; destCities: string | null; destPincodes: string | null; effectiveFrom: Date;
+};
+const csvList = (v: string | null) => (v ?? '').split(',').map((x) => x.trim().toUpperCase()).filter(Boolean);
+
+/** Pure: the contract whose scope fits the AWB, most specific first (newest on a tie). Unscoped contracts always fit. */
+export function bestContract<T extends Scoped>(rows: T[], s: ContractScope, originZoneIds: string[] = []): T | null {
+  let top: { c: T; score: number } | null = null;
+  for (const c of rows) {
+    let score = 0;
+    let ok = true;
+    const one = (want: string | null, have: string | null | undefined) => {
+      if (!want) return;
+      score++;
+      if (want.toUpperCase() !== String(have ?? '').toUpperCase()) ok = false;
+    };
+    const list = (want: string | null, have: string | null | undefined) => {
+      const l = csvList(want);
+      if (!l.length) return;
+      score++;
+      if (!have || !l.includes(have.trim().toUpperCase())) ok = false;
+    };
+    one(c.productCode, s.productCode);
+    one(c.originHubId, s.originHubId);
+    if (c.originZoneId) { score++; if (!originZoneIds.includes(c.originZoneId)) ok = false; }
+    list(c.originStates, s.originState);
+    list(c.destStates, s.destState);
+    list(c.destCities, s.destCity);
+    list(c.destPincodes, s.destPincode);
+    if (!ok) continue;
+    if (!top || score > top.score) top = { c, score };
+  }
+  return top?.c ?? null;
 }
 
 @Injectable()
@@ -208,7 +270,10 @@ export class RatesService {
    * Picks the contract for a shipment. For sale rates a customer-specific
    * contract wins over the general tariff (customerId = null).
    */
-  async findContract(kind: 'CUSTOMER' | 'VENDOR', opts: { customerId?: string; vendorId?: string; serviceId: string; destCountry: string; docType: string; at: Date }) {
+  async findContract(
+    kind: 'CUSTOMER' | 'VENDOR',
+    opts: { customerId?: string; vendorId?: string; serviceId: string; destCountry: string; docType: string; at: Date; scope?: ContractScope },
+  ) {
     const zones = await this.prisma.zoneCountry.findMany({ where: { countryCode: opts.destCountry }, select: { zoneId: true } });
     if (!zones.length) return null;
     const base = {
@@ -222,11 +287,12 @@ export class RatesService {
     };
     const include = { slabs: true, charges: true } as const;
     const orderBy = { effectiveFrom: 'desc' } as const;
-    if (kind === 'VENDOR') return this.prisma.rateContract.findFirst({ where: { ...base, vendorId: opts.vendorId }, include, orderBy });
-    return (
-      (await this.prisma.rateContract.findFirst({ where: { ...base, customerId: opts.customerId }, include, orderBy })) ??
-      (await this.prisma.rateContract.findFirst({ where: { ...base, customerId: null }, include, orderBy }))
-    );
+    const originZones = opts.scope
+      ? (await this.prisma.zoneCountry.findMany({ where: { countryCode: (opts.scope.originCountry ?? 'IN').toUpperCase() }, select: { zoneId: true } })).map((z) => z.zoneId)
+      : [];
+    const pick = async (where: Prisma.RateContractWhereInput) => bestContract(await this.prisma.rateContract.findMany({ where, include, orderBy, take: 200 }), opts.scope ?? {}, originZones);
+    if (kind === 'VENDOR') return pick({ ...base, vendorId: opts.vendorId });
+    return (await pick({ ...base, customerId: opts.customerId })) ?? (await pick({ ...base, customerId: null }));
   }
 
   /** The most specific active weight rule: customer + service > customer > service; a DOX/NDOX rule beats ALL. */
@@ -243,7 +309,17 @@ export class RatesService {
 
   /** Adds rate-modifier charges (Master > Rate modifier) to a computed rate. */
   private async withModifiers<T extends RateResult>(r: T, ctx: RuleContext, side: 'SALES' | 'PURCHASE'): Promise<T> {
-    const extra = await this.rules.modifierCharges(ctx, side, r.freight, r.fuelSurcharge);
+    const extra: { code: string; name: string; amount: Decimal; applyFsc: boolean }[] = await this.rules.modifierCharges(ctx, side, r.freight, r.fuelSurcharge);
+    // Charge master "Is default" charges start on every AWB's sales billing (once, at their default amount).
+    if (side === 'SALES') {
+      const have = new Set([...r.charges.map((c) => c.code), ...extra.map((c) => c.code)]);
+      const defs = await this.prisma.chargeMaster.findMany({ where: { active: true, isDefault: true, isManual: false, defaultAmount: { gt: 0 } } });
+      for (const c of defs) {
+        if (have.has(c.code)) continue;
+        const amt = c.basis === 'PER_KG' ? c.defaultAmount.mul(ctx.chargeableWeight ?? 0) : c.basis === 'PERCENT' ? r.freight.mul(c.defaultAmount).div(100) : c.defaultAmount;
+        extra.push({ code: c.code, name: c.name, amount: money(amt), applyFsc: false });
+      }
+    }
     if (!extra.length) return r;
     const add = extra.reduce((s, c) => s.add(c.amount), D(0));
     return { ...r, charges: [...r.charges, ...extra], otherCharges: money(r.otherCharges.add(add)), taxableAmount: money(r.taxableAmount.add(add)) };
@@ -286,16 +362,24 @@ export class RatesService {
       result.error = 'Enter weight or box dimensions';
       return result;
     }
-    const boxes = (input.boxes ?? []).flatMap((b) => Array.from({ length: b.count ?? 1 }, () => ({ weight: Number(b.weight), maxSide: Math.max(Number(b.length), Number(b.breadth), Number(b.height)) })));
+    const divisor = Number(rule?.volumetricDivisor ?? service.volumetricDivisor) || 5000;
+    const boxes = (input.boxes ?? []).flatMap((b) =>
+      Array.from({ length: b.count ?? 1 }, () => ({
+        weight: Number(b.weight), maxSide: Math.max(Number(b.length), Number(b.breadth), Number(b.height)),
+        length: Number(b.length), breadth: Number(b.breadth), height: Number(b.height), volumetric: (Number(b.length) * Number(b.breadth) * Number(b.height)) / divisor,
+      })),
+    );
     const ctx: RuleContext = {
       at: input.at, customerId: input.customerId, serviceId: service.id, vendorId: service.vendorId, destCountry: input.destCountry, docType: input.docType,
-      pieces: boxes.length || undefined, actualWeight: weights.actualWeight.toNumber(), chargeableWeight: weights.chargeableWeight.toNumber(), boxes, ...input.rule,
+      pieces: boxes.length || undefined, actualWeight: weights.actualWeight.toNumber(), chargeableWeight: weights.chargeableWeight.toNumber(), volumetricWeight: weights.volumetricWeight.toNumber(), boxes, ...input.rule,
     };
     // Vendor mapping can send this route through another vendor (purchase side).
     const vendorId = (await this.rules.mappedVendor(ctx)) ?? service.vendorId;
     ctx.vendorId = vendorId;
     result.vendorId = vendorId;
-    const q = { serviceId: service.id, destCountry: input.destCountry, docType: input.docType, at: input.at };
+    const r = input.rule ?? {};
+    const scope: ContractScope = { productCode: r.productCode, originHubId: r.originHubId, originCountry: r.originCountry, originState: r.originState, destState: r.destState, destCity: r.destCity, destPincode: r.destPincode };
+    const q = { serviceId: service.id, destCountry: input.destCountry, docType: input.docType, at: input.at, scope };
     try {
       const sale = await this.findContract('CUSTOMER', { ...q, customerId: input.customerId });
       if (sale) {

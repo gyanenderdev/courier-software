@@ -26,6 +26,8 @@ export interface MasterField {
   ref?: string;
   /** Show this field as a column in the list. */
   list?: boolean;
+  /** Short help shown under the input. */
+  hint?: string;
 }
 
 export interface MasterType {
@@ -65,7 +67,7 @@ export const MASTER_TYPES: MasterType[] = [
       yes('hideInPortal', 'Hide in portal'), yes('csbV', 'Is CSB V shipment?'), yes('commercial', 'Is commercial?'), yes('usLocalOnly', 'Only for US local customers'),
     ],
   },
-  { type: 'mode', label: 'Mode', group: 'Shipment', hint: 'Air, Surface, Train, Ocean...', fields: [] },
+  { type: 'mode', label: 'Mode', group: 'Shipment', hint: 'Air, Surface, Train, Ocean...', fields: [t('logoUrl', 'Mode logo URL')] },
   { type: 'dispatch-type', label: 'Dispatch type', group: 'Shipment', fields: [] },
   {
     type: 'incoterm', label: 'Incoterm', group: 'Shipment',
@@ -125,6 +127,7 @@ export const MASTER_TYPES: MasterType[] = [
     fields: [
       ref('country', 'Country', 'country', { required: true }), t('gstStateCode', 'GST state code', { list: true }), t('portCode', 'Port code'),
       num('ewayMaxAmount', 'E-way bill max amount'), num('intrastateMax', 'Intrastate max amount'), num('interstateMax', 'Interstate max amount'),
+      t('skynetState', 'Skynet state'), listOf('zones', 'Zones (codes)'),
     ],
   },
   { type: 'district', label: 'District', group: 'Places', fields: [ref('state', 'State', 'state', { required: true })] },
@@ -177,7 +180,8 @@ export const MASTER_TYPES: MasterType[] = [
     fields: [
       { key: 'description', label: 'Description', kind: 'textarea', required: true }, t('buttonText', 'Button text'),
       date('from', 'From date', { required: true, list: true }), date('till', 'Till date', { required: true, list: true }),
-      { key: 'target', label: 'Show to', kind: 'select', options: ['ALL', 'NONE'], required: true, list: true },
+      { key: 'target', label: 'Show to', kind: 'select', options: ['ALL', 'SINGLE', 'MULTIPLE', 'NONE'], required: true, list: true },
+      listOf('customers', 'Customer codes (single / multiple)'), hub('hub', 'Hub', { list: false }), t('contractHead', 'Contract head'), t('company', 'Company'),
     ],
   },
   {
@@ -191,6 +195,8 @@ export const MASTER_TYPES: MasterType[] = [
       t('locationType', 'Location type', { list: true }), ref('city', 'City', 'city'), t('franchise', 'Franchise'), t('branch', 'Branch'),
       hub('districtHub', 'District hub'), hub('routingHub', 'Routing hub', { list: false }), hub('zonalHub', 'Zonal hub', { list: false }),
       zone('zone', 'Zone'), t('iso3', 'ISO3 code'), t('intlCode', 'International express location code'), num('latitude', 'Latitude'), num('longitude', 'Longitude'),
+      hub('masterDistrictHub', 'Master district hub', { list: false }), hub('stateCapitalHub', 'State capital hub', { list: false }), t('spicejetHub', 'SpiceJet hub'),
+      t('m5cCode', 'M5C destination code'), t('smcDhlCode', 'SMC DHL destination code'), t('dillikingCode', 'Dilliking destination code'), t('fastrackId', 'Fastrack ID'),
     ],
   },
   {
@@ -213,7 +219,10 @@ export const MASTER_TYPES: MasterType[] = [
       num('days', 'TAT (days)', { required: true, list: true }), date('from', 'Effective from', { required: true, list: true }), date('till', 'Effective till'),
       customer('customer', 'Customer'), service('service', 'Service'), vendor('vendor', 'Vendor', { list: false }), ref('product', 'Product', 'product', { list: false }),
       hub('originHub', 'Origin hub', { list: false }), zone('destZone', 'Destination zone'), listOf('destCountries', 'Destination countries (codes)', { list: true }),
-      listOf('destPincodes', 'Destination pincodes'), yes('originOda', 'Is origin ODA'), yes('destOda', 'Is destination ODA'),
+      listOf('destPincodes', 'Destination pincodes'), zone('originZone', 'Origin zone', { list: false }), listOf('originStates', 'Origin states'), listOf('originCities', 'Origin cities'), listOf('originPincodes', 'Origin pincodes'),
+      listOf('destStates', 'Destination states'), listOf('destCities', 'Destination cities'),
+      { key: 'tatType', label: 'TAT type', kind: 'select', options: ['CALENDAR_DAYS', 'WORKING_DAYS'] },
+      yes('originOda', 'Is origin ODA'), yes('destOda', 'Is destination ODA'),
     ],
   },
   {
@@ -221,8 +230,9 @@ export const MASTER_TYPES: MasterType[] = [
     hint: 'Which customers may book a service. When a service has mappings, a booking must match one of them.',
     fields: [
       service('service', 'Service', { required: true }), date('from', 'From date', { required: true, list: true }), date('till', 'Till date', { list: true }),
-      customer('customer', 'Customer'), hub('originHub', 'Origin hub', { list: false }), ref('product', 'Product', 'product', { list: false }),
-      zone('destZone', 'Destination zone'), listOf('destCountries', 'Destination countries (codes)', { list: true }),
+      customer('customer', 'Customer'), t('customerType', 'Customer type'), hub('originHub', 'Origin hub', { list: false }), ref('product', 'Product', 'product', { list: false }),
+      zone('destZone', 'Destination zone'), listOf('destCountries', 'Destination countries (codes)', { list: true }), zone('originZone', 'Origin zone', { list: false }), listOf('originStates', 'Origin states'), listOf('originCities', 'Origin cities'), listOf('originPincodes', 'Origin pincodes'),
+      listOf('destStates', 'Destination states'), listOf('destCities', 'Destination cities'),
       num('minPieces', 'Min pieces'), num('maxPieces', 'Max pieces'), num('minWeight', 'Min weight (kg)'), num('maxWeight', 'Max weight (kg)'), t('groupCode', 'Group code'),
     ],
   },
@@ -231,7 +241,8 @@ export const MASTER_TYPES: MasterType[] = [
     hint: 'Which vendor a service goes through for a route, weight and piece count (shown as the suggested vendor on booking).',
     fields: [
       service('service', 'Service', { required: true }), vendor('vendor', 'Vendor', { required: true }), date('from', 'From date', { required: true, list: true }), date('till', 'Till date'),
-      hub('originHub', 'Origin hub', { list: false }), zone('destZone', 'Destination zone'), listOf('destCountries', 'Destination countries (codes)', { list: true }),
+      hub('originHub', 'Origin hub', { list: false }), zone('destZone', 'Destination zone'), listOf('destCountries', 'Destination countries (codes)', { list: true }), zone('originZone', 'Origin zone', { list: false }), listOf('originStates', 'Origin states'), listOf('originCities', 'Origin cities'), listOf('originPincodes', 'Origin pincodes'),
+      listOf('destStates', 'Destination states'), listOf('destCities', 'Destination cities'),
       num('minPieces', 'Min pieces'), num('maxPieces', 'Max pieces'), num('minWeight', 'Min weight (kg)'), num('maxWeight', 'Max weight (kg)'), t('groupCode', 'Group code'),
     ],
   },
@@ -246,7 +257,20 @@ export const MASTER_TYPES: MasterType[] = [
       num('pctFreight', '% on freight'), num('pctFreightFsc', '% on freight + FSC'), num('pctValue', '% on shipment value'), num('minAmount', 'Min amount'),
       customer('customer', 'Customer'), service('service', 'Service'), vendor('vendor', 'Vendor', { list: false }), ref('product', 'Product', 'product', { list: false }),
       hub('originHub', 'Origin hub', { list: false }), zone('destZone', 'Destination zone', { list: false }), listOf('destCountries', 'Destination countries (codes)'),
-      listOf('destPincodes', 'Destination pincodes'), listOf('contents', 'Content words'),
+      listOf('destPincodes', 'Destination pincodes'), zone('originZone', 'Origin zone', { list: false }), listOf('originStates', 'Origin states'), listOf('originCities', 'Origin cities'), listOf('originPincodes', 'Origin pincodes'),
+      listOf('destStates', 'Destination states'), listOf('destCities', 'Destination cities'), listOf('contents', 'Docket content words'),
+      listOf('originCountries', 'Origin countries (codes)'),
+      { key: 'paymentMethod', label: 'Payment method', kind: 'select', options: ['CREDIT', 'CASH', 'TOPAY', 'WALLET'] },
+      ref('insuranceType', 'Insurance type', 'insurance-by', { list: false }), ref('dispatchType', 'Dispatch type', 'dispatch-type', { list: false }),
+      ref('incoterm', 'Incoterm', 'incoterm', { list: false }), t('flightNumber', 'Flight number'),
+      t('slabRate', 'Slab-wise rate per kg', { hint: 'chargeable wt slab : rate, e.g. 0-10:50, 10-25:45, 25-:40' }),
+      num('perPcDimension', 'Per-PC dimension (cm)', { hint: 'fixed amount for every box with a side longer than this' }),
+      num('minVolumetric', 'Min volumetric wt'), num('maxVolumetric', 'Max volumetric wt'),
+      num('minBoxVolumetric', 'Min per-box volumetric wt'), num('maxBoxVolumetric', 'Max per-box volumetric wt'),
+      num('minBoxChargeable', 'Min per-box chargeable wt'), num('maxBoxChargeable', 'Max per-box chargeable wt'),
+      num('minGirth', 'Min girth (cm)'), num('maxGirth', 'Max girth (cm)'), num('minSecondSide', 'Girth 2nd side min (cm)'), num('maxSecondSide', 'Girth 2nd side max (cm)'),
+      num('highValueAmount', 'High value: applies above shipment value'),
+      yes('dryIce', 'Is dry ice'), yes('csbIV', 'Is CSB IV'), yes('csbV', 'Is CSB V'), yes('originOda', 'Only origin ODA'),
       num('minChargeable', 'Min chargeable wt'), num('maxChargeable', 'Max chargeable wt'), num('minActual', 'Min actual wt'), num('maxActual', 'Max actual wt'),
       num('minPieces', 'Min boxes'), num('maxPieces', 'Max boxes'), num('minBoxWeight', 'Min per-box weight'), num('maxBoxWeight', 'Max per-box weight'),
       num('minDimension', 'Min dimension (cm)'), num('maxDimension', 'Max dimension (cm)'), num('minValue', 'Min shipment value'), num('maxValue', 'Max shipment value'),
