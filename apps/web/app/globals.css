@@ -228,13 +228,18 @@ input.bad, select.bad { border-color: var(--bad); }
 .f-btn.bad { background: #fff; border-color: #f0c2bd; color: var(--bad); }
 .f-btn.big { padding: 18px; font-size: 17px; }
 .f-btn:disabled { opacity: .5; }
-.f-big-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 4px 0 12px; }
+.f-big-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; margin: 4px 0 12px; }
 .f-result { padding: 12px 14px; border-radius: 12px; margin-bottom: 10px; font-weight: 600; background: #e4f0fa; color: var(--brand); }
 .f-result.PICKED, .f-result.DELIVERED { background: #e3f4ea; color: var(--ok); }
 .f-result.FAILED, .f-result.UNDELIVERED { background: #fde8e6; color: var(--bad); }
 .f-app label { color: var(--muted); font-size: 13px; }
 .f-app input { font-size: 16px; padding: 10px 12px; border-radius: 10px; }
-.f-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+/* Inputs fill their label and never push past the card on narrow phones. */
+.f-app label { min-width: 0; }
+.f-app label > input, .f-app label > select { width: 100%; }
+.f-app .f-row > input { min-width: 0; }
+.f-card, .f-result { overflow-wrap: anywhere; }
+.f-grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
 .f-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .f-chip { padding: 8px 12px; border-radius: 18px; border: 1px solid #d5e3ee; background: #f4f8fb; font-size: 13.5px; color: #0f5c8c; }
 .f-chip.on { background: #0f5c8c; color: #fff; border-color: #0f5c8c; }
