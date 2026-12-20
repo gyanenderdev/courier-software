@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { EWAY_RE, parseEmailList } from './validation';
+import { CSB_FORMS, EXPORT_TYPES, INCOTERMS } from './export-rules';
 import { BoxSchema, WeightOverrideSchema } from '../rates/rates.module';
 
 export const AddressSchema = z.object({
@@ -22,11 +23,23 @@ export const ItemSchema = z.object({
   hsCode: z.string().trim().max(20).optional(),
   quantity: z.coerce.number().int().positive().default(1),
   unitValue: z.coerce.number().min(0).default(0),
+  unit: z.string().trim().max(10).default('PCS'),
+  weight: z.coerce.number().min(0).max(100_000).optional(),
+  countryOfOrigin: z.string().trim().length(2).transform((x) => x.toUpperCase()).optional(),
+  igstRate: z.coerce.number().min(0).max(28).optional(),
+  igstAmount: z.coerce.number().min(0).optional(),
 });
 
 const opt = (max: number) => z.string().trim().max(max).optional();
 /** ITD booking header fields, shared by create and update. */
 const BookingHeader = {
+  exportType: z.enum(EXPORT_TYPES).optional(),
+  csbForm: z.enum(CSB_FORMS).optional(),
+  incoterm: z.enum(INCOTERMS).optional(),
+  exportReason: z.string().trim().max(200).optional(),
+  igstPaid: z.boolean().optional(),
+  /** declared value is above the ITD confirm limit for its currency and the user said yes */
+  confirmValue: z.boolean().optional(),
   companyId: z.string().optional(),
   forwardingNo2: opt(40),
   forwardingNo3: opt(40),

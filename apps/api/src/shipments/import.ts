@@ -52,7 +52,7 @@ export function rowToBooking(r: Record<string, string>): { customerCode: string;
       pieces,
       actualWeight: weight,
       boxes,
-      items: r.contents ? [{ description: r.contents, hsCode: opt(r.hs_code), quantity: 1, unitValue: num(r.declared_value) ?? 0 }] : [],
+      items: r.contents ? [{ description: r.contents, hsCode: opt(r.hs_code), quantity: 1, unitValue: num(r.declared_value) ?? 0, unit: 'PCS' }] : [],
       declaredValue: num(r.declared_value) ?? 0,
       currency: (r.currency || 'INR').toUpperCase(),
       contents: opt(r.contents),

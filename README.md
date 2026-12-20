@@ -323,6 +323,13 @@ staff with `drs:update` also see "Field app (phone)" in the menu.
 - Customer info box for the booking form: `GET /customers/:id/booking-info` (contracts, weight rules, LUT / AD code / IEC / GST, credit and outstanding).
 - Credit / aging limit can now also be set to **ask**: the booking returns 409 `CONFIRM_OVER_LIMIT` and goes through with `confirmOverLimit: true`.
 
+## Phase 16: export checks and commercial invoice
+
+- Export fields on the AWB: export type (commercial, sample, gift, personal, e-commerce, documents), CSB form, incoterm, reason for export, IGST paid; item HS code, unit, net weight, origin, IGST rate / amount.
+- ITD checks at booking: declared value above USD/EUR 800, GBP 658, AED 2938, PKR 220,925 asks to confirm (409 `CONFIRM_VALUE`, send `confirmValue: true`); with an export type, CSB V needs IEC, AD code, GSTIN, a valid LUT or IGST paid (with IGST on every item) and 8-digit HS codes; e-commerce exports are one piece. Declared value is the items total when left empty.
+- The customs entry starts from the booking (CSB form, commercial invoice no. / date, LUT or IGST, e-commerce).
+- `GET /shipments/:id/commercial-invoice`: printable commercial / proforma invoice (button on the AWB page).
+
 ## Carriers
 
 Every carrier is one class implementing `CarrierAdapter`

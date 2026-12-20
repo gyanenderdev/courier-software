@@ -14,6 +14,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { RatesService, WeightOverride } from '../rates/rates.module';
 import { RateError } from '../rates/rate-engine';
 import { EWAY_LIMIT, pickupSlot } from './validation';
+import { csbFor, exportProblems, itemsTotal, valueNeedsConfirm } from './export-rules';
 import { applySalesBilling, salesBaseFromQuote, SalesOverride } from '../rates/sales-billing';
 import { CreateShipmentInput, UpdateShipmentInput } from './shipments.schemas';
 
@@ -127,7 +128,7 @@ export class ShipmentsService {
    */
   private async header(input: Partial<CreateShipmentInput>, customer: { id: string; billingCompanyId: string | null }, user: AuthUser, consignee: { country: string; pincode?: string | null } | null, origin: string, declaredValue: number, prev?: { ewayBillNo: string | null; companyId: string | null }) {
     const data: Record<string, unknown> = {};
-    const pick = ['forwardingNo2', 'forwardingNo3', 'mawbNo', 'commercialInvoiceNo', 'commercialInvoiceDate', 'ewayBillNo', 'poNumber', 'projectCode', 'remarks', 'codAmount', 'insuredValue', 'alertEmails'] as const;
+    const pick = ['exportType', 'csbForm', 'incoterm', 'exportReason', 'igstPaid', 'forwardingNo2', 'forwardingNo3', 'mawbNo', 'commercialInvoiceNo', 'commercialInvoiceDate', 'ewayBillNo', 'poNumber', 'projectCode', 'remarks', 'codAmount', 'insuredValue', 'alertEmails'] as const;
     for (const k of pick) if (input[k] !== undefined) data[k] = input[k];
     if ((input.forwardingNo2 || input.forwardingNo3 || input.mawbNo) && !hasPermission(user.permissions, 'awb.vendor:edit')) {
       throw new ForbiddenException('Forwarding / MAWB numbers need awb.vendor:edit');
@@ -180,6 +181,23 @@ export class ShipmentsService {
     }
   }
 
+  /** Value confirm (ITD popup) and export checks; returns the declared value to save and the CSB form. */
+  private exportChecks(input: { currency: string; declaredValue: number; items: { quantity: number; unitValue: number; description: string; hsCode?: string; igstAmount?: number }[]; confirmValue?: boolean; exportType?: string | null; csbForm?: string | null; igstPaid?: boolean | null; docType: string },
+    origin: string, dest: string, pieces: number, customer: { iec: string | null; adCode: string | null; lutNo: string | null; lutValidTill: Date | null; gstin: string | null }, before?: { value: number; currency: string }) {
+    const declared = input.declaredValue > 0 ? input.declaredValue : itemsTotal(input.items);
+    const limit = valueNeedsConfirm(input.currency, declared);
+    const unchanged = before && before.value === declared && before.currency === input.currency;
+    if (limit !== null && !input.confirmValue && !unchanged) {
+      throw new ConflictException({ statusCode: 409, code: 'CONFIRM_VALUE', message: `Declared value ${input.currency} ${declared} is above ${input.currency} ${limit}. Is the value right?` });
+    }
+    const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+    const problems = exportProblems({ originCountry: origin, destCountry: dest, docType: input.docType, exportType: input.exportType, csbForm: input.csbForm, pieces, igstPaid: !!input.igstPaid, items: input.items, customer, today });
+    if (problems.length) throw new BadRequestException(problems.join('. '));
+    const exporting = origin === 'IN' && dest !== 'IN';
+    const csbForm = input.csbForm ?? (exporting && input.exportType ? csbFor(input.exportType, input.docType, !!customer.iec) : undefined);
+    return { declared, csbForm };
+  }
+
   async create(input: CreateShipmentInput, user: AuthUser) {
     const [customer, service] = await Promise.all([
       this.prisma.customer.findUnique({ where: { id: input.customerId } }),
@@ -193,6 +211,7 @@ export class ShipmentsService {
     }
 
     const pieces = input.pieces ?? piecesOf(input.boxes);
+    const exp = this.exportChecks(input, input.shipper.country, input.consignee.country, pieces, customer);
     if (input.weightOverride && !hasPermission(user.permissions, 'awb.weight:manual')) throw new ForbiddenException('Typing weights by hand needs awb.weight:manual');
     this.validateServiceRules(service, pieces, input.boxes);
     const bookingDate = input.bookingDate ?? new Date();
@@ -238,9 +257,10 @@ export class ShipmentsService {
           destCity: input.consignee.city,
           destPincode: input.consignee.pincode,
           pieces,
-          declaredValue: input.declaredValue,
+          declaredValue: exp.declared,
           currency: input.currency,
           contents: input.contents,
+          csbForm: exp.csbForm,
           paymentMode,
           createdById: user.id,
           ...header,
@@ -428,7 +448,19 @@ export class ShipmentsService {
       weightOverride: input.weightOverride !== undefined ? input.weightOverride : (s.weightOverride as WeightOverride | null),
     }, s.salesOverride as SalesOverride | null);
 
-    const cust = await this.prisma.customer.findUniqueOrThrow({ where: { id: s.customerId }, select: { id: true, billingCompanyId: true } });
+    const cust = await this.prisma.customer.findUniqueOrThrow({ where: { id: s.customerId }, select: { id: true, billingCompanyId: true, iec: true, adCode: true, lutNo: true, lutValidTill: true, gstin: true } });
+    let exp: { declared: number; csbForm?: string } | null = null;
+    if (input.items || input.declaredValue !== undefined || input.currency || input.exportType || input.csbForm || input.igstPaid !== undefined || input.consignee || input.boxes || input.pieces) {
+      const items = input.items ?? (await this.prisma.shipmentItem.findMany({ where: { shipmentId: id } })).map((i) => ({ description: i.description, hsCode: i.hsCode ?? undefined, quantity: i.quantity, unitValue: Number(i.unitValue), igstAmount: i.igstAmount === null ? undefined : Number(i.igstAmount) }));
+      exp = this.exportChecks(
+        {
+          currency: input.currency ?? s.currency, declaredValue: input.declaredValue ?? Number(s.declaredValue), items, confirmValue: input.confirmValue,
+          exportType: input.exportType ?? s.exportType, csbForm: input.csbForm ?? s.csbForm, igstPaid: input.igstPaid ?? s.igstPaid, docType: input.docType ?? s.docType,
+        },
+        input.shipper?.country ?? s.originCountry, consignee.country, pieces, cust,
+        { value: Number(s.declaredValue), currency: s.currency }, // a value already confirmed at booking is not asked again
+      );
+    }
     const header = await this.header(input as Partial<CreateShipmentInput>, cust, user, input.consignee || input.declaredValue !== undefined || input.ewayBillNo !== undefined ? consignee : null, (input.shipper?.country ?? s.originCountry), input.declaredValue ?? Number(s.declaredValue), s);
 
     if (input.paymentMode === 'WALLET' && s.paymentMode !== 'WALLET') {
@@ -451,7 +483,8 @@ export class ShipmentsService {
           destCity: consignee.city,
           destPincode: consignee.pincode,
           pieces,
-          declaredValue: input.declaredValue,
+          declaredValue: exp ? exp.declared : input.declaredValue,
+          csbForm: exp?.csbForm,
           currency: input.currency,
           contents: input.contents,
           paymentMode: input.paymentMode,
