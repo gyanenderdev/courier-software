@@ -408,3 +408,11 @@ form.booking .a-i table { table-layout: fixed; width: 100%; }
 form.booking .a-i table input { width: 100% !important; }
 form.booking .a-i table th:last-child, form.booking .a-i table td:last-child { width: 56px; }
 form.booking .a-i .row label { grid-template-columns: auto 110px; }
+
+/* AWB tabs: documents, comments, POD, clone */
+.tab-form { align-items: flex-end; margin-bottom: 10px; }
+.tab-form label.check { flex-direction: row; align-items: center; gap: 6px; white-space: nowrap; padding-bottom: 6px; }
+button.link.danger { color: var(--bad); }
+ul.comments { list-style: none; margin: 0; padding: 0; }
+ul.comments li { border-left: 3px solid var(--line, #d7dde5); padding: 4px 10px; margin-bottom: 8px; }
+ul.comments li.shared { border-left-color: var(--brand); }

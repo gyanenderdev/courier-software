@@ -527,6 +527,11 @@ model Shipment {
   items            ShipmentItem[]
   events           TrackingEvent[]
   carrierLogs      CarrierLog[]
+  attachments      ShipmentAttachment[]
+  comments         ShipmentComment[]
+  // Clone: the AWB this one was copied from, and why
+  clonedFromId     String?
+  cloneReason      String?
   drsItems         DrsItem[]
   transferItems    TransferItem[]
   billLines        PurchaseBillLine[]
@@ -1467,4 +1472,33 @@ model OnlinePayment {
 
   @@index([customerId, createdAt])
   @@index([status])
+}
+
+/** Documents kept on an AWB: invoice, packing list, KYC copy, photos. */
+model ShipmentAttachment {
+  id                String   @id @default(cuid())
+  shipmentId        String
+  shipment          Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  kind              String // INVOICE | PACKING_LIST | KYC | PHOTO | OTHER
+  name              String
+  path              String
+  size              Int
+  visibleToCustomer Boolean  @default(false)
+  uploadedById      String?
+  createdAt         DateTime @default(now())
+
+  @@index([shipmentId])
+}
+
+/** Notes on an AWB. Internal ones are staff only; the rest also show in the customer portal. */
+model ShipmentComment {
+  id         String   @id @default(cuid())
+  shipmentId String
+  shipment   Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  text       String
+  internal   Boolean  @default(true)
+  userId     String?
+  createdAt  DateTime @default(now())
+
+  @@index([shipmentId, createdAt])
 }

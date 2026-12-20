@@ -2,10 +2,42 @@
 
 import Link from 'next/link';
 import { useParams, useSearchParams } from 'next/navigation';
-import { Suspense } from 'react';
+import { FormEvent, Suspense, useState } from 'react';
 import PortalShell from '@/components/PortalShell';
 import { Badge, ErrorBox, useAction, useApi } from '@/components/ui';
 import { api, fmt, openFile } from '@/lib/api';
+
+/** Documents our team shared and the notes on this AWB; the customer can reply. */
+function Notes({ awb }: { awb: string }) {
+  const docs = useApi<{ rows: any[] }>(`/portal/shipments/${awb}/attachments`);
+  const notes = useApi<{ rows: any[] }>(`/portal/shipments/${awb}/comments`);
+  const act = useAction();
+  const [text, setText] = useState('');
+  async function add(e: FormEvent) {
+    e.preventDefault();
+    const r = await act.run(() => api(`/portal/shipments/${awb}/comments`, { body: { text } }));
+    if (r) { notes.setData(r as any); setText(''); }
+  }
+  return (
+    <div className="grid2">
+      <div className="panel">
+        <h2>Documents</h2>
+        {docs.data?.rows.length ? (
+          <ul>{docs.data.rows.map((d) => <li key={d.id}><a href="#" onClick={(e) => { e.preventDefault(); void act.run(() => openFile(`/portal/shipments/${awb}/attachments/${d.id}`)); }}>{d.name}</a> <span className="muted">{fmt.date(d.createdAt)}</span></li>)}</ul>
+        ) : <p className="muted">No documents shared yet.</p>}
+      </div>
+      <div className="panel">
+        <h2>Notes</h2>
+        <ErrorBox error={act.error} />
+        <form className="row" onSubmit={add} style={{ marginBottom: 10 }}>
+          <input style={{ flex: 1 }} value={text} onChange={(e) => setText(e.target.value)} required minLength={2} maxLength={1000} placeholder="Write a note to our team" />
+          <button disabled={act.busy}>Send</button>
+        </form>
+        <ul className="comments">{notes.data?.rows.map((c) => <li key={c.id} className="shared"><div>{c.text}</div><span className="muted">{c.by ?? 'You'} · {fmt.dateTime(c.createdAt)}</span></li>)}</ul>
+      </div>
+    </div>
+  );
+}
 
 const addr = (a: any) => [a?.company, a?.line1, a?.line2, [a?.city, a?.state, a?.pincode].filter(Boolean).join(' '), a?.country].filter(Boolean).join(', ');
 
@@ -59,6 +91,7 @@ function Detail() {
           ) : <p className="muted">No updates yet.</p>}
         </div>
       </div>
+      <Notes awb={s.awbNo} />
     </>
   );
 }
