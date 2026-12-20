@@ -366,3 +366,27 @@ form.booking .dim-summary { margin-bottom: 8px; gap: 8px; }
 form.booking .dim-summary > div { padding: 3px 10px; min-width: 96px; }
 .grid2.tight { gap: 12px; align-items: start; }
 form.booking .dim-summary > div span { font-size: 10.5px; }
+
+/* ITD-style dense booking form */
+.bk-grid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "d s c" "i w w"; gap: 0 14px; align-items: start; }
+.bk-grid > .a-d { grid-area: d; } .bk-grid > .tone-teal { grid-area: s; } .bk-grid > .tone-violet { grid-area: c; }
+.bk-grid > .a-w { grid-area: w; } .bk-grid > .a-i { grid-area: i; }
+@media (max-width: 1100px) { .bk-grid { grid-template-columns: 1fr; grid-template-areas: "d" "s" "c" "w" "i"; } }
+form.booking .panel, form.booking .panel.sec { background: transparent; border: 0; border-radius: 0; box-shadow: none; padding: 0; margin-bottom: 12px; overflow: visible; }
+form.booking .panel.sec > h2, form.booking .panel.sec > .row:first-child { background: none; margin: 0 0 6px; padding: 0 0 3px; border-bottom: 1px solid #cfe0ec; font-size: 14px; }
+form.booking .panel.sec > h2::before { display: none; }
+form.booking .addr-grid { grid-template-columns: 1fr; gap: 4px; }
+form.booking .addr-grid .span2 { grid-column: auto; }
+form.booking label { display: grid; grid-template-columns: 104px minmax(0, 1fr); align-items: center; gap: 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .02em; color: #44515e; }
+form.booking label:has(:required) { color: #c0392b; }
+form.booking input, form.booking select { padding: 2px 6px; height: 24px; font-size: 12.5px; border-radius: 4px; }
+form.booking table input, form.booking .dim-summary input { height: 22px; }
+form.booking .dim-summary label { grid-template-columns: auto 60px; }
+form.booking .row label { grid-template-columns: auto auto; }
+form.booking table th { padding: 4px 6px; font-size: 10.5px; }
+form.booking table td { padding: 2px 6px; }
+form.booking .save-bar { border: 0; padding: 0; background: none; }
+form.booking .a-i table { table-layout: fixed; width: 100%; }
+form.booking .a-i table input { width: 100% !important; }
+form.booking .a-i table th:last-child, form.booking .a-i table td:last-child { width: 56px; }
+form.booking .a-i .row label { grid-template-columns: auto 110px; }

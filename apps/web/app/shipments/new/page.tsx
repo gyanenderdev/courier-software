@@ -90,11 +90,11 @@ export default function NewBooking() {
 
   return (
     <Shell title="New booking">
-      <h1>New booking</h1>
-      <form className="booking" onSubmit={submit}>
+      <div className="row" style={{ marginBottom: 8 }}><h1 style={{ margin: 0 }}>New booking</h1><div className="spacer" /><button className="primary" form="booking-form" disabled={save.busy}>{save.busy ? 'Saving…' : 'Save booking'}</button></div>
+      <form id="booking-form" className="booking" onSubmit={submit}>
         <ErrorBox error={customers.error || services.error} />
-        <div className="top3">
-        <div className="panel sec tone-blue">
+        <div className="bk-grid">
+        <div className="panel sec tone-blue a-d">
           <h2>Booking details</h2>
           <div className="addr-grid">
             <label>Customer *
@@ -116,16 +116,14 @@ export default function NewBooking() {
               </select>
             </label>
             <label>Type<select value={docType} onChange={(e) => setDocType(e.target.value as 'DOX' | 'NDOX')}><option value="NDOX">Non-document</option><option value="DOX">Document</option></select></label>
-            <label>AWB no. (blank = auto)<input value={awbNo} onChange={(e) => setAwbNo(e.target.value.toUpperCase())} /></label>
+            <label>AWB no.<input placeholder="auto" value={awbNo} onChange={(e) => setAwbNo(e.target.value.toUpperCase())} /></label>
             <label>Reference no.<input value={referenceNo} onChange={(e) => setReferenceNo(e.target.value)} /></label>
             <label>Payment<select value={paymentMode} onChange={(e) => setPaymentMode(e.target.value)}><option>CREDIT</option><option>CASH</option><option>TOPAY</option></select></label>
           </div>
         </div>
           <AddressFields title="Shipper" value={shipper} onChange={setShipper} tone="tone-teal" />
           <AddressFields title="Consignee" value={consignee} onChange={setConsignee} tone="tone-violet" />
-        </div>
-        <div className="grid2 tight">
-        <div className="panel sec tone-orange">
+        <div className="panel sec tone-orange a-w">
           <h2>Weight & boxes</h2>
           <div className="dim-summary">
             <label>PCS<input type="number" min="1" max="200" step="1" value={pcsText} onChange={(e) => setPcs(e.target.value)} onBlur={() => setPcsText(String(boxes.length))} /></label>
@@ -151,7 +149,7 @@ export default function NewBooking() {
           </table>
           <p className="muted" style={{ fontSize: 11.5, margin: '6px 0 0' }}>Vol = L × B × H ÷ 5000; box chargeable = higher of actual and vol.</p>
         </div>
-        <div className="panel sec tone-green">
+        <div className="panel sec tone-green a-i">
           <h2>Contents</h2>
           <table>
             <thead><tr><th>Description</th><th>HS code</th><th>Qty</th><th>Unit value</th><th></th></tr></thead>
