@@ -12,6 +12,7 @@ const NAV = [
   { href: '/portal/shipments', label: 'My shipments' },
   { href: '/portal/pickups', label: 'Pickups' },
   { href: '/portal/invoices', label: 'Invoices & ledger' },
+  { href: '/portal/reports', label: 'Reports' },
   { href: '/portal/wallet', label: 'Wallet' },
   { href: '/portal/complaints', label: 'Complaints' },
 ];
