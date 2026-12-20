@@ -11,7 +11,11 @@ const blank = () => ({ vendorId: '', companyId: '', billNo: '', billDate: new Da
 
 export default function VendorBills() {
   const router = useRouter();
-  const list = useApi<any[]>('/purchase-bills');
+  const noFilter = { ref: '', q: '', vendorId: '', status: '', from: '', to: '' };
+  const [flt, setFlt] = useState(noFilter);
+  const [applied, setApplied] = useState(noFilter);
+  const list = useApi<any[]>(`/purchase-bills?${new URLSearchParams(Object.entries(applied).filter(([, v]) => v))}`);
+  const fs = (k: keyof typeof noFilter) => (e: { target: { value: string } }) => setFlt({ ...flt, [k]: e.target.value });
   const vendors = useApi<any[]>('/vendors');
   const companies = useApi<any[]>(can('companies:view') ? '/companies' : null);
   const [f, setF] = useState(blank());
@@ -55,13 +59,23 @@ export default function VendorBills() {
       )}
       <div className="panel">
         <ErrorBox error={list.error} />
+        <form className="row" style={{ marginBottom: 10 }} onSubmit={(e) => { e.preventDefault(); setApplied(flt); }}>
+          <label>AWB / forwarding / ref no.<input value={flt.ref} onChange={fs('ref')} style={{ width: 170 }} /></label>
+          <label>Bill no.<input value={flt.q} onChange={fs('q')} style={{ width: 120 }} /></label>
+          <label>Vendor<select value={flt.vendorId} onChange={fs('vendorId')}><option value="">All</option>{vendors.data?.map((v) => <option key={v.id} value={v.id}>{v.code}</option>)}</select></label>
+          <label>Status<select value={flt.status} onChange={fs('status')}><option value="">All</option><option value="ACTIVE">Active</option><option value="CANCELLED">Cancelled</option></select></label>
+          <label>From<input type="date" value={flt.from} onChange={fs('from')} /></label>
+          <label>To<input type="date" value={flt.to} onChange={fs('to')} /></label>
+          <button className="primary">Search</button>
+          <button type="button" onClick={() => { setFlt(noFilter); setApplied(noFilter); }}>Reset</button>
+        </form>
         <table>
-          <thead><tr><th>Bill no.</th><th>Vendor</th><th>Date</th><th>Period</th><th className="r">Lines</th><th className="r">Taxable</th><th className="r">Total</th><th>Status</th></tr></thead>
+          <thead><tr><th>Bill no.</th><th>Vendor</th><th>Date</th><th>Period</th><th className="r">Lines</th><th className="r">Missing AWB</th><th className="r">Taxable</th><th className="r">Total</th><th>Status</th></tr></thead>
           <tbody>
             {list.data?.map((b) => (
               <tr key={b.id}>
                 <td><Link href={`/purchase/${b.id}`}>{b.billNo}</Link></td><td>{b.vendor.name}</td><td>{fmt.date(b.billDate)}</td>
-                <td>{b.periodFrom ? `${fmt.date(b.periodFrom)} – ${fmt.date(b.periodTo)}` : '–'}</td><td className="r">{b._count.lines}</td>
+                <td>{b.periodFrom ? `${fmt.date(b.periodFrom)} – ${fmt.date(b.periodTo)}` : '–'}</td><td className="r">{b._count.lines}</td><td className={`r${b.missingAwbs ? ' neg' : ''}`}>{b.missingAwbs || ''}</td>
                 <td className="r">{fmt.money(b.taxableAmount)}</td><td className="r">{fmt.money(b.total)}</td><td><Badge value={b.status} /></td>
               </tr>
             ))}

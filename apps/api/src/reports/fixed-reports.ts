@@ -512,6 +512,128 @@ const DEFS: Def[] = [
     },
   },
 
+  // ---------- added for the remaining ITD report menu items
+  {
+    key: 'sales-report', group: 'Billing', title: 'Sales report (invoice-wise)', itd: 'Sales Report', perm: 'invoice:view',
+    filters: ['dates', 'customer', 'company', 'salesman'],
+    async run(q, c) {
+      need(q, 'from', 'to');
+      const inv = await c.prisma.invoice.findMany({
+        where: { invoiceDate: istRange(q.from!, q.to!), customerId: q.customerId, companyId: q.companyId, status: 'FINAL', customer: q.salesmanId ? { salesmanId: q.salesmanId } : undefined },
+        include: {
+          company: { select: { code: true, name: true } },
+          customer: { select: { code: true, name: true, gstin: true, salesmanId: true } },
+          einvoice: { select: { irn: true, ackNo: true, ackDate: true, status: true } },
+          _count: { select: { shipments: true } },
+        },
+        orderBy: [{ invoiceDate: 'asc' }, { invoiceNo: 'asc' }], take: c.limit,
+      });
+      const who = await userNames(c.prisma, inv.map((i) => i.customer.salesmanId));
+      return {
+        columns: [C('Invoice no.'), C('Invoice date'), C('From'), C('Till'), C('Salesman'), C('Company'), C('Customer code'), C('Customer'), C('GSTIN'), N('AWBs'), C('IRN'), C('Ack no.'), C('Ack date'), N('Freight'), N('Other charges'), N('FSC'), N('Discount'), N('Non-taxable'), N('Taxable'), N('GST %', { noTotal: true }), N('IGST'), N('SGST'), N('CGST'), N('Grand total')],
+        rows: inv.map((i) => {
+          const e = i.einvoice?.status === 'GENERATED' ? i.einvoice : null;
+          return [i.invoiceNo, day(i.invoiceDate), day(i.periodFrom), day(i.periodTo), i.customer.salesmanId ? who.get(i.customer.salesmanId) ?? '' : '', i.company.code, i.customer.code, i.customer.name, i.customer.gstin ?? '', i._count.shipments, e?.irn ?? '', e?.ackNo ?? '', day(e?.ackDate), num(i.freight), num(i.otherCharges), num(i.fuelSurcharge), num(i.discount), num(i.nonTaxableAmount), num(i.taxableAmount), num(i.gstRate), num(i.igst), num(i.sgst), num(i.cgst), num(i.total)];
+        }),
+      };
+    },
+  },
+  {
+    key: 'awb-outstanding', group: 'Accounts', title: 'AWB-wise outstanding', itd: 'AWB-wise Outstanding', perm: 'accounts:view',
+    filters: ['asOf', 'customer', 'company', 'awb'],
+    async run(q, c) {
+      const asOf = q.to ? new Date(`${q.to}T23:59:59.999+05:30`) : new Date();
+      const open = (await invoiceOutstanding(c.prisma, { customerId: q.customerId, companyId: q.companyId, invoiceDate: { lte: asOf } })).filter((o) => o.outstanding.gt(0));
+      if (!open.length) return { columns: [C('AWB')], rows: [] };
+      const awbs = awbList(q);
+      const ships = await c.prisma.shipment.findMany({
+        where: { AND: [c.scope, { invoiceId: { in: open.map((o) => o.id) } }, awbs?.length ? { awbNo: { in: awbs } } : {}] },
+        include: { customer: { select: { code: true, name: true } }, invoice: { select: { id: true, invoiceNo: true, invoiceDate: true, taxableAmount: true } } },
+        orderBy: [{ invoice: { invoiceDate: 'asc' } }, { awbNo: 'asc' }], take: c.limit,
+      });
+      const byId = new Map(open.map((o) => [o.id, o]));
+      return {
+        columns: [C('AWB'), C('Booking date'), C('Customer code'), C('Customer'), C('Destination'), C('Invoice no.'), C('Invoice date'), N('Age (days)', { noTotal: true }), N('AWB taxable'), N('Invoice total', { noTotal: true }), N('Invoice outstanding', { noTotal: true }), N('AWB share of outstanding')],
+        rows: ships.map((s) => {
+          const o = byId.get(s.invoiceId!)!;
+          const base = D(s.invoice!.taxableAmount);
+          const share = base.gt(0) ? money(o.outstanding.mul(s.taxableAmount).div(base)) : D(0);
+          return [s.awbNo, day(s.bookingDate), s.customer.code, s.customer.name, s.destCountry, s.invoice!.invoiceNo, day(s.invoice!.invoiceDate), Math.floor((asOf.getTime() - s.invoice!.invoiceDate.getTime()) / 86_400_000), num(s.taxableAmount), num(o.total), Number(o.outstanding), Number(share)];
+        }),
+        note: "An invoice's unpaid amount is spread over its AWBs in proportion to each AWB's taxable value.",
+      };
+    },
+  },
+  {
+    key: 'daily-receipt-sales', group: 'Accounts', title: 'Daily AWB, receipt & sales', itd: 'Daily AWB Receipt & Sales', perm: 'accounts:view',
+    filters: ['dates', 'customer', 'hub', 'company'],
+    async run(q, c) {
+      need(q, 'from', 'to');
+      const r = istRange(q.from!, q.to!);
+      const [ships, receipts, invoices] = await Promise.all([
+        c.prisma.shipment.findMany({ where: { AND: [shipWhere(q, c), { status: { not: 'CANCELLED' } }] }, select: { bookingDate: true, pieces: true, chargeableWeight: true, taxableAmount: true, paymentMode: true } }),
+        c.prisma.receipt.findMany({ where: { receiptDate: r, customerId: q.customerId, companyId: q.companyId, status: 'ACTIVE' }, select: { receiptDate: true, amount: true, tdsAmount: true, mode: true } }),
+        c.prisma.invoice.findMany({ where: { invoiceDate: r, customerId: q.customerId, companyId: q.companyId, status: 'FINAL' }, select: { invoiceDate: true, total: true } }),
+      ]);
+      const days = new Map<string, { awbs: number; pcs: number; wt: number; sale: number; cash: number; billed: number; rcCash: number; rcBank: number; tds: number }>();
+      for (let t = new Date(`${q.from}T00:00:00Z`).getTime(); t <= new Date(`${q.to}T00:00:00Z`).getTime(); t += 86_400_000)
+        days.set(new Date(t).toISOString().slice(0, 10), { awbs: 0, pcs: 0, wt: 0, sale: 0, cash: 0, billed: 0, rcCash: 0, rcBank: 0, tds: 0 });
+      for (const s of ships) {
+        const d = days.get(day(s.bookingDate));
+        if (!d) continue;
+        d.awbs += 1; d.pcs += s.pieces; d.wt += Number(s.chargeableWeight); d.sale += Number(s.taxableAmount);
+        if (s.paymentMode === 'CASH') d.cash += Number(s.taxableAmount);
+      }
+      for (const i of invoices) { const d = days.get(day(i.invoiceDate)); if (d) d.billed += Number(i.total); }
+      for (const x of receipts) {
+        const d = days.get(day(x.receiptDate));
+        if (!d) continue;
+        if (x.mode === 'CASH') d.rcCash += Number(x.amount); else d.rcBank += Number(x.amount);
+        d.tds += Number(x.tdsAmount);
+      }
+      const r2 = (n: number) => Math.round(n * 100) / 100;
+      return {
+        columns: [C('Date'), N('AWBs'), N('PCS'), N('Chg. wt'), N('Sales (taxable)'), N('Cash AWB sales'), N('Invoiced (incl. GST)'), N('Receipts cash'), N('Receipts bank / UPI'), N('TDS'), N('Total received')],
+        rows: [...days.entries()].map(([d, x]) => [d, x.awbs, x.pcs, r2(x.wt), r2(x.sale), r2(x.cash), r2(x.billed), r2(x.rcCash), r2(x.rcBank), r2(x.tds), r2(x.rcCash + x.rcBank)]),
+      };
+    },
+  },
+  {
+    key: 'not-inscan', group: 'Operations', title: 'Not in-scanned AWBs', itd: 'Not Inscan Report', perm: 'reports:view',
+    filters: ['dates', 'customer', 'service', 'vendor', 'hub', 'awb'],
+    async run(q, c) {
+      const rows = await c.prisma.shipment.findMany({
+        where: { AND: [shipWhere(q, c), { inScannedAt: null, status: { notIn: ['CANCELLED', 'DELIVERED', 'RTO'] } }] },
+        include: SHIP_INCLUDE, orderBy: [{ bookingDate: 'asc' }], take: c.limit,
+      });
+      const now = Date.now();
+      return {
+        columns: [C('AWB'), C('Booking date'), N('Days since booking', { noTotal: true }), C('Customer code'), C('Customer'), C('Hub'), C('Service'), C('Shipper'), C('Shipper phone'), C('Consignee'), C('Destination'), C('Status'), N('PCS'), N('Actual wt')],
+        rows: rows.map((s) => [s.awbNo, day(s.bookingDate), Math.floor((now - s.bookingDate.getTime()) / 86_400_000), s.customer.code, s.customer.name, s.hub?.code ?? '', s.service.code, addr(s.shipper).name ?? '', addr(s.shipper).phone ?? '', addr(s.consignee).name ?? '', s.destCountry, s.status, s.pieces, num(s.actualWeight)]),
+      };
+    },
+  },
+  {
+    key: 'undelivered', group: 'Operations', title: 'Undelivered AWBs', itd: 'Undelivered Report', perm: 'reports:view',
+    filters: ['dates', 'customer', 'service', 'vendor', 'hub', 'awb'],
+    async run(q, c) {
+      const rows = await c.prisma.shipment.findMany({
+        where: { AND: [shipWhere(q, c), { status: { notIn: ['CANCELLED', 'DELIVERED', 'RTO'] } }] },
+        include: { ...SHIP_INCLUDE, events: { orderBy: { eventAt: 'desc' }, take: 1, select: { eventAt: true, description: true, location: true } } },
+        orderBy: [{ bookingDate: 'asc' }], take: c.limit,
+      });
+      const now = Date.now();
+      return {
+        columns: [C('AWB'), C('Booking date'), N('Days since booking', { noTotal: true }), C('Customer'), C('Service'), ...(c.cost ? [C('Vendor'), C('Forwarding no.')] : []), C('Consignee'), C('Destination'), C('Status'), C('Last update'), C('Last update at'), C('Location'), C('Expected delivery'), C('EDD crossed')],
+        rows: rows.map((s) => {
+          const e = s.events[0];
+          const late = s.expectedDeliveryAt && s.expectedDeliveryAt.getTime() < now;
+          return [s.awbNo, day(s.bookingDate), Math.floor((now - s.bookingDate.getTime()) / 86_400_000), s.customer.name, s.service.code, ...(c.cost ? [s.service.vendor?.code ?? '', s.forwardingNo ?? ''] : []), addr(s.consignee).name ?? '', `${s.destCity ?? ''} ${s.destCountry}`.trim(), s.status, e?.description ?? '', dt(e?.eventAt), e?.location ?? '', day(s.expectedDeliveryAt), late ? 'Yes' : ''];
+        }),
+      };
+    },
+  },
+
   // ---------- Operations
   {
     key: 'unmanifested', group: 'Operations', title: 'Unmanifested AWBs', itd: 'Unmanifested AWB', perm: 'reports:view',

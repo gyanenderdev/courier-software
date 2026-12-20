@@ -8,6 +8,8 @@ import { D, money } from '../common/money';
 import { nextNumber } from '../common/sequence';
 import { ZodBody, ZodQuery } from '../common/zod';
 import { PrismaService } from '../prisma/prisma.service';
+import { Prisma } from '../generated/prisma/client';
+import { ci } from '../common/db';
 import { syncVendorCostFromBills } from './vendor-cost.module';
 import { LedgerEntry, recoStatus, statement } from './ledger';
 import { checkBankAccount } from './bank';
@@ -46,6 +48,14 @@ const PaymentSchema = z.object({
 });
 const Reason = z.object({ reason: z.string().trim().min(3) });
 const ListQuery = z.object({ vendorId: z.string().optional(), status: z.enum(['ACTIVE', 'CANCELLED']).optional() });
+const BillListQuery = ListQuery.extend({
+  companyId: z.string().optional(),
+  q: z.string().trim().max(60).optional(), // bill no.
+  // AWB, forwarding no. 1 / 2, reference or parcel no. printed on a bill line
+  ref: z.string().trim().max(60).optional(),
+  from: z.coerce.date().optional(),
+  to: z.coerce.date().optional(),
+});
 const LedgerQuery = z.object({ from: z.coerce.date().optional(), to: z.coerce.date().optional() });
 
 function csvLines(text: string) {
@@ -253,11 +263,22 @@ export class PurchaseBillsController {
   constructor(private readonly svc: PurchaseService, private readonly prisma: PrismaService) {}
 
   @Get() @RequirePermission('purchase:view')
-  list(@ZodQuery(ListQuery) q: z.infer<typeof ListQuery>) {
-    return this.prisma.purchaseBill.findMany({
-      where: q, orderBy: { billDate: 'desc' }, take: 500,
+  async list(@ZodQuery(BillListQuery) q: z.infer<typeof BillListQuery>) {
+    const r = q.ref;
+    const where: Prisma.PurchaseBillWhereInput = {
+      vendorId: q.vendorId, status: q.status, companyId: q.companyId,
+      billNo: q.q ? { contains: q.q, ...ci() } : undefined,
+      billDate: q.from || q.to ? { gte: q.from ? istStart(q.from) : undefined, lte: q.to ? istEnd(q.to) : undefined } : undefined,
+      lines: r ? { some: { OR: [{ ref: { in: [...new Set([r, r.toUpperCase(), r.toLowerCase()])] } }, { shipment: { OR: [{ awbNo: r.toUpperCase() }, { forwardingNo: r }, { forwardingNo2: r }, { forwardingNo3: r }, { referenceNo: r }] } }] } } : undefined,
+    };
+    const bills = await this.prisma.purchaseBill.findMany({
+      where, orderBy: { billDate: 'desc' }, take: 500,
       include: { vendor: { select: { code: true, name: true } }, _count: { select: { lines: true } } },
     });
+    // ITD "Missing AWB": bill lines that matched no AWB of ours
+    const missing = bills.length ? await this.prisma.purchaseBillLine.groupBy({ by: ['billId'], where: { billId: { in: bills.map((b) => b.id) }, shipmentId: null }, _count: true }) : [];
+    const m = new Map(missing.map((x) => [x.billId, x._count]));
+    return bills.map((b) => ({ ...b, missingAwbs: m.get(b.id) ?? 0 }));
   }
   @Post() @RequirePermission('purchase:create')
   create(@ZodBody(BillSchema) b: z.infer<typeof BillSchema>, @CurrentUser() u: AuthUser) { return this.svc.createBill(b, u); }
