@@ -2,8 +2,10 @@
 
 import Link from 'next/link';
 import { useParams, useSearchParams } from 'next/navigation';
-import { FormEvent, Fragment, Suspense, useState } from 'react';
+import { FormEvent, Suspense, useState } from 'react';
 import Shell from '@/components/Shell';
+import PurchaseBilling from '@/components/PurchaseBilling';
+import SalesBilling from '@/components/SalesBilling';
 import ShipmentAlerts from '@/components/ShipmentAlerts';
 import { Badge, ErrorBox, useAction, useApi } from '@/components/ui';
 import { api, can, fmt, openFile } from '@/lib/api';
@@ -57,6 +59,21 @@ function History({ id }: { id: string }) {
   );
 }
 
+/** ITD-style Sales Billing / Purchase Billing tabs. */
+function BillingTabs({ s, setData, reload }: { s: any; setData: (v: any) => void; reload: () => Promise<void> }) {
+  const [tab, setTab] = useState<'sales' | 'purchase'>('sales');
+  const showPurchase = s.purchaseAmount !== undefined;
+  return (
+    <div className="panel">
+      <div className="tabs-inline">
+        <button type="button" className={tab === 'sales' ? 'on' : ''} onClick={() => setTab('sales')}>Sales billing</button>
+        {showPurchase && <button type="button" className={tab === 'purchase' ? 'on' : ''} onClick={() => setTab('purchase')}>Purchase billing</button>}
+      </div>
+      {tab === 'sales' || !showPurchase ? <SalesBilling s={s} onSaved={(x) => setData(x)} /> : <PurchaseBilling s={s} onSaved={() => void reload()} />}
+    </div>
+  );
+}
+
 function summary(d: any): string {
   if (!d || typeof d !== 'object') return '';
   if (d.reason) return `Reason: ${d.reason}`;
@@ -76,8 +93,6 @@ function Detail() {
   const [fwd, setFwd] = useState('');
 
   if (!s) return <ErrorBox error={error} />;
-  const sale = s.rateBreakup?.sale;
-  const purchase = s.rateBreakup?.purchase;
 
   async function addEvent(e: FormEvent) {
     e.preventDefault();
@@ -152,22 +167,7 @@ function Detail() {
             {s.deliveredAt && <><div>Delivered</div><div>{fmt.dateTime(s.deliveredAt)}{s.receiverName ? ` · received by ${s.receiverName}` : ''}</div></>}
           </div>
         </div>
-        <div className="panel">
-          <h2>Charges</h2>
-          <div className="kv">
-            <div>Freight</div><div>{fmt.money(s.freight)}{sale?.minFreightApplied ? ' (minimum)' : ''}</div>
-            <div>Fuel surcharge</div><div>{fmt.money(s.fuelSurcharge)} {sale ? `(${Number(sale.fscPercent)}%)` : ''}</div>
-            {sale?.charges?.map((c: any) => <Fragment key={c.code}><div>{c.name}</div><div>{fmt.money(c.amount)}</div></Fragment>)}
-            <div><b>Taxable</b></div><div><b>₹ {fmt.money(s.taxableAmount)}</b> <span className="muted">+ GST on invoice</span></div>
-            {s.purchaseAmount !== undefined && (
-              <>
-                <div>Purchase</div><div>{s.purchaseAmount ? `₹ ${fmt.money(s.purchaseAmount)}` : '–'}</div>
-                <div>Margin</div><div>{s.purchaseAmount ? `₹ ${fmt.money(Number(s.taxableAmount) - Number(s.purchaseAmount))}` : '–'}</div>
-              </>
-            )}
-          </div>
-          {purchase === null && s.purchaseAmount !== undefined && <p className="muted">No vendor rate contract found for this service and destination.</p>}
-        </div>
+        <BillingTabs s={s} setData={setData} reload={reload} />
       </div>
       <div className="grid2">
         <div className="panel"><h2>Shipper</h2><Addr a={s.shipper} /></div>

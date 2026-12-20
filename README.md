@@ -297,6 +297,16 @@ staff with `drs:update` also see "Field app (phone)" in the menu.
 - **Auto invoice**: an hourly job raises one invoice per customer per closed period (`AUTO_INVOICE_WORKER=false` turns it off, `AUTO_INVOICE_INTERVAL_MS` changes the interval). `POST /invoices/auto-run {today?}` runs it now.
 - **Weekly outstanding email**: Monday 10:00 IST to customers with "email outstanding" on (template `OUTSTANDING_STATEMENT`, editable in Alerts).
 
+## Phase 13: sales and purchase billing
+
+- **Charge master** (`/charges`): every extra charge an AWB can carry (ODA, remote area, packing, DG, insurance, duty...). Basis fixed / per kg / % of freight, whether fuel surcharge applies, and whether GST applies (untick for duty and reimbursements). The seed loads ~30 common charges; "Add common charges" adds any missing ones.
+- **Sales billing tab** on the AWB and on the new booking form (needs `awb.sales:edit`): manual freight or freight per kg, a different FSC % (0 = off), charges from the master, discount % (of freight) and discount amount, and **grand total → freight** reverse calculation (freight never goes below zero). The manual values are kept on the AWB and applied again when weight or service changes; "Back to contract rate" removes them. Locked once invoiced.
+  - taxable = freight + FSC + GST charges − discount; charges outside GST are added after tax on the invoice, wallet, credit limit, to-pay amount and Tally (`nonTaxableLedger`, default "Reimbursement Charges").
+  - Logic: `apps/api/src/rates/sales-billing.ts` (unit tests beside it).
+- **Purchase billing tab** (needs `awb.vendor:view`, edit with `awb.vendor:edit`): rate card cost, the vendor's actual weight and charges, and profit on the AWB. Actual cost comes from manual entry, the **Vendor cost import** CSV (`/purchase/vendor-costs`) or a **vendor bill**: entering a bill sets the actual cost of each matched AWB, cancelling it puts the AWB back on the rate card.
+- Reports: **AWB-wise profit** (loss only filter), **Weight difference** (vendor weight vs ours), **Purchase unbilled** (AWBs the vendor has not billed yet, by vendor). MIS and the AWB register use the actual cost when known.
+- After upgrading: `npm run db:seed -- --sync-roles` (new `awb.sales:edit` permission and the charge master).
+
 ## Carriers
 
 Every carrier is one class implementing `CarrierAdapter`
