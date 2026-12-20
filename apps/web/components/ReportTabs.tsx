@@ -13,6 +13,8 @@ const TABS = [
   { href: '/reports/awb-profit', label: 'AWB-wise profit', perm: 'reports:profitability' },
   { href: '/reports/weight-difference', label: 'Weight difference', perm: 'purchase:view' },
   { href: '/reports/purchase-unbilled', label: 'Purchase unbilled', perm: 'purchase:view' },
+  { href: '/reports/custom', label: 'Custom reports', perm: 'reports:view' },
+  { href: '/reports/builder', label: 'Report builder', perm: 'reports:update' },
   { href: '/accounts', label: 'Outstanding', perm: 'accounts:view' },
 ];
 

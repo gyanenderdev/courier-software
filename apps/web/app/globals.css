@@ -30,7 +30,7 @@ h2 { font-size: 15px; margin: 0 0 12px; font-weight: 600; }
 .side a.on { background: #1f3a52; color: #fff; border-left: 3px solid #4ea3dd; padding-left: 15px; }
 .side .group { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: #7f93a8; padding: 14px 18px 4px; }
 .side .who { border-top: 1px solid #22364a; margin-top: 16px; padding: 12px 18px; font-size: 12px; }
-.main { padding: 20px 28px; max-width: 1400px; }
+.main { padding: 20px 28px; max-width: 1400px; min-width: 0; }
 
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; margin-bottom: 16px; }
 .row { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
@@ -444,3 +444,26 @@ form.tab-form label.check { display: flex; }
 @media (max-width: 900px) { .masters { grid-template-columns: 1fr; } .masters-nav { position: static; max-height: none; } }
 .check-inline { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; }
 .table-scroll { overflow-x: auto; } .table-scroll td { white-space: nowrap; }
+
+/* Report builder + custom report runner */
+.panel.compact { padding: 10px 12px; gap: 8px; }
+table.dense th, table.dense td { padding: 4px 8px; font-size: 12.5px; white-space: nowrap; }
+table.dense tfoot td { font-weight: 600; border-top: 2px solid var(--line); }
+tr.sel td { background: #eef8f7; }
+.rb { display: grid; grid-template-columns: 300px 1fr; gap: 14px; align-items: start; }
+.rb-list table { width: 100%; }
+.rb-grid { display: grid; grid-template-columns: 1.3fr 1fr; gap: 16px; margin-top: 8px; }
+.rb h3 { font-size: 13px; margin: 10px 0 6px; font-weight: 600; }
+.rb-cols { max-height: 520px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+.rb-cols fieldset { border: 0; padding: 0; margin: 0 0 8px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 10px; }
+.rb-cols legend { font-weight: 600; font-size: 12px; color: var(--muted); padding: 4px 0; }
+.rb-cols label, .rb-switches label { font-size: 12.5px; }
+.rb-order { margin: 0; padding: 0 0 0 22px; max-height: 240px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
+.rb-order li { display: flex; align-items: center; gap: 4px; font-size: 12.5px; padding: 2px 6px 2px 0; }
+.rb-order li span { flex: 1; }
+.rb-order button.link { padding: 0 3px; font-size: 11px; }
+.rb-switches { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 10px; }
+@media (max-width: 1100px) { .rb, .rb-grid { grid-template-columns: 1fr; } }
+.ok { color: #1c7c54; font-size: 13px; }
+.rb-form, .rb-list { min-width: 0; }
+.rb-switches label { line-height: 1.25; }
