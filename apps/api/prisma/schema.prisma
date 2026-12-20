@@ -293,6 +293,20 @@ model RateSlab {
   step       Decimal      @default(0.5) @db.Decimal(6, 3) // only for ADDITIONAL
 }
 
+// Charge master: every extra charge an AWB can carry (ODA, duty, packing, ...).
+model ChargeMaster {
+  id            String   @id @default(cuid())
+  code          String   @unique
+  name          String
+  basis         String   @default("FIXED") // FIXED | PER_KG | PERCENT (of freight)
+  defaultAmount Decimal  @default(0) @db.Decimal(12, 2)
+  applyFsc      Boolean  @default(false)
+  taxable       Boolean  @default(true) // false = outside GST (duty, reimbursements)
+  active        Boolean  @default(true)
+  sortOrder     Int      @default(0)
+  createdAt     DateTime @default(now())
+}
+
 model ContractCharge {
   id         String       @id @default(cuid())
   contractId String
@@ -370,10 +384,23 @@ model Shipment {
   freight          Decimal         @default(0) @db.Decimal(12, 2)
   fuelSurcharge    Decimal         @default(0) @db.Decimal(12, 2)
   otherCharges     Decimal         @default(0) @db.Decimal(12, 2)
+  // Sales billing: discount (taken off the taxable value) and charges outside GST (duty, reimbursements)
+  discount         Decimal         @default(0) @db.Decimal(12, 2)
+  nonTaxableAmount Decimal         @default(0) @db.Decimal(12, 2)
   taxableAmount    Decimal         @default(0) @db.Decimal(12, 2)
+  // Manual sales billing inputs, kept and re-applied when the AWB is re-priced (see rates/sales-billing.ts)
+  salesOverride    Json?
+  salesEditedAt    DateTime?
+  salesEditedById  String?
   rateBreakup      Json?
   // Purchase side (only visible with awb.vendor:view)
   purchaseAmount   Decimal?        @db.Decimal(12, 2)
+  // Actual vendor side, from the vendor's bill, an import or manual entry (overrides purchaseAmount in profit)
+  vendorWeight     Decimal?        @db.Decimal(10, 3)
+  vendorCharges    Json? // [{ name, amount }]
+  vendorCost       Decimal?        @db.Decimal(12, 2)
+  vendorCostSource String? // MANUAL | IMPORT | BILL
+  vendorCostAt     DateTime?
   // Carrier side
   forwardingNo     String?
   carrierStatus    String?
@@ -558,6 +585,8 @@ model Invoice {
   freight       Decimal       @db.Decimal(12, 2)
   fuelSurcharge Decimal       @db.Decimal(12, 2)
   otherCharges  Decimal       @db.Decimal(12, 2)
+  discount      Decimal       @default(0) @db.Decimal(12, 2)
+  nonTaxableAmount Decimal    @default(0) @db.Decimal(12, 2)
   taxableAmount Decimal       @db.Decimal(12, 2)
   gstRate       Decimal       @db.Decimal(5, 2)
   cgst          Decimal       @db.Decimal(12, 2)

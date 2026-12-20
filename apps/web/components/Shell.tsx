@@ -30,6 +30,7 @@ const NAV: { group: string; items: { href: string; label: string; perm: string }
     { href: '/invoices', label: 'Invoices', perm: 'invoice:view' },
     { href: '/rates', label: 'Rate calculator', perm: 'contracts:view' },
     { href: '/contracts', label: 'Rate contracts', perm: 'contracts:view' },
+    { href: '/charges', label: 'Charge master', perm: 'contracts:view' },
   ] },
   { group: 'CRM', items: [
     { href: '/crm', label: 'CRM dashboard', perm: 'crm:view' },
@@ -45,6 +46,7 @@ const NAV: { group: string; items: { href: string; label: string; perm: string }
     { href: '/online-payments', label: 'Online payments', perm: 'accounts:view' },
     { href: '/notes', label: 'Credit / debit notes', perm: 'accounts:view' },
     { href: '/purchase', label: 'Vendor bills', perm: 'purchase:view' },
+    { href: '/purchase/vendor-costs', label: 'Vendor cost import', perm: 'purchase:import' },
     { href: '/vendor-payments', label: 'Vendor payments', perm: 'purchase:view' },
     { href: '/field-cash', label: 'Field cash', perm: 'accounts:view' },
     { href: '/tally', label: 'Tally export', perm: 'accounts:export' },
@@ -85,7 +87,7 @@ export default function Shell({ children, title }: { children: React.ReactNode; 
   }, [title]);
 
   if (!user) return null;
-  const active = (href: string) => (href === '/' ? path === '/' : path === href || (path.startsWith(href + '/') && href !== '/shipments' && href !== '/reports' && href !== '/alerts' && href !== '/customs' && href !== '/tally') || (href === '/shipments' && /^\/shipments\/(?!new|import)/.test(path)));
+  const active = (href: string) => (href === '/' ? path === '/' : path === href || (path.startsWith(href + '/') && href !== '/shipments' && href !== '/reports' && href !== '/alerts' && href !== '/customs' && href !== '/tally' && !(href === '/purchase' && path.startsWith('/purchase/vendor-costs'))) || (href === '/shipments' && /^\/shipments\/(?!new|import)/.test(path)));
 
   return (
     <div className="shell">

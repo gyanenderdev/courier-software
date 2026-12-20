@@ -10,7 +10,8 @@ type TxnType = 'RECHARGE' | 'DEBIT' | 'REFUND' | 'ADJUST';
 const gstRate = () => Number(process.env.GST_RATE ?? 18);
 
 /** What a wallet booking costs: taxable + GST. */
-export const walletCharge = (taxable: Prisma.Decimal | number | string) => money(D(taxable).mul(1 + gstRate() / 100));
+/** What the customer pays for an AWB: taxable + GST + charges outside GST. */
+export const walletCharge = (taxable: Prisma.Decimal | number | string, nonTaxable: Prisma.Decimal | number | string = 0) => money(D(taxable).mul(1 + gstRate() / 100).add(D(nonTaxable)));
 
 export interface MoveInput {
   customerId: string;
@@ -61,11 +62,11 @@ export async function moveWallet(tx: Tx, m: MoveInput) {
  * is cancelled or moved to credit / cash / to-pay. Call after every change.
  */
 export async function settleShipment(tx: Tx, shipmentId: string, userId: string | null, allowNegative = false) {
-  const s = await tx.shipment.findUnique({ where: { id: shipmentId }, select: { id: true, awbNo: true, customerId: true, paymentMode: true, status: true, taxableAmount: true } });
+  const s = await tx.shipment.findUnique({ where: { id: shipmentId }, select: { id: true, awbNo: true, customerId: true, paymentMode: true, status: true, taxableAmount: true, nonTaxableAmount: true } });
   if (!s) return null;
   const paid = await tx.walletTxn.aggregate({ where: { shipmentId }, _sum: { amount: true } });
   const charged = D(paid._sum.amount ?? 0).neg(); // debits are negative
-  const due = s.paymentMode === 'WALLET' && s.status !== 'CANCELLED' ? walletCharge(s.taxableAmount) : D(0);
+  const due = s.paymentMode === 'WALLET' && s.status !== 'CANCELLED' ? walletCharge(s.taxableAmount, s.nonTaxableAmount) : D(0);
   const diff = money(due.sub(charged));
   if (diff.isZero()) return null;
   return moveWallet(tx, {

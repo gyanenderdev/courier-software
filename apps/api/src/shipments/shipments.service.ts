@@ -12,13 +12,40 @@ import { Prisma } from '../generated/prisma/client';
 import { settleShipment } from '../wallet/ledger';
 import { PrismaService } from '../prisma/prisma.service';
 import { RatesService } from '../rates/rates.module';
+import { RateError } from '../rates/rate-engine';
+import { applySalesBilling, salesBaseFromQuote, SalesOverride } from '../rates/sales-billing';
 import { CreateShipmentInput, UpdateShipmentInput } from './shipments.schemas';
 
 type Tx = Prisma.TransactionClient;
 const DEFAULT_AWB_PREFIX = process.env.AWB_PREFIX ?? 'CC';
+const gstRate = () => Number(process.env.GST_RATE ?? 18);
+
+/** Contract price + the user's manual sales billing -> the money fields of a Shipment. */
+export function salesData(rateBreakup: any, fallback: { chargeableWeight: unknown; freight: unknown; fuelSurcharge: unknown }, override: SalesOverride | null | undefined) {
+  const sale = rateBreakup?.sale;
+  const base = sale
+    ? salesBaseFromQuote(sale)
+    : { chargeableWeight: D(fallback.chargeableWeight as any), freight: D(fallback.freight as any), fscPercent: D(fallback.freight as any).gt(0) ? D(fallback.fuelSurcharge as any).div(D(fallback.freight as any)).mul(100) : 0, charges: [] };
+  let r;
+  try {
+    r = applySalesBilling(base, override, gstRate());
+  } catch (e) {
+    if (e instanceof RateError) throw new BadRequestException(e.message);
+    throw e;
+  }
+  return {
+    freight: r.freight,
+    fuelSurcharge: r.fuelSurcharge,
+    otherCharges: r.otherCharges,
+    discount: r.discount,
+    nonTaxableAmount: r.nonTaxableAmount,
+    taxableAmount: r.taxableAmount,
+    rateBreakup: JSON.parse(JSON.stringify({ ...(rateBreakup ?? {}), billing: r })),
+  };
+}
 
 /** Fields hidden from users without awb.vendor:view. */
-const VENDOR_FIELDS = ['purchaseAmount', 'forwardingNo', 'carrierStatus', 'carrierLogs'] as const;
+const VENDOR_FIELDS = ['purchaseAmount', 'forwardingNo', 'carrierStatus', 'carrierLogs', 'vendorWeight', 'vendorCharges', 'vendorCost', 'vendorCostSource', 'vendorCostAt'] as const;
 
 @Injectable()
 export class ShipmentsService {
@@ -58,7 +85,12 @@ export class ShipmentsService {
     }
   }
 
-  private async price(input: { customerId: string; serviceId: string; destCountry: string; docType: string; actualWeight?: number; boxes: any[]; at: Date }) {
+  private async price(input: { customerId: string; serviceId: string; destCountry: string; docType: string; actualWeight?: number; boxes: any[]; at: Date }, override?: SalesOverride | null) {
+    const p = await this.contractPrice(input);
+    return { ...p, data: { ...p.data, ...salesData(p.data.rateBreakup, p.data, override) } };
+  }
+
+  private async contractPrice(input: { customerId: string; serviceId: string; destCountry: string; docType: string; actualWeight?: number; boxes: any[]; at: Date }) {
     const q = await this.rates.quoteService(input);
     if (!q.sale) throw new BadRequestException(q.error ?? 'No sale rate found');
     return {
@@ -92,6 +124,8 @@ export class ShipmentsService {
     const pieces = input.pieces ?? Math.max(input.boxes.length, 1);
     this.validateServiceRules(service, pieces, input.boxes);
     const bookingDate = input.bookingDate ?? new Date();
+    const salesOverride = input.salesBilling ?? null;
+    if (salesOverride && !hasPermission(user.permissions, 'awb.sales:edit')) throw new ForbiddenException('Changing sales billing needs awb.sales:edit');
     const priced = await this.price({
       customerId: customer.id,
       serviceId: service.id,
@@ -100,12 +134,12 @@ export class ShipmentsService {
       actualWeight: input.actualWeight,
       boxes: input.boxes,
       at: bookingDate,
-    });
+    }, salesOverride);
 
     // Prepaid customers: a normal (credit) booking is paid from the wallet.
     const paymentMode = customer.walletEnabled && input.paymentMode === 'CREDIT' ? 'WALLET' : input.paymentMode;
     if (paymentMode === 'WALLET' && !customer.walletEnabled) throw new BadRequestException(`Wallet is not switched on for ${customer.code}`);
-    const holdReason = await this.checkLimits(customer, paymentMode, priced.data.taxableAmount, user);
+    const holdReason = await this.checkLimits(customer, paymentMode, priced.data.taxableAmount, user, priced.data.nonTaxableAmount);
 
     const shipment = await this.prisma.$transaction(async (tx) => {
       const awbNo = input.awbNo?.toUpperCase() ?? (await this.nextAwbNo(tx));
@@ -133,6 +167,7 @@ export class ShipmentsService {
           contents: input.contents,
           paymentMode,
           createdById: user.id,
+          ...(salesOverride ? { salesOverride: salesOverride as any, salesEditedAt: new Date(), salesEditedById: user.id } : {}),
           ...(holdReason ? { onHold: true, holdReason, heldAt: new Date() } : {}),
           ...priced.data,
           boxes: { create: input.boxes },
@@ -166,14 +201,14 @@ export class ShipmentsService {
    * customer is set to HOLD. Users with accounts:credit_override are not stopped.
    * Returns the hold reason, if any.
    */
-  private async checkLimits(customer: { id: string; code: string; creditLimit: unknown; settings: unknown }, paymentMode: string, taxable: unknown, user: AuthUser): Promise<string | null> {
+  private async checkLimits(customer: { id: string; code: string; creditLimit: unknown; settings: unknown }, paymentMode: string, taxable: unknown, user: AuthUser, nonTaxable: unknown = 0): Promise<string | null> {
     if (hasPermission(user.permissions, 'accounts:credit_override')) return null;
     const cfg = billingSettings(customer.settings);
     const problems: string[] = [];
     const limit = D(customer.creditLimit as any);
     if (paymentMode === 'CREDIT' && limit.gt(0)) {
       const { exposure } = await customerExposure(this.prisma, customer.id);
-      const after = exposure.add(D(taxable as any).mul(1 + Number(process.env.GST_RATE ?? 18) / 100));
+      const after = exposure.add(D(taxable as any).mul(1 + gstRate() / 100)).add(D(nonTaxable as any));
       if (after.gt(limit)) problems.push(`Credit limit crossed for ${customer.code}: limit ${money(limit)}, outstanding + unbilled after this booking ${money(after)}`);
     }
     if (cfg.agingLimitDays > 0 && paymentMode !== 'WALLET') {
@@ -202,6 +237,28 @@ export class ShipmentsService {
         : { onHold: false, events: { create: { code: 'RELEASED', description: `Hold released${reason ? `: ${reason}` : ''}`, eventAt: new Date(), source: 'MANUAL', createdById: user.id } } },
     });
     await audit(this.prisma, user.id, 'shipment', s.id, on ? 'hold' : 'unhold', { reason, previousReason: s.holdReason });
+    return this.get(s.id, user);
+  }
+
+  /**
+   * Sales billing tab: manual freight / FSC / charges / discount / reverse total.
+   * `null` puts the AWB back on the contract price. Kept on the AWB and applied
+   * again when weight or service changes; the wallet is re-settled.
+   */
+  async setSalesBilling(id: string, override: SalesOverride | null, user: AuthUser) {
+    const found = await this.get(id, user);
+    const s = await this.prisma.shipment.findUniqueOrThrow({ where: { id: found.id } });
+    if (s.status === 'CANCELLED') throw new BadRequestException('Shipment is cancelled');
+    if (s.invoiceId) throw new BadRequestException('Shipment is already invoiced. Cancel the invoice (or raise a credit / debit note) to change the amount.');
+    const data = salesData(s.rateBreakup, s, override);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.shipment.update({
+        where: { id: s.id },
+        data: { ...data, salesOverride: override ? (override as any) : Prisma.DbNull, salesEditedAt: override ? new Date() : null, salesEditedById: override ? user.id : null },
+      });
+      await settleShipment(tx, s.id, user.id, hasPermission(user.permissions, 'accounts:credit_override'));
+    });
+    await audit(this.prisma, user.id, 'shipment', s.id, 'sales_billing', { before: { freight: s.freight, taxableAmount: s.taxableAmount, override: s.salesOverride }, after: { freight: data.freight, taxableAmount: data.taxableAmount, override } });
     return this.get(s.id, user);
   }
 
@@ -281,7 +338,7 @@ export class ShipmentsService {
       actualWeight: input.actualWeight ?? (input.boxes ? undefined : s.inScanWeight?.toNumber() ?? s.actualWeight.toNumber()),
       boxes,
       at: s.bookingDate,
-    });
+    }, s.salesOverride as SalesOverride | null);
 
     if (input.paymentMode === 'WALLET' && s.paymentMode !== 'WALLET') {
       const c = await this.prisma.customer.findUniqueOrThrow({ where: { id: s.customerId }, select: { code: true, walletEnabled: true } });

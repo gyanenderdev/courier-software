@@ -10,6 +10,7 @@ import 'dotenv/config';
 import { PrismaPg } from '@prisma/adapter-pg';
 import * as bcrypt from 'bcryptjs';
 import { DEFAULT_ROLES } from '../src/auth/permissions';
+import { DEFAULT_CHARGES } from '../src/rates/default-charges';
 import { PrismaClient } from '../src/generated/prisma/client';
 
 const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL! }) });
@@ -21,6 +22,10 @@ async function main() {
       create: { name, description: r.description, permissions: r.permissions, system: true },
       update: {}, // never overwrite roles edited in the app
     });
+  }
+  // Charge master: add the common charges that are missing (never changes edited ones)
+  for (const [i, c] of DEFAULT_CHARGES.entries()) {
+    await prisma.chargeMaster.upsert({ where: { code: c.code }, create: { ...c, sortOrder: i }, update: {} });
   }
   // After an upgrade adds new permissions: `npm run db:seed -- --sync-roles`
   // adds the missing default permissions to the built-in roles (never removes any).

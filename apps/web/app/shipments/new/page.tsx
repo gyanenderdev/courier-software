@@ -6,6 +6,7 @@ import Shell from '@/components/Shell';
 import { ErrorBox, useAction, useApi } from '@/components/ui';
 import { api, can, fmt } from '@/lib/api';
 import { Addr, AddressFields, BoxRow, clean, emptyAddr, ItemRow, volKg } from '@/components/booking';
+import { BookingSalesBilling, emptySalesForm, SalesForm, salesFormUsed, toOverride } from '@/components/SalesBilling';
 
 export default function NewBooking() {
   const router = useRouter();
@@ -28,6 +29,7 @@ export default function NewBooking() {
   const [paymentMode, setPaymentMode] = useState('CREDIT');
   const [bookWithCarrier, setBookWithCarrier] = useState(false);
   const [quotes, setQuotes] = useState<any[] | null>(null);
+  const [sales, setSales] = useState<SalesForm>(emptySalesForm());
   const quote = useAction();
   const save = useAction();
 
@@ -80,11 +82,13 @@ export default function NewBooking() {
       contents: items.map((i) => i.description).filter(Boolean).join(', ') || undefined,
       paymentMode,
       bookWithCarrier,
+      salesBilling: salesFormUsed(sales) ? { ...toOverride(sales), charges: sales.charges.length ? toOverride(sales).charges : null } : undefined,
     };
     const r = await save.run(() => api('/shipments', { body }));
     if (r) router.push(`/shipments/${r.awbNo}${r.carrierError ? '?carrierError=' + encodeURIComponent(r.carrierError) : ''}`);
   }
 
+  const selectedSale = quotes?.find((q) => q.serviceId === serviceId)?.sale ?? null;
   const setBox = (i: number, k: keyof BoxRow, v: string) => setBoxes(boxes.map((b, j) => (j === i ? { ...b, [k]: v } : b)));
   const setItem = (i: number, k: keyof ItemRow, v: string) => setItems(items.map((b, j) => (j === i ? { ...b, [k]: v } : b)));
 
@@ -204,6 +208,12 @@ export default function NewBooking() {
             </table>
           )}
         </div>
+        {can('awb.sales:edit') && selectedSale && (
+          <div className="panel">
+            <h2>Sales billing · {quotes?.find((q) => q.serviceId === serviceId)?.serviceCode}</h2>
+            <BookingSalesBilling sale={{ ...selectedSale, chargeableWeight: quotes?.find((q) => q.serviceId === serviceId)?.weights.chargeableWeight }} value={sales} onChange={setSales} />
+          </div>
+        )}
         <ErrorBox error={save.error} />
         <div className="row save-bar" style={{ marginBottom: 40 }}>
           {can('awb:carrier_book') && (

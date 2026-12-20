@@ -10,6 +10,9 @@ const TABS = [
   { href: '/reports/sales', label: 'Sales register', perm: 'reports:view' },
   { href: '/reports/pending', label: 'Pending AWBs', perm: 'reports:view' },
   { href: '/reports/deleted', label: 'Cancelled / deleted', perm: 'reports:view' },
+  { href: '/reports/awb-profit', label: 'AWB-wise profit', perm: 'reports:profitability' },
+  { href: '/reports/weight-difference', label: 'Weight difference', perm: 'purchase:view' },
+  { href: '/reports/purchase-unbilled', label: 'Purchase unbilled', perm: 'purchase:view' },
   { href: '/accounts', label: 'Outstanding', perm: 'accounts:view' },
 ];
 

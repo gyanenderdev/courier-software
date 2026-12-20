@@ -38,6 +38,7 @@ export const SPECIAL_PERMISSIONS = {
   'awb:carrier_book': 'Push an AWB to the carrier / aggregator API',
   'awb.label:reprint': 'Reprint label',
   'awb:hold': 'Put AWBs on hold and release them',
+  'awb.sales:edit': 'Change the sales billing of an AWB (manual freight, FSC, charges, discount, reverse total)',
   'manifest:unlock': 'Reopen a closed manifest',
   'invoice:unlock': 'Cancel / unlock an invoice',
   'reports:profitability': 'See profit (sale - purchase) reports',
@@ -83,7 +84,7 @@ export const DEFAULT_ROLES: Record<string, { description: string; permissions: s
       'awb:*', 'manifest:*', 'pickup:*', 'drs:*', 'transfer:*', 'invoice:*', 'accounts:*', 'purchase:*', 'crm:*', 'tracking:*', 'contracts:*', 'customers:*', 'reports:*', 'notifications:*', 'customs:*',
       ...view('vendors', 'services', 'zones', 'hubs', 'companies', 'users'),
       'awb.vendor:view', 'awb.vendor:edit', 'awb.weight:edit_after_inscan', 'awb:inscan', 'awb:unlock',
-      'awb:carrier_book', 'awb.label:reprint', 'manifest:unlock', 'reports:profitability', 'accounts:credit_override',
+      'awb:carrier_book', 'awb.label:reprint', 'manifest:unlock', 'reports:profitability', 'accounts:credit_override', 'awb.sales:edit',
     ],
   },
   Supervisor: {
@@ -113,7 +114,7 @@ export const DEFAULT_ROLES: Record<string, { description: string; permissions: s
     permissions: [
       'awb:view', 'awb:export', ...crud('invoice'), 'invoice:export', ...crud('contracts'),
       ...crud('accounts'), 'accounts:export', ...crud('purchase'), 'purchase:export', 'purchase:import',
-      ...view('customers', 'services', 'zones', 'vendors', 'companies', 'reports'), 'awb.vendor:view', 'crm:create', 'crm:view',
+      ...view('customers', 'services', 'zones', 'vendors', 'companies', 'reports'), 'awb.vendor:view', 'crm:create', 'crm:view', 'awb.sales:edit',
     ],
   },
   Sales: {

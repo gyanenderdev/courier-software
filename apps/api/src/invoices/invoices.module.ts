@@ -37,11 +37,13 @@ export class InvoicesService {
     };
   }
 
-  private totals(ships: { freight: any; fuelSurcharge: any; otherCharges: any; taxableAmount: any }[], gstRate: number, sameState: boolean) {
-    const sum = (k: 'freight' | 'fuelSurcharge' | 'otherCharges' | 'taxableAmount') => money(ships.reduce((s, x) => s.add(x[k]), D(0)));
+  private totals(ships: { freight: any; fuelSurcharge: any; otherCharges: any; discount: any; nonTaxableAmount: any; taxableAmount: any }[], gstRate: number, sameState: boolean) {
+    const sum = (k: 'freight' | 'fuelSurcharge' | 'otherCharges' | 'discount' | 'nonTaxableAmount' | 'taxableAmount') => money(ships.reduce((s, x) => s.add(x[k] ?? 0), D(0)));
     const taxable = sum('taxableAmount');
+    const nonTaxable = sum('nonTaxableAmount');
     const gst = computeGst(taxable, gstRate, sameState);
-    return { freight: sum('freight'), fuelSurcharge: sum('fuelSurcharge'), otherCharges: sum('otherCharges'), taxableAmount: taxable, gstRate: D(gstRate), ...gst };
+    // Charges outside GST (duty, reimbursements) are added after tax.
+    return { freight: sum('freight'), fuelSurcharge: sum('fuelSurcharge'), otherCharges: sum('otherCharges'), discount: sum('discount'), nonTaxableAmount: nonTaxable, taxableAmount: taxable, gstRate: D(gstRate), ...gst, total: money(gst.total.add(nonTaxable)) };
   }
 
   private async context(customerId: string) {
@@ -58,7 +60,7 @@ export class InvoicesService {
     const shipments = await this.prisma.shipment.findMany({
       where: this.unbilledWhere(p),
       orderBy: { bookingDate: 'asc' },
-      select: { id: true, awbNo: true, bookingDate: true, forwardingNo: true, destCountry: true, pieces: true, chargeableWeight: true, freight: true, fuelSurcharge: true, otherCharges: true, taxableAmount: true, service: { select: { code: true } } },
+      select: { id: true, awbNo: true, bookingDate: true, forwardingNo: true, destCountry: true, pieces: true, chargeableWeight: true, freight: true, fuelSurcharge: true, otherCharges: true, discount: true, nonTaxableAmount: true, taxableAmount: true, service: { select: { code: true } } },
     });
     return { customer: { id: customer.id, name: customer.name, state: customer.state }, company: { id: company.id, name: company.name, state: company.state }, shipments, ...this.totals(shipments, gstRate, sameState) };
   }
@@ -108,7 +110,7 @@ export class InvoicesService {
         customer: true,
         shipments: {
           orderBy: { bookingDate: 'asc' },
-          select: { id: true, awbNo: true, bookingDate: true, forwardingNo: true, destCountry: true, destCity: true, pieces: true, chargeableWeight: true, freight: true, fuelSurcharge: true, otherCharges: true, taxableAmount: true, service: { select: { code: true, name: true } } },
+          select: { id: true, awbNo: true, bookingDate: true, forwardingNo: true, destCountry: true, destCity: true, pieces: true, chargeableWeight: true, freight: true, fuelSurcharge: true, otherCharges: true, discount: true, nonTaxableAmount: true, taxableAmount: true, service: { select: { code: true, name: true } } },
         },
       },
     });
@@ -141,7 +143,7 @@ const inr = (v: unknown) => Number(v ?? 0).toLocaleString('en-IN', { minimumFrac
 export function invoiceHtml(inv: Awaited<ReturnType<InvoicesService['get']>>) {
   const rows = inv.shipments
     .map(
-      (s, i) => `<tr><td>${i + 1}</td><td>${esc(s.awbNo)}</td><td>${s.bookingDate.toISOString().slice(0, 10)}</td><td>${esc(s.service.code)}</td><td>${esc(s.destCity ?? '')} ${esc(s.destCountry)}</td><td class=r>${s.pieces}</td><td class=r>${esc(s.chargeableWeight)}</td><td class=r>${inr(s.freight)}</td><td class=r>${inr(s.fuelSurcharge)}</td><td class=r>${inr(s.otherCharges)}</td><td class=r>${inr(s.taxableAmount)}</td></tr>`,
+      (s, i) => `<tr><td>${i + 1}</td><td>${esc(s.awbNo)}</td><td>${s.bookingDate.toISOString().slice(0, 10)}</td><td>${esc(s.service.code)}</td><td>${esc(s.destCity ?? '')} ${esc(s.destCountry)}</td><td class=r>${s.pieces}</td><td class=r>${esc(s.chargeableWeight)}</td><td class=r>${inr(s.freight)}</td><td class=r>${inr(s.fuelSurcharge)}</td><td class=r>${inr(s.otherCharges)}</td><td class=r>${Number(s.discount) ? inr(s.discount) : ''}</td><td class=r>${inr(s.taxableAmount)}</td></tr>`,
     )
     .join('');
   const c = inv.company;
@@ -154,9 +156,10 @@ th,td{border:1px solid #bbb;padding:4px 6px;text-align:left}th{background:#f2f2f
 ${inv.status === 'CANCELLED' ? '<p class=cancel>CANCELLED</p>' : ''}
 <div class=grid><div><b>Bill to</b><br>${esc(cu.name)} (${esc(cu.code)})<br>${esc(cu.address ?? '')} ${esc(cu.city ?? '')}<br>GSTIN: ${esc(cu.gstin ?? '-')} · State: ${esc(cu.state ?? '-')}</div>
 <div><b>Tax Invoice</b><br>No: ${esc(inv.invoiceNo)}<br>Date: ${inv.invoiceDate.toISOString().slice(0, 10)}<br>Period: ${inv.periodFrom.toISOString().slice(0, 10)} to ${inv.periodTo.toISOString().slice(0, 10)}<br>SAC: 996812 (courier services)</div></div>
-<table><thead><tr><th>#</th><th>AWB</th><th>Date</th><th>Service</th><th>Destination</th><th class=r>Pcs</th><th class=r>Chg Wt</th><th class=r>Freight</th><th class=r>FSC</th><th class=r>Other</th><th class=r>Taxable</th></tr></thead><tbody>${rows}</tbody></table>
+<table><thead><tr><th>#</th><th>AWB</th><th>Date</th><th>Service</th><th>Destination</th><th class=r>Pcs</th><th class=r>Chg Wt</th><th class=r>Freight</th><th class=r>FSC</th><th class=r>Other</th><th class=r>Disc.</th><th class=r>Taxable</th></tr></thead><tbody>${rows}</tbody></table>
 <table style="width:40%;margin-left:auto"><tr><td>Taxable value</td><td class=r>${inr(inv.taxableAmount)}</td></tr>
 ${Number(inv.igst) > 0 ? `<tr><td>IGST @ ${esc(inv.gstRate)}%</td><td class=r>${inr(inv.igst)}</td></tr>` : `<tr><td>CGST @ ${Number(inv.gstRate) / 2}%</td><td class=r>${inr(inv.cgst)}</td></tr><tr><td>SGST @ ${Number(inv.gstRate) / 2}%</td><td class=r>${inr(inv.sgst)}</td></tr>`}
+${Number(inv.nonTaxableAmount) > 0 ? `<tr><td>Non-taxable charges (duty / reimbursements)</td><td class=r>${inr(inv.nonTaxableAmount)}</td></tr>` : ''}
 <tr><th>Total</th><th class=r>₹ ${inr(inv.total)}</th></tr></table>
 ${c.bankName ? `<p>Bank: ${esc(c.bankName)} · A/c ${esc(c.bankAccNo)} · IFSC ${esc(c.bankIfsc)}</p>` : ''}
 <p style="margin-top:40px;text-align:right">For ${esc(c.name)}<br><br>Authorised signatory</p></body></html>`;
