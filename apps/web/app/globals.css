@@ -119,3 +119,7 @@ th { background: #eaf3fa; color: #0b4a73; border-bottom: 2px solid #cfe3f2; text
 .tile.OUT_FOR_DELIVERY { --c: #c27a00; }
 .tile.ON_HOLD { --c: #d1495b; }
 .tile.DELIVERED { --c: #1a7f4b; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(105px, 1fr)); gap: 8px; margin-bottom: 16px; }
+.tiles .tile { display: block; margin: 0; padding: 10px 9px; color: inherit; }
+.tiles .tile .stat { font-size: 20px; line-height: 1.2; margin-top: 2px; }
+.tiles .tile .muted { font-size: 10px; letter-spacing: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
