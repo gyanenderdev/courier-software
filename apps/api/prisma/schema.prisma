@@ -939,6 +939,7 @@ model Receipt {
   mode        PaymentMode
   reference   String? // cheque / UTR no.
   notes       String?
+  bankAccountId String? // our account the money went into
   status      EntryStatus         @default(ACTIVE)
   tallyExportedAt DateTime? // set when included in a Tally export
   createdById String?
@@ -1046,6 +1047,7 @@ model VendorPayment {
   mode        PaymentMode
   reference   String?
   notes       String?
+  bankAccountId String? // our account the money left from
   status      EntryStatus @default(ACTIVE)
   tallyExportedAt DateTime? // set when included in a Tally export
   createdById String?
@@ -1584,4 +1586,95 @@ model MasterRecord {
 
   @@unique([type, code])
   @@index([type, name])
+}
+
+/// Company bank / cash accounts (ITD Bank Ledger, Bank Transfer, "Account No." on receipts and payments).
+model BankAccount {
+  id             String   @id @default(cuid())
+  companyId      String
+  name           String // bank name or "Cash in hand"
+  accountNo      String
+  ifsc           String?
+  branch         String?
+  openingBalance Decimal  @default(0) @db.Decimal(14, 2)
+  openingDate    DateTime @db.Date
+  active         Boolean  @default(true)
+  createdAt      DateTime @default(now())
+
+  @@unique([companyId, accountNo])
+}
+
+/// Opening balance of a customer (they owe us) or vendor (we owe them) when moving from the old system.
+model OpeningBalance {
+  id          String      @id @default(cuid())
+  party       String // CUSTOMER | VENDOR
+  customerId  String?
+  vendorId    String?
+  companyId   String
+  amount      Decimal     @db.Decimal(14, 2) // positive = customer owes us / we owe the vendor
+  asOf        DateTime    @db.Date
+  notes       String?
+  status      EntryStatus @default(ACTIVE)
+  createdById String?
+  createdAt   DateTime    @default(now())
+
+  @@index([customerId])
+  @@index([vendorId])
+}
+
+/// Money moved between two of our bank accounts.
+model BankTransfer {
+  id            String      @id @default(cuid())
+  transferNo    String      @unique
+  companyId     String
+  fromAccountId String
+  toAccountId   String
+  amount        Decimal     @db.Decimal(14, 2)
+  transferDate  DateTime
+  notes         String?
+  status        EntryStatus @default(ACTIVE)
+  createdById   String?
+  createdAt     DateTime    @default(now())
+}
+
+/// Money paid back to a customer (excess payment, cancelled booking ...).
+model CustomerRefund {
+  id            String      @id @default(cuid())
+  refundNo      String      @unique
+  customerId    String
+  companyId     String
+  bankAccountId String?
+  amount        Decimal     @db.Decimal(14, 2)
+  refundDate    DateTime
+  mode          PaymentMode
+  reference     String?
+  notes         String?
+  status        EntryStatus @default(ACTIVE)
+  createdById   String?
+  createdAt     DateTime    @default(now())
+
+  @@index([customerId, refundDate])
+}
+
+/// Vendor credit / debit note. DEBIT = we debit the vendor (we owe less); CREDIT = we owe more.
+model VendorNote {
+  id            String      @id @default(cuid())
+  noteNo        String      @unique
+  kind          NoteKind
+  noteDate      DateTime
+  vendorId      String
+  companyId     String
+  billId        String?
+  reason        String
+  taxableAmount Decimal     @db.Decimal(12, 2)
+  gstRate       Decimal     @db.Decimal(5, 2)
+  cgst          Decimal     @db.Decimal(12, 2)
+  sgst          Decimal     @db.Decimal(12, 2)
+  igst          Decimal     @db.Decimal(12, 2)
+  total         Decimal     @db.Decimal(12, 2)
+  status        EntryStatus @default(ACTIVE)
+  createdById   String?
+  createdAt     DateTime    @default(now())
+
+  @@index([vendorId, noteDate])
 }

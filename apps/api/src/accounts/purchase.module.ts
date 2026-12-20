@@ -9,6 +9,7 @@ import { ZodBody, ZodQuery } from '../common/zod';
 import { PrismaService } from '../prisma/prisma.service';
 import { syncVendorCostFromBills } from './vendor-cost.module';
 import { LedgerEntry, recoStatus, statement } from './ledger';
+import { checkBankAccount } from './bank';
 
 const LineSchema = z.object({
   ref: z.string().trim().min(1).max(60),
@@ -40,6 +41,7 @@ const PaymentSchema = z.object({
   mode: z.enum(['CASH', 'CHEQUE', 'NEFT', 'UPI', 'CARD', 'OTHER']),
   reference: z.string().trim().max(100).optional(),
   notes: z.string().trim().max(500).optional(),
+  bankAccountId: z.string().optional(),
 });
 const Reason = z.object({ reason: z.string().trim().min(3) });
 const ListQuery = z.object({ vendorId: z.string().optional(), status: z.enum(['ACTIVE', 'CANCELLED']).optional() });
@@ -191,9 +193,10 @@ export class PurchaseService {
     if (!vendor) throw new BadRequestException('Vendor not found');
     if (!company) throw new BadRequestException('Company not found');
     const p = await this.prisma.$transaction(async (tx) => {
+      if (b.bankAccountId) await checkBankAccount(tx, b.bankAccountId, company.id);
       const paymentNo = await nextNumber(tx, `VP/${company.code}/`, 5);
       return tx.vendorPayment.create({
-        data: { paymentNo, paymentDate: b.paymentDate, vendorId: vendor.id, companyId: company.id, amount: money(b.amount), tdsAmount: money(b.tdsAmount), mode: b.mode, reference: b.reference, notes: b.notes, createdById: user.id },
+        data: { paymentNo, paymentDate: b.paymentDate, vendorId: vendor.id, companyId: company.id, amount: money(b.amount), tdsAmount: money(b.tdsAmount), mode: b.mode, reference: b.reference, notes: b.notes, bankAccountId: b.bankAccountId ?? null, createdById: user.id },
       });
     });
     await audit(this.prisma, user.id, 'vendor_payment', p.id, 'create');
@@ -212,11 +215,29 @@ export class PurchaseService {
   async ledger(vendorId: string, q: z.infer<typeof LedgerQuery>) {
     const vendor = await this.prisma.vendor.findUnique({ where: { id: vendorId }, select: { id: true, code: true, name: true } });
     if (!vendor) throw new NotFoundException('Vendor not found');
-    const [bills, payments] = await Promise.all([
-      this.prisma.purchaseBill.findMany({ where: { vendorId, status: 'ACTIVE' } }),
-      this.prisma.vendorPayment.findMany({ where: { vendorId, status: 'ACTIVE' } }),
+    const entries = await vendorEntries(this.prisma, vendorId);
+    const s = statement(entries, q.from, q.to ? new Date(q.to.getTime() + 86_399_999) : undefined);
+    return { vendor, ...s, payable: money(s.closing.neg()) };
+  }
+}
+
+/** Vendor statement entries: bills, credit notes and opening on the credit side; payments and debit notes on the debit side. */
+export async function vendorEntries(db: Pick<PrismaService, 'purchaseBill' | 'vendorPayment' | 'vendorNote' | 'openingBalance'>, vendorId: string): Promise<LedgerEntry[]> {
+    const [bills, payments, notes, openings] = await Promise.all([
+      db.purchaseBill.findMany({ where: { vendorId, status: 'ACTIVE' } }),
+      db.vendorPayment.findMany({ where: { vendorId, status: 'ACTIVE' } }),
+      db.vendorNote.findMany({ where: { vendorId, status: 'ACTIVE' } }),
+      db.openingBalance.findMany({ where: { vendorId, party: 'VENDOR', status: 'ACTIVE' } }),
     ]);
-    const entries: LedgerEntry[] = [
+    return [
+      ...openings.map((o) => ({
+        date: o.asOf, type: 'OPENING', ref: 'Opening balance', id: o.id, narration: o.notes ?? 'Opening balance',
+        debit: D(o.amount).lt(0) ? D(o.amount).neg() : 0, credit: D(o.amount).gt(0) ? o.amount : 0,
+      })),
+      ...notes.map((n) => ({
+        date: n.noteDate, type: n.kind === 'DEBIT' ? 'DEBIT_NOTE' : 'CREDIT_NOTE', ref: n.noteNo, id: n.id, narration: n.reason,
+        debit: n.kind === 'DEBIT' ? n.total : 0, credit: n.kind === 'CREDIT' ? n.total : 0,
+      })),
       ...bills.map((b) => ({ date: b.billDate, type: 'BILL', ref: b.billNo, id: b.id, narration: 'Purchase bill', debit: 0, credit: b.total })),
       ...payments.map((p) => ({
         date: p.paymentDate, type: 'PAYMENT', ref: p.paymentNo, id: p.id,
@@ -224,9 +245,6 @@ export class PurchaseService {
         debit: D(p.amount).add(p.tdsAmount), credit: 0,
       })),
     ];
-    const s = statement(entries, q.from, q.to ? new Date(q.to.getTime() + 86_399_999) : undefined);
-    return { vendor, ...s, payable: money(s.closing.neg()) };
-  }
 }
 
 @Controller('purchase-bills')
