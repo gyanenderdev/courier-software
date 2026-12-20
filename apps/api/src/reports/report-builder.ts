@@ -15,6 +15,7 @@ import { Prisma } from '../generated/prisma/client';
 import { PortalGuard } from '../portal/portal.module';
 import { PrismaService } from '../prisma/prisma.service';
 import { istDay, istRange } from './aggregate';
+import { UNMANIFESTED } from '../manifests/split-awb';
 
 type Row = Prisma.ShipmentGetPayload<{ include: typeof INCLUDE }>;
 const INCLUDE = {
@@ -142,8 +143,9 @@ export const REPORT_FILTERS: { key: string; label: string; where: () => Prisma.S
   { key: 'zeroTotal', label: 'Zero grand total', where: () => ({ taxableAmount: 0 }) },
   { key: 'onHold', label: 'Show only hold', where: () => ({ onHold: true }) },
   { key: 'rto', label: 'Show only RTO', where: () => ({ status: 'RTO' }) },
-  { key: 'manifested', label: 'Show only manifested', where: () => ({ bag: { manifestId: { not: null } } }) },
-  { key: 'unmanifested', label: 'Show only unmanifested', where: () => ({ OR: [{ bagId: null }, { bag: { manifestId: null } }] }) },
+  { key: 'manifested', label: 'Show only manifested', where: () => ({ OR: [{ bag: { manifestId: { not: null } } }, { parts: { some: { bag: { manifestId: { not: null } } } } }] }) },
+  { key: 'unmanifested', label: 'Show only unmanifested', where: () => UNMANIFESTED },
+  { key: 'split', label: 'Show only split AWBs', where: () => ({ parts: { some: {} } }) },
   { key: 'inScanned', label: 'Show only in-scanned', where: () => ({ inScannedAt: { not: null } }) },
   { key: 'notInScanned', label: 'Show only not in-scanned', where: () => ({ inScannedAt: null }) },
   { key: 'missingForwarding', label: 'Forwarding number 1 missing', where: () => ({ forwardingNo: null }) },

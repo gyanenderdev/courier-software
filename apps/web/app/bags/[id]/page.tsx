@@ -33,17 +33,17 @@ export default function BagPage() {
         <span className="muted">{bag.hub.name} → {bag.destination ?? '–'}</span>
         {bag.manifest && <Link href={`/manifests/${bag.manifest.id}`}>{bag.manifest.manifestNo}</Link>}
         <div className="spacer" />
-        {editable && <button className="primary" disabled={act.busy || !bag.shipments.length} onClick={() => act.run(async () => setData(await api(`/bags/${bag.id}/close`, { body: {} })))}>Close bag</button>}
+        {editable && <button className="primary" disabled={act.busy || (!bag.shipments.length && !bag.parts?.length)} onClick={() => act.run(async () => setData(await api(`/bags/${bag.id}/close`, { body: {} })))}>Close bag</button>}
       </div>
       <ErrorBox error={act.error} />
       {editable && (
         <form className="panel row scan" onSubmit={scan}>
-          <label>Scan AWB into bag<input ref={ref} autoFocus value={awbNo} onChange={(e) => setAwbNo(e.target.value.toUpperCase())} required /></label>
+          <label>Scan AWB / split part no. into bag<input ref={ref} autoFocus value={awbNo} onChange={(e) => setAwbNo(e.target.value.toUpperCase())} required /></label>
           <button className="primary" disabled={act.busy}>Add</button>
         </form>
       )}
       <div className="panel">
-        <h2>{bag.shipments.length} AWBs {bag.weight ? `· ${Number(bag.weight)} kg` : ''}</h2>
+        <h2>{bag.shipments.length} AWBs{bag.parts?.length ? ` + ${bag.parts.length} split parts` : ''} {bag.weight ? `· ${Number(bag.weight)} kg` : ''}</h2>
         <table>
           <thead><tr><th>AWB</th><th>Dest.</th><th className="r">Pcs</th><th className="r">Actual</th><th className="r">Chg</th><th>Status</th><th></th></tr></thead>
           <tbody>
@@ -52,6 +52,13 @@ export default function BagPage() {
                 <td><Link href={`/shipments/${s.awbNo}`}>{s.awbNo}</Link></td><td>{s.destCountry}</td><td className="r">{s.pieces}</td>
                 <td className="r">{Number(s.actualWeight)}</td><td className="r">{Number(s.chargeableWeight)}</td><td><Badge value={s.status} /></td>
                 <td>{editable && <button className="link" onClick={() => act.run(async () => setData(await api(`/bags/${bag.id}/remove`, { body: { awbNo: s.awbNo } })))}>Remove</button>}</td>
+              </tr>
+            ))}
+            {bag.parts?.map((p: any) => (
+              <tr key={p.id}>
+                <td><Link href={`/shipments/${p.shipment.awbNo}`}>{p.pcNo}</Link> <span className="badge">Split</span></td><td>{p.shipment.destCountry}</td><td className="r">{p.pieces}</td>
+                <td className="r">{Number(p.weight)}</td><td className="r">{Number(p.weight)}</td><td><Badge value={p.shipment.status} /></td>
+                <td>{editable && <button className="link" onClick={() => act.run(async () => setData(await api(`/bags/${bag.id}/remove`, { body: { awbNo: p.pcNo } })))}>Remove</button>}</td>
               </tr>
             ))}
           </tbody>

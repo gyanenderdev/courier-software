@@ -532,13 +532,15 @@ export class ShipmentsService {
     return out;
   }
 
-  private async assertEditable(s: { invoiceId: string | null; bagId: string | null; status: string }, user: AuthUser) {
+  private async assertEditable(s: { id: string; invoiceId: string | null; bagId: string | null; status: string }, user: AuthUser) {
     if (s.status === 'CANCELLED') throw new BadRequestException('Shipment is cancelled');
+    // A split AWB counts as bagged as soon as any of its parts is in a bag.
+    const partBagged = !s.bagId && (await this.prisma.shipmentPart.count({ where: { shipmentId: s.id, bagId: { not: null } } })) > 0;
     if (s.invoiceId) {
       const inv = await this.prisma.invoice.findUnique({ where: { id: s.invoiceId }, select: { invoiceNo: true, locked: true } });
       if (inv?.locked) throw new ForbiddenException(`Invoice ${inv.invoiceNo} is locked. Unlock the invoice to edit this AWB.`);
     }
-    if ((s.invoiceId || s.bagId) && !hasPermission(user.permissions, 'awb:unlock')) {
+    if ((s.invoiceId || s.bagId || partBagged) && !hasPermission(user.permissions, 'awb:unlock')) {
       throw new ForbiddenException('Shipment is invoiced or bagged. Needs awb:unlock permission to edit.');
     }
   }
@@ -550,6 +552,9 @@ export class ShipmentsService {
     await this.assertEditable(s, user);
     const weightChange = !!input.boxes || input.actualWeight !== undefined || input.consignerWeight !== undefined || input.addWeight !== undefined || input.weightOverride !== undefined;
     if (input.weightOverride && !hasPermission(user.permissions, 'awb.weight:manual')) throw new ForbiddenException('Typing weights by hand needs awb.weight:manual');
+    if (weightChange && (await this.prisma.shipmentPart.count({ where: { shipmentId: s.id } }))) {
+      throw new BadRequestException('This AWB is split into parts. Remove the split before changing pieces or weight.');
+    }
     if (s.invoiceId && (weightChange || input.serviceId || input.consignee)) {
       throw new BadRequestException('Shipment is already invoiced. Cancel the invoice before changing weight, service or destination.');
     }
@@ -741,7 +746,7 @@ export class ShipmentsService {
     if (!s) throw new NotFoundException();
     if (s.status === 'CANCELLED') throw new BadRequestException('Already cancelled');
     if (s.invoiceId) throw new BadRequestException('Shipment is invoiced. Cancel the invoice first.');
-    if (s.bagId) throw new BadRequestException('Remove the shipment from its bag first.');
+    if (s.bagId || (await this.prisma.shipmentPart.count({ where: { shipmentId: s.id, bagId: { not: null } } }))) throw new BadRequestException('Remove the shipment from its bag first.');
     await this.prisma.$transaction(async (tx) => {
       await tx.shipment.update({
         where: { id },

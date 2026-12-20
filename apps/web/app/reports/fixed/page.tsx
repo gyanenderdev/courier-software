@@ -16,7 +16,7 @@ export default function FixedReports() {
   const [key, setKey] = useState('');
   const def = defs.data?.find((d) => d.key === key);
   const has = (f: string) => !!def?.filters.includes(f);
-  const [f, setF] = useState({ from: monthStart(), to: istToday(), year: istToday().slice(0, 4), customerId: '', serviceId: '', vendorId: '', hubId: '', companyId: '', salesmanId: '', awb: '' });
+  const [f, setF] = useState({ from: monthStart(), to: istToday(), year: istToday().slice(0, 4), customerId: '', serviceId: '', vendorId: '', hubId: '', companyId: '', salesmanId: '', awb: '', manifest: '', dest: '' });
   const [opts, setOpts] = useState<string[]>([]);
   const [query, setQuery] = useState<string | null>(null);
   const [page, setPage] = useState(1);
@@ -40,7 +40,7 @@ export default function FixedReports() {
       ...dates, year: has('year') ? f.year : undefined,
       customerId: has('customer') ? f.customerId : undefined, serviceId: has('service') ? f.serviceId : undefined, vendorId: has('vendor') ? f.vendorId : undefined,
       hubId: has('hub') ? f.hubId : undefined, companyId: has('company') ? f.companyId : undefined, salesmanId: has('salesman') ? f.salesmanId : undefined,
-      awb: has('awb') ? f.awb : undefined, options: opts.join(',') || undefined,
+      awb: has('awb') ? f.awb : undefined, manifest: has('manifest') ? f.manifest : undefined, dest: has('dest') ? f.dest : undefined, options: opts.join(',') || undefined,
     });
   };
   const show = (e: FormEvent) => { e.preventDefault(); setPage(1); setQuery(build()); if (query === build()) void r.reload(); };
@@ -78,6 +78,8 @@ export default function FixedReports() {
               {has('hub') && <label>Hub<select value={f.hubId} onChange={set('hubId')}><option value="">All</option>{hubs.data?.map((x) => <option key={x.id} value={x.id}>{x.code}</option>)}</select></label>}
               {has('company') && <label>Company<select value={f.companyId} onChange={set('companyId')}><option value="">All</option>{companies.data?.map((x) => <option key={x.id} value={x.id}>{x.code}</option>)}</select></label>}
               {has('salesman') && <label>Salesman<select value={f.salesmanId} onChange={set('salesmanId')}><option value="">All</option>{staff.data?.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>}
+              {has('manifest') && <label>Manifest / run no.<input value={f.manifest} onChange={set('manifest')} style={{ width: 130 }} /></label>}
+              {has('dest') && <label>Destination<input value={f.dest} onChange={set('dest')} placeholder="country code or city" style={{ width: 140 }} /></label>}
               {has('awb') && <label style={{ flex: 1, minWidth: 180 }}>AWB / forwarding no.<input value={f.awb} onChange={set('awb')} placeholder="many: comma or space" /></label>}
               {def.options.map((o) => (
                 <label key={o.key} className="check-inline"><input type="checkbox" checked={opts.includes(o.key)} onChange={(e) => setOpts(e.target.checked ? [...opts, o.key] : opts.filter((x) => x !== o.key))} />{o.label}</label>

@@ -19,8 +19,9 @@ import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { istDay, istRange } from './aggregate';
 import { REPORT_COLUMNS } from './report-builder';
+import { UNMANIFESTED } from '../manifests/split-awb';
 
-export type FilterKey = 'dates' | 'asOf' | 'year' | 'customer' | 'service' | 'vendor' | 'hub' | 'company' | 'salesman' | 'awb';
+export type FilterKey = 'dates' | 'asOf' | 'year' | 'customer' | 'service' | 'vendor' | 'hub' | 'company' | 'salesman' | 'awb' | 'manifest' | 'dest';
 export interface Col { label: string; num?: boolean; noTotal?: boolean }
 export interface Out { columns: Col[]; rows: unknown[][]; note?: string }
 
@@ -35,6 +36,8 @@ const Query = z.object({
   companyId: z.string().optional(),
   salesmanId: z.string().optional(),
   awb: z.string().trim().max(5000).optional(),
+  manifest: z.string().trim().max(40).optional(), // manifest no. or run no.
+  dest: z.string().trim().max(60).optional(), // destination country code or city
   /** comma-separated option keys that are ticked */
   options: z.string().optional(),
 });
@@ -614,6 +617,43 @@ const DEFS: Def[] = [
     },
   },
   {
+    key: 'split-awb', group: 'Operations', title: 'Split AWBs', itd: 'Split AWB Report', perm: 'reports:view',
+    filters: ['dates', 'customer', 'hub', 'awb', 'manifest', 'dest'],
+    options: [{ key: 'byManifestDate', label: 'Dates are manifest dates' }, { key: 'unbagged', label: 'Only parts not bagged yet' }],
+    async run(q, c) {
+      const byManifest = q.opts.has('byManifestDate');
+      const awbs = awbList(q);
+      const mf = q.manifest?.toUpperCase();
+      const dest = q.dest?.trim();
+      const rows = await c.prisma.shipmentPart.findMany({
+        where: {
+          AND: [
+            { shipment: shipWhere({ ...q, awb: undefined }, c, byManifest ? null : 'bookingDate') },
+            awbs?.length ? { OR: [{ pcNo: { in: awbs } }, { forwardingNo: { in: awbs } }, { shipment: { OR: [{ awbNo: { in: awbs } }, { forwardingNo: { in: awbs } }] } }] } : {},
+            byManifest && q.from && q.to ? { bag: { manifest: { manifestDate: istRange(q.from, q.to) } } } : {},
+            mf ? { bag: { manifest: { OR: [{ manifestNo: mf }, { runNo: q.manifest }, { runNo: mf }] } } } : {},
+            dest ? { shipment: { OR: [{ destCountry: dest.toUpperCase() }, { destCity: { in: [dest, dest.toUpperCase(), dest.toLowerCase(), dest[0].toUpperCase() + dest.slice(1).toLowerCase()] } }] } } : {},
+            q.opts.has('unbagged') ? { bagId: null } : {},
+          ],
+        },
+        include: {
+          shipment: { include: { hub: { select: { code: true } } } },
+          bag: { select: { bagNo: true, manifest: { select: { manifestNo: true, runNo: true, manifestDate: true } } } },
+        },
+        orderBy: [{ shipment: { bookingDate: 'asc' } }, { pcNo: 'asc' }],
+        take: c.limit,
+      });
+      return {
+        columns: [C('Part no.'), C('Master AWB no.'), C('Run no.'), C('Manifest no.'), C('Manifest date'), C('Booking date'), C('Origin'), C('Consignor'), C('Consignee'), C('Consignee city'), C('Consignee zip'), C('Destination'), N('PCS'), N('Weight'), C('Bag no.'), ...(c.cost ? [C('Forwarding no.')] : []), C('Status')],
+        rows: rows.map((p) => {
+          const s = p.shipment;
+          const m = p.bag?.manifest;
+          return [p.pcNo, s.awbNo, m?.runNo ?? '', m?.manifestNo ?? '', day(m?.manifestDate), day(s.bookingDate), s.hub?.code ?? '', addr(s.shipper).name ?? '', addr(s.consignee).name ?? '', s.destCity ?? addr(s.consignee).city ?? '', s.destPincode ?? addr(s.consignee).pincode ?? '', s.destCountry, p.pieces, num(p.weight), p.bag?.bagNo ?? '', ...(c.cost ? [p.forwardingNo ?? s.forwardingNo ?? ''] : []), s.status];
+        }),
+      };
+    },
+  },
+  {
     key: 'undelivered', group: 'Operations', title: 'Undelivered AWBs', itd: 'Undelivered Report', perm: 'reports:view',
     filters: ['dates', 'customer', 'service', 'vendor', 'hub', 'awb'],
     async run(q, c) {
@@ -641,7 +681,7 @@ const DEFS: Def[] = [
     options: [{ key: 'onlyInscanned', label: 'Only in-scanned AWBs' }],
     async run(q, c) {
       const rows = await c.prisma.shipment.findMany({
-        where: { AND: [shipWhere(q, c), { status: { notIn: ['CANCELLED', 'DELIVERED', 'RTO'] }, OR: [{ bagId: null }, { bag: { manifestId: null } }] }, q.opts.has('onlyInscanned') ? { inScannedAt: { not: null } } : {}] },
+        where: { AND: [shipWhere(q, c), { status: { notIn: ['CANCELLED', 'DELIVERED', 'RTO'] } }, UNMANIFESTED, q.opts.has('onlyInscanned') ? { inScannedAt: { not: null } } : {}] },
         include: { ...SHIP_INCLUDE, bag: { select: { bagNo: true } } }, orderBy: [{ bookingDate: 'asc' }], take: c.limit,
       });
       return {
