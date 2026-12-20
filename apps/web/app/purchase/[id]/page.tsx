@@ -32,6 +32,24 @@ export default function BillReco() {
         )}
       </div>
       <ErrorBox error={act.error} />
+      {(bill.mawbNo || bill.jobNo || bill.portOfDeparture || bill.items?.length > 0) && (
+        <div className="panel">
+          <div className="row" style={{ flexWrap: "wrap", gap: "6px 18px" }}>
+            {([['MAWB', bill.mawbNo], ['Flight', bill.flightNo], ['Gross weight', bill.grossWeight && Number(bill.grossWeight)], ['Port of departure', bill.portOfDeparture], ['Port of arrival', bill.portOfArrival],
+              ['Job no.', bill.jobNo], ['Sub agent', bill.subAgent], ['Shipper', bill.shipperName], ['Goods', bill.goodsDescription], ['Due date', bill.dueDate && fmt.date(bill.dueDate)]] as [string, any][])
+              .filter(([, v]) => v).map(([k, v]) => <div key={k}><span className="muted">{k}</span> <b>{v}</b></div>)}
+          </div>
+          {bill.items?.length > 0 && (
+            <table style={{ marginTop: 8 }}>
+              <thead><tr><th>MAWB</th><th>Description</th><th className="r">Weight</th><th className="r">Unit rate</th><th className="r">Rate</th><th>GST</th><th className="r">IGST</th><th className="r">CGST</th><th className="r">SGST</th><th className="r">Total</th></tr></thead>
+              <tbody>{bill.items.map((i: any, n: number) => (
+                <tr key={n}><td>{i.mawb ?? ''}</td><td>{i.description}</td><td className="r">{i.weight}</td><td className="r">{fmt.money(i.unitRate)}</td><td className="r">{fmt.money(i.rate)}</td><td>{i.gstType} {i.taxPercent}%</td>
+                  <td className="r">{fmt.money(i.igst)}</td><td className="r">{fmt.money(i.cgst)}</td><td className="r">{fmt.money(i.sgst)}</td><td className="r">{fmt.money(i.total)}</td></tr>
+              ))}</tbody>
+            </table>
+          )}
+        </div>
+      )}
       <div className="grid4" style={{ marginBottom: 16 }}>
         <div className="panel kpi"><div className="muted">Bill total</div><b>₹ {fmt.money(bill.total)}</b><div className="muted">taxable {fmt.money(bill.taxableAmount)} + GST {fmt.money(bill.gstAmount)}</div></div>
         <div className="panel kpi"><div className="muted">AWB lines</div><b>{bill.lineCount}</b><div className="muted">sum ₹ {fmt.money(bill.linesTotal)}</div></div>

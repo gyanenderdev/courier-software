@@ -19,6 +19,33 @@ const LineSchema = z.object({
   billedWeight: z.coerce.number().min(0).optional(),
   billedAmount: z.coerce.number().min(0),
 });
+/** ITD purchase invoice item grid row. GST type IGST splits nothing; CGST_SGST halves the tax. */
+const BillItemSchema = z.object({
+  mawb: z.string().trim().max(30).optional(),
+  description: z.string().trim().min(1).max(200),
+  weight: z.coerce.number().min(0).max(10_000_000).default(0),
+  unitRate: z.coerce.number().min(0).max(10_000_000).default(0),
+  rate: z.coerce.number().min(0).max(100_000_000).optional(), // amount; weight x unit rate when left out
+  gstType: z.enum(['IGST', 'CGST_SGST', 'NONE']).default('IGST'),
+  taxPercent: z.coerce.number().min(0).max(28).default(18),
+});
+type BillItem = z.infer<typeof BillItemSchema>;
+/** Pure: amounts of the item grid. */
+export function billItems(items: BillItem[]) {
+  const rows = items.map((i) => {
+    const rate = money(i.rate ?? D(i.weight).mul(i.unitRate));
+    const tax = i.gstType === 'NONE' ? D(0) : money(rate.mul(i.taxPercent).div(100));
+    const half = money(tax.div(2));
+    const igst = i.gstType === 'IGST' ? tax : D(0);
+    const cgst = i.gstType === 'CGST_SGST' ? half : D(0);
+    const sgst = i.gstType === 'CGST_SGST' ? money(tax.sub(half)) : D(0);
+    return { ...i, rate: rate.toNumber(), igst: igst.toNumber(), cgst: cgst.toNumber(), sgst: sgst.toNumber(), total: money(rate.add(tax)).toNumber() };
+  });
+  const taxable = rows.reduce((t, r) => t.add(r.rate), D(0));
+  const gst = rows.reduce((t, r) => t.add(r.igst).add(r.cgst).add(r.sgst), D(0));
+  return { rows, taxable: money(taxable), gst: money(gst) };
+}
+
 const BillSchema = z
   .object({
     vendorId: z.string(),
@@ -30,6 +57,17 @@ const BillSchema = z
     taxableAmount: z.coerce.number().min(0),
     gstAmount: z.coerce.number().min(0).default(0),
     notes: z.string().trim().max(500).optional(),
+    dueDate: z.coerce.date().optional(),
+    mawbNo: z.string().trim().max(30).optional(),
+    grossWeight: z.coerce.number().min(0).max(10_000_000).optional(),
+    goodsDescription: z.string().trim().max(300).optional(),
+    jobNo: z.string().trim().max(40).optional(),
+    subAgent: z.string().trim().max(120).optional(),
+    shipperName: z.string().trim().max(120).optional(),
+    flightNo: z.string().trim().max(20).optional(),
+    portOfDeparture: z.string().trim().max(60).optional(),
+    portOfArrival: z.string().trim().max(60).optional(),
+    items: z.array(BillItemSchema).max(200).default([]),
     lines: z.array(LineSchema).max(20_000).default([]),
     /** Alternative to `lines`: CSV with columns awb (or ref), weight, amount. */
     linesCsv: z.string().max(5_000_000).optional(),
@@ -80,6 +118,10 @@ export class PurchaseService {
     if (!vendor) throw new BadRequestException('Vendor not found');
     if (!company) throw new BadRequestException('Company not found');
     const lines = b.linesCsv ? csvLines(b.linesCsv) : b.lines;
+    // With an item grid the bill amounts come from the grid.
+    const items = billItems(b.items);
+    const taxable = items.rows.length ? items.taxable : D(b.taxableAmount);
+    const gst = items.rows.length ? items.gst : D(b.gstAmount);
 
     // Match each line to one of this vendor's AWBs by our AWB no. or the carrier's forwarding no.
     const refs = [...new Set(lines.map((l) => l.ref.toUpperCase()))];
@@ -99,8 +141,11 @@ export class PurchaseService {
       const created = await tx.purchaseBill.create({
       data: {
         vendorId: vendor.id, companyId: company.id, billNo: b.billNo, billDate: b.billDate, periodFrom: b.periodFrom, periodTo: b.periodTo,
-        taxableAmount: money(b.taxableAmount), gstAmount: money(b.gstAmount), total: money(D(b.taxableAmount).add(b.gstAmount)),
+        taxableAmount: money(taxable), gstAmount: money(gst), total: money(D(taxable).add(gst)),
         notes: b.notes, createdById: user.id,
+        dueDate: b.dueDate, mawbNo: b.mawbNo, grossWeight: b.grossWeight, goodsDescription: b.goodsDescription, jobNo: b.jobNo, subAgent: b.subAgent,
+        shipperName: b.shipperName, flightNo: b.flightNo, portOfDeparture: b.portOfDeparture, portOfArrival: b.portOfArrival,
+        items: items.rows.length ? (items.rows as unknown as Prisma.InputJsonValue) : undefined,
         lines: {
           create: lines.map((l) => {
             const s = byRef.get(l.ref.toUpperCase());
@@ -267,7 +312,8 @@ export class PurchaseBillsController {
     const r = q.ref;
     const where: Prisma.PurchaseBillWhereInput = {
       vendorId: q.vendorId, status: q.status, companyId: q.companyId,
-      billNo: q.q ? { contains: q.q, ...ci() } : undefined,
+      // q: bill no., MAWB no. or job no.
+      OR: q.q ? [{ billNo: { contains: q.q, ...ci() } }, { mawbNo: { contains: q.q, ...ci() } }, { jobNo: { contains: q.q, ...ci() } }] : undefined,
       billDate: q.from || q.to ? { gte: q.from ? istStart(q.from) : undefined, lte: q.to ? istEnd(q.to) : undefined } : undefined,
       lines: r ? { some: { OR: [{ ref: { in: [...new Set([r, r.toUpperCase(), r.toLowerCase()])] } }, { shipment: { OR: [{ awbNo: r.toUpperCase() }, { forwardingNo: r }, { forwardingNo2: r }, { forwardingNo3: r }, { referenceNo: r }] } }] } } : undefined,
     };

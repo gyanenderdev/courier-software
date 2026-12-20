@@ -44,6 +44,8 @@ const VendorNoteSchema = z.object({
   kind: z.enum(['CREDIT', 'DEBIT']), vendorId: z.string(), companyId: z.string(), billId: z.string().optional(), noteDate: z.coerce.date(),
   reason: z.string().trim().min(3).max(300), taxableAmount: z.coerce.number().positive(), gstRate: z.coerce.number().min(0).max(28).default(18),
   taxType: z.enum(['IGST', 'CGST_SGST']).default('IGST'),
+  category: z.string().trim().max(80).optional(),
+  awbNo: z.string().trim().max(40).optional(),
 });
 
 @Injectable()
@@ -193,7 +195,7 @@ export class FinanceService {
       const noteNo = await nextNumber(tx, `V${b.kind === 'CREDIT' ? 'CN' : 'DN'}/${company.code}/`, 5);
       return tx.vendorNote.create({
         data: {
-          noteNo, kind: b.kind, noteDate: b.noteDate, vendorId: b.vendorId, companyId: company.id, billId: b.billId ?? null, reason: b.reason,
+          noteNo, kind: b.kind, noteDate: b.noteDate, vendorId: b.vendorId, companyId: company.id, billId: b.billId ?? null, reason: b.reason, category: b.category, awbNo: b.awbNo?.toUpperCase(),
           taxableAmount: money(b.taxableAmount), gstRate: b.gstRate, cgst: gst.cgst, sgst: gst.sgst, igst: gst.igst, total: gst.total, createdById: u.id,
         },
       });

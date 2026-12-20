@@ -1095,6 +1095,12 @@ model Receipt {
   customer        Customer            @relation(fields: [customerId], references: [id])
   amount          Decimal             @db.Decimal(12, 2) // money actually received
   tdsAmount       Decimal             @default(0) @db.Decimal(12, 2) // TDS deducted by the customer
+  // ITD receipt extras: other deductions (bank charges, short payment written off) and round off also settle the bill
+  deductionAmount Decimal             @default(0) @db.Decimal(12, 2)
+  roundOff        Decimal             @default(0) @db.Decimal(12, 2)
+  gatewayType     String? // RAZORPAY / PAYU / CCAVENUE ... for online receipts
+  chequeDate      DateTime?
+  against         String? // INVOICE | OPENING_BALANCE | DEBIT_NOTE | UNBILLED | FUTURE_INVOICES | FUTURE_DEBIT_NOTE
   mode            PaymentMode
   reference       String? // cheque / UTR no.
   notes           String?
@@ -1138,6 +1144,9 @@ model CustomerNote {
   invoiceId       String?
   invoice         Invoice?    @relation(fields: [invoiceId], references: [id])
   reason          String
+  category        String? // note reason master (ITD "Description" / note category)
+  awbNo           String? // note against one AWB (ITD "Tracking No")
+  mailSentAt      DateTime?
   taxableAmount   Decimal     @db.Decimal(12, 2)
   gstRate         Decimal     @db.Decimal(5, 2)
   cgst            Decimal     @db.Decimal(12, 2)
@@ -1168,6 +1177,19 @@ model PurchaseBill {
   gstAmount       Decimal            @db.Decimal(12, 2)
   total           Decimal            @db.Decimal(12, 2)
   notes           String?
+  // ITD purchase invoice header (air / ocean freight bills)
+  dueDate          DateTime?
+  mawbNo           String?
+  grossWeight      Decimal?  @db.Decimal(12, 3)
+  goodsDescription String?
+  jobNo            String?
+  subAgent         String?
+  shipperName      String?
+  flightNo         String?
+  portOfDeparture  String?
+  portOfArrival    String?
+  // Item grid: [{ mawb, description, weight, unitRate, rate, gstType, taxPercent, igst, cgst, sgst, total }]
+  items            Json?
   status          EntryStatus        @default(ACTIVE)
   tallyExportedAt DateTime? // set when included in a Tally export
   createdById     String?
@@ -1829,6 +1851,8 @@ model VendorNote {
   companyId     String
   billId        String?
   reason        String
+  category      String?
+  awbNo         String? // tracking / forwarding no. the note is about
   taxableAmount Decimal     @db.Decimal(12, 2)
   gstRate       Decimal     @db.Decimal(5, 2)
   cgst          Decimal     @db.Decimal(12, 2)

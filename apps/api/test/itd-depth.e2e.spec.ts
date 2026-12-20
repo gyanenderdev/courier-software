@@ -55,11 +55,46 @@ run('ITD form depth (e2e)', () => {
     await h.api('patch', `/charge-master/${c.body.id}`).send({ active: false });
   });
 
+  it('purchase invoice: ITD header fields and item grid set the amounts', async () => {
+    const [vendors, companies] = await Promise.all([h.api('get', '/vendors'), h.api('get', '/companies')]);
+    const r = await h.api('post', '/purchase-bills').send({
+      vendorId: vendors.body[0].id, companyId: companies.body[0].id, billNo: 'AIR-INV-9', billDate: '2026-12-10', taxableAmount: 0,
+      mawbNo: '176-11112222', portOfDeparture: 'DEL', portOfArrival: 'SYD', jobNo: 'JOB-77', grossWeight: 120.5, subAgent: 'Atlas',
+      items: [
+        { mawb: '176-11112222', description: 'Air freight', weight: 100, unitRate: 85, gstType: 'IGST', taxPercent: 18 },
+        { description: 'Terminal handling', rate: 1000, gstType: 'CGST_SGST', taxPercent: 18 },
+      ],
+    });
+    expect(r.status, JSON.stringify(r.body)).toBe(201);
+    const bill = (await h.api('get', `/purchase-bills/${r.body.id}`)).body;
+    expect(Number(bill.taxableAmount)).toBe(9500);
+    expect(Number(bill.gstAmount)).toBe(1710);
+    expect(bill.items[1]).toMatchObject({ cgst: 90, sgst: 90, total: 1180 });
+    expect(bill).toMatchObject({ mawbNo: '176-11112222', portOfArrival: 'SYD', jobNo: 'JOB-77' });
+    expect((await h.api('get', '/purchase-bills?q=job-77')).body.map((b: any) => b.billNo)).toEqual(['AIR-INV-9']);
+  });
+
   it('pincode master keeps district, zones and branding', async () => {
     const r = await h.api('put', '/pincodes').send({ pincode: '110099', city: 'Delhi', district: 'South', zoneCodes: 'N1', brandingPickup: true });
     expect(r.status, JSON.stringify(r.body)).toBeLessThan(300);
     const list = await h.api('get', '/pincodes?q=110099');
     const row = (list.body.items ?? list.body).find((p: any) => p.pincode === '110099');
     expect(row).toMatchObject({ district: 'South', zoneCodes: 'N1', brandingPickup: true, brandingDelivery: false });
+  });
+  it('receipt deduction and round off count in the ledger; a note can be against one AWB with a category', async () => {
+    const companies = await h.api('get', '/companies');
+    const r = await h.api('post', '/receipts').send({
+      customerId: ids.customer, companyId: companies.body[0].id, receiptDate: '2026-12-11', amount: 1000, tdsAmount: 20,
+      deductionAmount: 15, roundOff: 0.5, mode: 'CHEQUE', reference: '000123', chequeDate: '2026-12-10', against: 'OPENING_BALANCE', allocations: [],
+    });
+    expect(r.status, JSON.stringify(r.body)).toBe(201);
+    const led = await h.api('get', `/accounts/customers/${ids.customer}/ledger`);
+    const row = led.body.rows.find((x: any) => x.type === 'RECEIPT' && x.narration?.includes('deduction'));
+    expect(Number(row.credit)).toBe(1035.5);
+    const s = await book({ actualWeight: 1 });
+    const n = await h.api('post', '/notes').send({ kind: 'CREDIT', customerId: ids.customer, companyId: companies.body[0].id, noteDate: '2026-12-12', reason: 'Rate diff', category: 'Rate difference', awbNo: s.body.awbNo, taxableAmount: 100, gstRate: 18 });
+    expect(n.status, JSON.stringify(n.body)).toBe(201);
+    const bad = await h.api('post', '/notes').send({ kind: 'CREDIT', customerId: ids.customer, companyId: companies.body[0].id, noteDate: '2026-12-12', reason: 'x', awbNo: 'NOPE999', taxableAmount: 10, gstRate: 18 });
+    expect(bad.status).toBe(400);
   });
 });
