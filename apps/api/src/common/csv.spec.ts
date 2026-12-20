@@ -10,4 +10,8 @@ describe('csv', () => {
     expect(csvObjects('AWB,Weight\n\nX1,2.5\n')).toEqual([{ awb: 'X1', weight: '2.5' }]);
   });
   it('neutralises formulas on export', () => expect(csvCell('=SUM(A1)')).toBe(`"'=SUM(A1)"`));
+  it('keeps negative numbers as numbers', () => {
+    expect(csvCell(-100.5)).toBe('"-100.5"');
+    expect(csvCell('-1+2')).toBe(`"'-1+2"`);
+  });
 });

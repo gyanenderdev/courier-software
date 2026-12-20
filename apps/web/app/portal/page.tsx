@@ -5,7 +5,7 @@ import PortalShell from '@/components/PortalShell';
 import { Badge, ErrorBox, useApi } from '@/components/ui';
 import { fmt } from '@/lib/api';
 
-const STATUS_TILES: [string, string][] = [['BOOKED', 'Booked'], ['PICKED', 'Picked'], ['IN_TRANSIT', 'In transit'], ['OUT_FOR_DELIVERY', 'Out for delivery'], ['DELIVERED', 'Delivered'], ['RTO', 'Returned']];
+const STATUS_TILES: [string, string][] = [['BOOKED', 'Booked'], ['PICKED_UP', 'Picked up'], ['IN_TRANSIT', 'In transit'], ['OUT_FOR_DELIVERY', 'Out for delivery'], ['DELIVERED', 'Delivered'], ['RTO', 'Returned']];
 
 export default function PortalHome() {
   const me = useApi<any>('/portal/me');

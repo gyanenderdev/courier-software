@@ -160,3 +160,12 @@ a.btn:hover { text-decoration: none; filter: brightness(.97); }
 .track .when { font-size: 12px; color: var(--muted); }
 .quote-pick { cursor: pointer; }
 .quote-pick.on td { background: #eaf5fb; }
+
+/* reports */
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 14px; flex-wrap: wrap; }
+.tabs a { padding: 8px 14px; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; font-weight: 500; }
+.tabs a:hover { color: var(--brand); text-decoration: none; }
+.tabs a.on { color: var(--brand); border-bottom-color: #18a7a0; }
+.bar { height: 6px; border-radius: 3px; background: linear-gradient(90deg, #18a7a0, #0f5c8c); margin-top: 4px; min-width: 2px; }
+tr.total td { font-weight: 600; background: #f3f7fa; border-top: 2px solid var(--line); }
+td.neg, b.neg { color: var(--bad); }

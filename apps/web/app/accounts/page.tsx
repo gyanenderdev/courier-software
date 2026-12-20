@@ -2,17 +2,22 @@
 
 import Link from 'next/link';
 import Shell from '@/components/Shell';
-import { ErrorBox, useApi } from '@/components/ui';
-import { fmt } from '@/lib/api';
+import { ErrorBox, useAction, useApi } from '@/components/ui';
+import { can, fmt, openFile } from '@/lib/api';
 
 const BUCKETS = ['0-30', '31-60', '61-90', '90+'];
 
 export default function Outstanding() {
   const { data, error } = useApi<any>('/accounts/outstanding');
+  const act = useAction();
   return (
     <Shell title="Outstanding">
-      <h1>Customer outstanding</h1>
-      <ErrorBox error={error} />
+      <div className="row" style={{ marginBottom: 12 }}>
+        <h1 style={{ margin: 0 }}>Customer outstanding</h1>
+        <div className="spacer" />
+        {can('accounts:export') && <button onClick={() => act.run(() => openFile('/reports/outstanding.csv', 'outstanding.csv'))}>Export CSV (ageing)</button>}
+      </div>
+      <ErrorBox error={error || act.error} />
       {data && (
         <>
           <div className="grid3" style={{ marginBottom: 16 }}>
