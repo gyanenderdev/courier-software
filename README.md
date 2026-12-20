@@ -122,6 +122,30 @@ New permission modules `accounts` and `purchase`; on an existing database run
 - **CRM dashboard** (`/crm`): open / past-SLA / unassigned complaints,
   pipeline by stage and value, 90-day conversion, today's follow-ups.
 
+## Phase 5: customer portal
+
+Customers sign in on the same login page and land on `/portal`; staff and
+customer logins never see each other's screens (the API enforces it too).
+
+- **Portal logins**: staff open Customers → "Portal logins" to add, disable or
+  reset a login for that customer. These users get the `Customer` role
+  (`portal:use` only) and are tied to the customer. After upgrading run
+  `npm run db:seed -- --sync-roles` once so the role exists.
+- **Book shipment**: shipper/consignee, boxes, contents; "Show prices" lists
+  only services the customer has a sale rate for, price excl. GST. Booked on
+  credit, credit limit checked. Hub, AWB number and carrier push stay with staff.
+- **My shipments / tracking**: own AWBs only, search and status filter, event
+  timeline, label print, cancel while still BOOKED. Purchase cost, vendor and
+  carrier logs are never sent. Carrier tracking no. is shown only if the
+  customer's settings have `showForwardingNo: true`.
+- **Pickups**: request with date and slot; goes to the hub in the customer's
+  `settings.pickupHubId` (else the first active hub) for the pickup team.
+- **Invoices & ledger**: final invoices with amount due, print view, account
+  statement for any period.
+- **Complaints**: raise (optionally for an AWB), see status and who is handling
+  it, reply. Internal notes from staff are hidden. A customer reply on a
+  "waiting for customer" ticket moves it back to "in progress".
+
 ## Carriers
 
 Every carrier is one class implementing `CarrierAdapter`
@@ -141,6 +165,5 @@ in the database or code; every API call is logged with secrets masked.
 
 ## Planned next
 
-Reports,
-customer portal, SMS / WhatsApp / email, customs (CSB / EDI), Tally export, and
+Reports (MIS, sales, outstanding), SMS / WhatsApp / email, customs (CSB / EDI), Tally export, and
 data migration from the ITD panel.

@@ -557,5 +557,6 @@ export class CrmController {
 @Module({
   providers: [TicketsService, InquiriesService, FollowUpsService, TasksService],
   controllers: [TicketsController, InquiriesController, FollowUpsController, TasksController, CrmController],
+  exports: [TicketsService],
 })
 export class CrmModule {}
