@@ -495,3 +495,19 @@ a.button.primary { background: var(--brand); border-color: var(--brand); color: 
 .pm-special label { font-size: 12.5px; padding-right: 10px; }
 .user-photo { width: 64px; height: 64px; border-radius: 50%; object-fit: cover; border: 1px solid var(--line); background: #eef2f6; }
 .form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px 12px; }
+
+/* ---- big ITD settings forms (customer / service / vendor) ---- */
+.sf fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px 10px; margin: 0 0 10px; }
+.sf fieldset[disabled] { opacity: .85; }
+.sf legend { padding: 0 6px; font-weight: 600; font-size: 13px; color: var(--brand); }
+.sf .form-grid { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 6px 10px; }
+.sf label small { display: block; font-weight: 400; }
+.sf .sf-wide { grid-column: span 2; }
+.sf .sf-check { flex-direction: row; display: flex; align-items: center; gap: 6px; font-weight: 400; padding-top: 16px; }
+.sf .sf-multi { grid-column: 1 / -1; }
+.sf .sf-multi > div { display: flex; flex-wrap: wrap; gap: 2px 14px; max-height: 120px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
+.sf .sf-multi .sf-check { padding-top: 0; }
+.cust-head { display: flex; gap: 10px; align-items: baseline; margin-bottom: 8px; }
+.cust-head h1 { margin: 0; }
+.filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin-bottom: 10px; }
+.filters label { min-width: 140px; }

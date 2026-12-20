@@ -16,6 +16,7 @@ import { PortalBookingSchema } from '../shipments/shipments.schemas';
 import { ShipmentsModule } from '../shipments/shipments.module';
 import { ShipmentsService } from '../shipments/shipments.service';
 import { ci, jsonNameContains } from '../common/db';
+import { customerSection } from '../masters/party-settings';
 
 /**
  * Customer portal API. Every route here is for a login tied to one customer
@@ -95,7 +96,16 @@ export class PortalService {
   }
 
   showForwarding(c: { settings: unknown }) {
-    return !!(c.settings as Record<string, unknown> | null)?.showForwardingNo;
+    return customerSection(c.settings, 'portal').showForwardingNo;
+  }
+
+  /** Portal switches from the customer form (Portal tab). */
+  async features(user: AuthUser) {
+    return customerSection((await this.customer(user)).settings, 'portal');
+  }
+
+  async need(user: AuthUser, k: 'allowBooking' | 'allowPickupRequest' | 'allowSpotRate' | 'showInvoices', what: string) {
+    if (!(await this.features(user))[k]) throw new ForbiddenException(`${what} is not open for your account. Please contact us.`);
   }
 
   async shipment(user: AuthUser, idOrAwb: string) {
@@ -141,9 +151,11 @@ export class PortalController {
     ]);
     const row = o.rows[0];
     const { settings, active, ...customer } = c;
+    const p = customerSection(settings, 'portal');
     return {
       user: { name: u.name, email: u.email },
       customer,
+      features: { allowBooking: p.allowBooking, allowPickupRequest: p.allowPickupRequest, allowSpotRate: p.allowSpotRate, showRates: p.showRates, showInvoices: p.showInvoices },
       account: row ? { balance: row.balance, unbilled: row.unbilled, exposure: row.exposure, overLimit: row.overLimit, ageing: row.ageing } : null,
       last30: Object.fromEntries(byStatus.map((r) => [r.status, r._count])),
       openTickets,
@@ -161,18 +173,23 @@ export class PortalController {
       select: { service: { select: { id: true, code: true, name: true, mode: true } } },
       distinct: ['serviceId'],
     });
-    return contracts.map((c) => c.service).sort((a, b) => a.code.localeCompare(b.code));
+    const allowed = customerSection((await this.portal.customer(u)).settings, 'booking').allowedServiceIds;
+    return contracts.map((c) => c.service).filter((s) => !allowed.length || allowed.includes(s.id)).sort((a, b) => a.code.localeCompare(b.code));
   }
 
   @Post('quote') @RequirePermission('portal:use')
   async quote(@ZodBody(QuoteSchema) b: z.infer<typeof QuoteSchema>, @CurrentUser() u: AuthUser) {
-    const serviceIds = b.serviceId ? [b.serviceId] : (await this.services(u)).map((s) => s.id);
+    const allowed = (await this.services(u)).map((s) => s.id);
+    const serviceIds = b.serviceId ? allowed.filter((x) => x === b.serviceId) : allowed;
     const at = new Date();
+    const showRates = (await this.portal.features(u)).showRates;
     const quotes = await Promise.all(serviceIds.map((serviceId) => this.rates.quoteService({ ...b, customerId: u.customerId!, serviceId, at })));
     return quotes
       .filter((q) => q.sale)
-      .map((q) => { const { contractId, ...sale } = q.sale!; return { serviceId: q.serviceId, serviceCode: q.serviceCode, serviceName: q.serviceName, weights: q.weights, sale }; })
-      .sort((a, b) => a.sale.taxableAmount.toNumber() - b.sale.taxableAmount.toNumber());
+      // With "show rates" off the customer still picks a service, but sees no prices.
+      .map((q) => { const { contractId, ...sale } = q.sale!; return { serviceId: q.serviceId, serviceCode: q.serviceCode, serviceName: q.serviceName, weights: q.weights, sale: showRates ? sale : null, order: sale.taxableAmount.toNumber() }; })
+      .sort((a, b) => a.order - b.order)
+      .map(({ order, ...q }) => q);
   }
 
   @Get('shipments') @RequirePermission('portal:use')
@@ -195,6 +212,7 @@ export class PortalController {
 
   @Post('shipments') @RequirePermission('portal:use')
   async book(@ZodBody(BookSchema) b: z.infer<typeof BookSchema>, @CurrentUser() u: AuthUser) {
+    await this.portal.need(u, 'allowBooking', 'Online booking');
     const s = await this.shipments.create({ ...b, customerId: u.customerId!, paymentMode: 'CREDIT', bookWithCarrier: false } as any, u);
     return this.portal.shipment(u, s.id);
   }
@@ -235,8 +253,9 @@ export class PortalController {
 
   @Post('pickups') @RequirePermission('portal:use')
   async pickup(@ZodBody(PickupSchema) b: z.infer<typeof PickupSchema>, @CurrentUser() u: AuthUser) {
+    await this.portal.need(u, 'allowPickupRequest', 'Pickup request');
     const c = await this.portal.customer(u);
-    const wanted = (c.settings as Record<string, unknown> | null)?.pickupHubId as string | undefined;
+    const wanted = customerSection(c.settings, 'portal').pickupHubId ?? undefined;
     const hub = (wanted && (await this.prisma.hub.findFirst({ where: { id: wanted, active: true } }))) || (await this.prisma.hub.findFirst({ where: { active: true }, orderBy: { code: 'asc' } }));
     if (!hub) throw new BadRequestException('Pickups are not available right now. Please call us.');
     return this.pickups.create({ ...b, customerId: c.id, hubId: hub.id, priority: false }, u);
@@ -246,6 +265,7 @@ export class PortalController {
 
   @Get('invoices') @RequirePermission('portal:use')
   async invoiceList(@CurrentUser() u: AuthUser) {
+    await this.portal.need(u, 'showInvoices', 'Invoices');
     const o = await this.accounts.outstanding(u.customerId!);
     const open = new Map((o.rows[0]?.invoices ?? []).map((i: any) => [i.id, i.outstanding]));
     const list = await this.prisma.invoice.findMany({
@@ -258,6 +278,7 @@ export class PortalController {
 
   @Get('invoices/:id/print') @RequirePermission('portal:use')
   async invoicePrint(@Param('id') id: string, @CurrentUser() u: AuthUser, @Res() res: Response) {
+    await this.portal.need(u, 'showInvoices', 'Invoices');
     const inv = await this.invoices.get(id);
     if (inv.customerId !== u.customerId || inv.status !== 'FINAL') throw new NotFoundException('Invoice not found');
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
@@ -265,7 +286,8 @@ export class PortalController {
   }
 
   @Get('ledger') @RequirePermission('portal:use')
-  ledger(@ZodQuery(LedgerQuery) q: z.infer<typeof LedgerQuery>, @CurrentUser() u: AuthUser) {
+  async ledger(@ZodQuery(LedgerQuery) q: z.infer<typeof LedgerQuery>, @CurrentUser() u: AuthUser) {
+    await this.portal.need(u, 'showInvoices', 'Ledger');
     return this.accounts.ledger(u.customerId!, q);
   }
 

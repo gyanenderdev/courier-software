@@ -3,16 +3,17 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { session, SessionUser } from '@/lib/api';
+import { api, session, SessionUser } from '@/lib/api';
 import { isPortalUser } from '@/lib/portal';
 
-const NAV = [
+/** `need` = switch on the customer form's Portal tab that opens the page. */
+const NAV: { href: string; label: string; need?: string }[] = [
   { href: '/portal', label: 'Dashboard' },
-  { href: '/portal/book', label: 'Book shipment' },
+  { href: '/portal/book', label: 'Book shipment', need: 'allowBooking' },
   { href: '/portal/shipments', label: 'My shipments' },
-  { href: '/portal/pickups', label: 'Pickups' },
-  { href: '/portal/spot-rates', label: 'Spot rates' },
-  { href: '/portal/invoices', label: 'Invoices & ledger' },
+  { href: '/portal/pickups', label: 'Pickups', need: 'allowPickupRequest' },
+  { href: '/portal/spot-rates', label: 'Spot rates', need: 'allowSpotRate' },
+  { href: '/portal/invoices', label: 'Invoices & ledger', need: 'showInvoices' },
   { href: '/portal/reports', label: 'Reports' },
   { href: '/portal/wallet', label: 'Wallet' },
   { href: '/portal/complaints', label: 'Complaints' },
@@ -23,12 +24,16 @@ export default function PortalShell({ children, title }: { children: React.React
   const path = usePathname();
   const router = useRouter();
   const [user, setUser] = useState<SessionUser | null>(null);
+  const [features, setFeatures] = useState<Record<string, boolean> | null>(null);
 
   useEffect(() => {
     const u = session.user();
     if (!u || !session.token()) router.replace('/login');
     else if (!isPortalUser()) router.replace('/');
-    else setUser(u);
+    else {
+      setUser(u);
+      api<any>('/portal/me').then((m) => setFeatures(m.features ?? null)).catch(() => setFeatures(null));
+    }
   }, [router]);
 
   useEffect(() => {
@@ -42,7 +47,7 @@ export default function PortalShell({ children, title }: { children: React.React
     <div className="shell portal">
       <nav className="side">
         <div className="brand">Customer portal</div>
-        {NAV.map((i) => (
+        {NAV.filter((i) => !i.need || !features || features[i.need] !== false).map((i) => (
           <Link key={i.href} href={i.href} className={active(i.href) ? 'on' : ''}>{i.label}</Link>
         ))}
         <div className="who">

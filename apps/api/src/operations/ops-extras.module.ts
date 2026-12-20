@@ -16,6 +16,7 @@ import { D, money } from '../common/money';
 import { nextNumber } from '../common/sequence';
 import { ZodBody, ZodQuery } from '../common/zod';
 import { Prisma } from '../generated/prisma/client';
+import { customerSection } from '../masters/party-settings';
 import { PortalGuard } from '../portal/portal.module';
 import { PrismaService } from '../prisma/prisma.service';
 import { istRange } from '../reports/aggregate';
@@ -172,9 +173,14 @@ export class SpotRatesController {
 @Controller('portal/spot-rates')
 @UseGuards(PortalGuard)
 export class PortalSpotRatesController {
-  constructor(private readonly svc: SpotRateService) {}
+  constructor(private readonly svc: SpotRateService, private readonly prisma: PrismaService) {}
   @Get() @RequirePermission('portal:use') list(@CurrentUser() u: AuthUser) { return this.svc.list({}, u); }
-  @Post() @RequirePermission('portal:use') create(@ZodBody(PortalSpotSchema) b: z.infer<typeof PortalSpotSchema>, @CurrentUser() u: AuthUser) { return this.svc.create({ ...b, customerId: u.customerId! }, u).then((r) => this.svc.view(r, u)); }
+  @Post() @RequirePermission('portal:use')
+  async create(@ZodBody(PortalSpotSchema) b: z.infer<typeof PortalSpotSchema>, @CurrentUser() u: AuthUser) {
+    const c = await this.prisma.customer.findUnique({ where: { id: u.customerId! }, select: { settings: true } });
+    if (!customerSection(c?.settings, 'portal').allowSpotRate) throw new ForbiddenException('Spot rate requests are not open for your account. Please contact us.');
+    return this.svc.view(await this.svc.create({ ...b, customerId: u.customerId! }, u), u);
+  }
   @Post(':id/accept') @RequirePermission('portal:use') async accept(@Param('id') id: string, @CurrentUser() u: AuthUser) { return this.svc.view(await this.svc.decide(id, true, u), u); }
   @Post(':id/reject') @RequirePermission('portal:use') async reject(@Param('id') id: string, @CurrentUser() u: AuthUser) { return this.svc.view(await this.svc.decide(id, false, u), u); }
 }

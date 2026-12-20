@@ -41,9 +41,13 @@ export default function NewBooking() {
   const quote = useAction();
   const save = useAction();
 
-  // Prefill shipper from the customer master.
+  // Prefill shipper and booking defaults (customer form > Booking rules) from the customer master.
   useEffect(() => {
     const c = customers.data?.items.find((x) => x.id === customerId);
+    const b = c?.settings?.booking;
+    if (b?.defaultServiceId) setServiceId((v) => v || b.defaultServiceId);
+    if (b?.defaultPaymentMode) setPaymentMode(b.defaultPaymentMode);
+    if (b?.defaultProductCode) setProductCode((v) => v || b.defaultProductCode);
     if (c) setShipper((s) => ({ ...s, name: s.name || c.contactPerson || c.name, company: c.name, phone: s.phone || c.phone || '', email: s.email || c.email || '', line1: s.line1 || c.address || '', city: s.city || c.city || '', state: s.state || c.state || '', pincode: s.pincode || c.pincode || '', taxId: s.taxId || c.gstin || '' }));
   }, [customerId, customers.data]);
 
@@ -154,7 +158,7 @@ export default function NewBooking() {
             <label>AWB no.<input placeholder="auto" value={awbNo} onChange={(e) => setAwbNo(e.target.value.toUpperCase())} /></label>
             <label>Reference no.<input value={referenceNo} onChange={(e) => setReferenceNo(e.target.value)} /></label>
             <label title="Accepted spot rate: the AWB is billed at that quote">Spot rate no.<input value={spotRequestNo} onChange={(e) => setSpotRequestNo(e.target.value.toUpperCase())} placeholder="SR000001" /></label>
-            <label>Payment<select value={paymentMode} onChange={(e) => setPaymentMode(e.target.value)}><option>CREDIT</option><option>CASH</option><option>TOPAY</option></select></label>
+            <label>Payment<select value={paymentMode} onChange={(e) => setPaymentMode(e.target.value)}><option>CREDIT</option><option>CASH</option><option>TOPAY</option><option>WALLET</option></select></label>
           </div>
         </div>
           <AddressFields title="Shipper" value={shipper} onChange={setShipper} tone="tone-teal" />

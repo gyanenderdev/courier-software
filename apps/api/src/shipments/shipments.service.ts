@@ -15,6 +15,7 @@ import { RatesService, WeightOverride } from '../rates/rates.module';
 import { RateError } from '../rates/rate-engine';
 import { EWAY_LIMIT, pickupSlot } from './validation';
 import { csbFor, exportProblems, itemsTotal, valueNeedsConfirm } from './export-rules';
+import { checkBookingRules } from '../masters/party-settings';
 import { applySalesBilling, salesBaseFromQuote, SalesOverride } from '../rates/sales-billing';
 import { CreateShipmentInput, CreateShipmentSchema, UpdateShipmentInput } from './shipments.schemas';
 import { RuleContext, RulesService } from '../masters/rules';
@@ -285,6 +286,12 @@ export class ShipmentsService {
       actualWeight: Number(priced.data.actualWeight), chargeableWeight: Number(priced.data.chargeableWeight), declaredValue: input.declaredValue, contents: input.contents ?? null, docType: input.docType,
     };
     await this.rules.checkServiceMapping(ruleCtx);
+    checkBookingRules(customer, service, {
+      referenceNo: input.referenceNo, contents: input.contents, docType: input.docType, declaredValue: exp.declared,
+      pieces, actualWeight: Number(priced.data.actualWeight), chargeableWeight: Number(priced.data.chargeableWeight), consigneeLine1: input.consignee.line1,
+    });
+    // Salesman 1 of the customer is the AWB's salesman unless one was picked.
+    if (!header.salesmanId && customer.salesmanId) header.salesmanId = customer.salesmanId;
     const tat = await this.rules.expectedDelivery(ruleCtx);
 
     // Prepaid customers: a normal (credit) booking is paid from the wallet.
