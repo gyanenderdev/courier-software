@@ -23,7 +23,7 @@ import { ShipmentsService } from '../shipments/shipments.service';
  * the Customer role has no other permission.
  */
 @Injectable()
-class PortalGuard implements CanActivate {
+export class PortalGuard implements CanActivate {
   canActivate(ctx: ExecutionContext) {
     const user: AuthUser | undefined = ctx.switchToHttp().getRequest().user;
     if (!user?.customerId) throw new ForbiddenException('Customer portal login required');

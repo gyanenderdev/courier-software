@@ -77,8 +77,9 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
 }
 
 /** Uploads one file as multipart field "file". */
-export async function upload<T = any>(path: string, file: File): Promise<T> {
+export async function upload<T = any>(path: string, file: File, fields: Record<string, string | undefined> = {}): Promise<T> {
   const fd = new FormData();
+  for (const [k, v] of Object.entries(fields)) if (v !== undefined && v !== '') fd.append(k, v);
   fd.append('file', file);
   const res = await raw(path, { method: 'POST', body: fd });
   return res.json();

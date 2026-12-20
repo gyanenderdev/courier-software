@@ -330,6 +330,14 @@ staff with `drs:update` also see "Field app (phone)" in the menu.
 - The customs entry starts from the booking (CSB form, commercial invoice no. / date, LUT or IGST, e-commerce).
 - `GET /shipments/:id/commercial-invoice`: printable commercial / proforma invoice (button on the AWB page).
 
+
+## Phase 17: AWB page tabs (documents, comments, POD, clone)
+
+- **Documents**: upload invoice / packing list / KYC copy / photo / other (PDF, JPG, PNG up to 5 MB, type checked from the file bytes, max 20 per AWB). Each file can be shown to the customer or kept staff only. Uploader (or `awb:delete`) can remove; history keeps who added and removed what.
+- **Comments**: internal notes (staff only) or notes shown to the customer. The customer portal shows shared documents and notes, and the customer can reply.
+- **POD from the office**: `POST /shipments/:id/pod` (`drs:pod_upload`). On an undelivered AWB it needs "mark delivered", takes receiver name and delivery time (not in the future, not before booking) and adds the DELIVERED tracking event. On a delivered AWB it replaces the POD.
+- **Clone with reason** (`POST /shipments/:id/clone`, `awb:create`): new AWB with the same customer, service, addresses, items, export and header details; forwarding / MAWB / e-way bill / commercial invoice numbers are not copied; price is worked out again; credit-limit checks apply. Both AWBs record the reason.
+- **Track** button opens the public tracking page.
 ## Carriers
 
 Every carrier is one class implementing `CarrierAdapter`

@@ -16,7 +16,7 @@ import { RateError } from '../rates/rate-engine';
 import { EWAY_LIMIT, pickupSlot } from './validation';
 import { csbFor, exportProblems, itemsTotal, valueNeedsConfirm } from './export-rules';
 import { applySalesBilling, salesBaseFromQuote, SalesOverride } from '../rates/sales-billing';
-import { CreateShipmentInput, UpdateShipmentInput } from './shipments.schemas';
+import { CreateShipmentInput, CreateShipmentSchema, UpdateShipmentInput } from './shipments.schemas';
 
 type Tx = Prisma.TransactionClient;
 type PriceInput = {
@@ -291,6 +291,64 @@ export class ShipmentsService {
     }
     const full = await this.get(shipment.id, user);
     return carrierError ? { ...full, carrierError } : full;
+  }
+
+  /**
+   * ITD "Clone": a new AWB with the same customer, service, addresses, boxes,
+   * items and export details. Numbers that belong to one shipment only
+   * (forwarding, MAWB, e-way bill, commercial invoice) are not copied, the
+   * price is worked out again from today's contract, and the reason is kept
+   * on both AWBs' history.
+   */
+  async clone(id: string, opts: { reason: string; copyBoxes?: boolean; confirmOverLimit?: boolean }, user: AuthUser) {
+    const src = await this.prisma.shipment.findFirst({ where: { AND: [{ id }, this.hubScope(user)] }, include: { boxes: true, items: true } });
+    if (!src || (user.customerId && src.customerId !== user.customerId)) throw new NotFoundException('Shipment not found');
+    const n = (v: unknown) => (v === null || v === undefined ? undefined : Number(v));
+    const str = (v: string | null) => v ?? undefined;
+    const copyBoxes = opts.copyBoxes ?? true;
+    const parsed = CreateShipmentSchema.safeParse({
+      customerId: src.customerId,
+      serviceId: src.serviceId,
+      hubId: str(src.hubId),
+      docType: src.docType,
+      referenceNo: str(src.referenceNo),
+      shipper: stripNulls(src.shipper),
+      consignee: stripNulls(src.consignee),
+      pieces: copyBoxes ? src.pieces : undefined,
+      // boxes carry the weight; without them the clone keeps the original actual weight
+      actualWeight: copyBoxes && src.boxes.length ? undefined : n(src.actualWeight),
+      consignerWeight: n(src.consignerWeight),
+      addWeight: n(src.addWeight),
+      boxes: copyBoxes ? src.boxes.map((b) => ({ length: n(b.length), breadth: n(b.breadth), height: n(b.height), weight: n(b.weight), count: b.count ?? 1 })) : [],
+      items: src.items.map((i) => stripNulls({ description: i.description, hsCode: i.hsCode, quantity: i.quantity, unitValue: n(i.unitValue), unit: i.unit, weight: n(i.weight), countryOfOrigin: i.countryOfOrigin, igstRate: n(i.igstRate), igstAmount: n(i.igstAmount) })),
+      declaredValue: n(src.declaredValue),
+      currency: src.currency,
+      contents: str(src.contents),
+      paymentMode: src.paymentMode,
+      exportType: str(src.exportType),
+      csbForm: str(src.csbForm),
+      incoterm: str(src.incoterm),
+      exportReason: str(src.exportReason),
+      igstPaid: src.igstPaid ?? undefined,
+      confirmValue: true, // the value was already confirmed on the original
+      companyId: str(src.companyId),
+      salesmanId: str(src.salesmanId),
+      poNumber: str(src.poNumber),
+      projectCode: str(src.projectCode),
+      remarks: str(src.remarks),
+      codAmount: n(src.codAmount),
+      insuredValue: n(src.insuredValue),
+      alertEmails: str(src.alertEmails),
+      confirmOverLimit: opts.confirmOverLimit,
+      bookWithCarrier: false,
+    });
+    if (!parsed.success) throw new BadRequestException(`This AWB cannot be cloned as it is: ${parsed.error.issues.map((i) => `${i.path.join('.')} ${i.message}`).join('; ')}`);
+    const input = parsed.data;
+    const created: any = await this.create(input, user);
+    await this.prisma.shipment.update({ where: { id: created.id }, data: { clonedFromId: src.id, cloneReason: opts.reason } });
+    await audit(this.prisma, user.id, 'shipment', src.id, 'clone', { reason: opts.reason, newAwbNo: created.awbNo });
+    await audit(this.prisma, user.id, 'shipment', created.id, 'cloned_from', { reason: opts.reason, fromAwbNo: src.awbNo });
+    return { ...created, clonedFromId: src.id, cloneReason: opts.reason };
   }
 
   /**
@@ -604,4 +662,10 @@ export class ShipmentsService {
     await audit(this.prisma, user.id, 'shipment', id, 'cancel', { reason });
     return this.get(id, user);
   }
+}
+
+/** JSON address / item copied back into a booking: drop nulls so optional fields stay optional. */
+function stripNulls<T>(o: T): any {
+  if (!o || typeof o !== 'object') return o;
+  return Object.fromEntries(Object.entries(o as Record<string, unknown>).filter(([, v]) => v !== null && v !== undefined));
 }

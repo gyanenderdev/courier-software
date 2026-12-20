@@ -23,7 +23,7 @@ export class StorageService {
     return TYPES.find((t) => t.magic.every((b, i) => buf[i] === b));
   }
 
-  async save(folder: 'pod' | 'kyc', buf: Buffer, allowed: string[] = ['jpg', 'png', 'pdf']): Promise<string> {
+  async save(folder: 'pod' | 'kyc' | 'docs', buf: Buffer, allowed: string[] = ['jpg', 'png', 'pdf']): Promise<string> {
     if (!buf?.length) throw new BadRequestException('Empty file');
     if (buf.length > MAX_UPLOAD_BYTES) throw new BadRequestException('File is larger than 5 MB');
     const type = this.detect(buf);

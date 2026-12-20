@@ -8,6 +8,7 @@ import PurchaseBilling from '@/components/PurchaseBilling';
 import SalesBilling from '@/components/SalesBilling';
 import ShipmentAlerts from '@/components/ShipmentAlerts';
 import WeightPanel from '@/components/WeightPanel';
+import AwbTabs from '@/components/AwbTabs';
 import { Badge, ErrorBox, useAction, useApi } from '@/components/ui';
 import { api, can, fmt, openFile } from '@/lib/api';
 
@@ -28,6 +29,8 @@ function Addr({ a }: { a: any }) {
 const ACTION_LABEL: Record<string, string> = {
   create: 'Booked', update: 'Edited', cancel: 'Cancelled', hold: 'Put on hold', unhold: 'Hold released', inscan: 'In-scanned',
   forwarding_no: 'Forwarding no. set', carrier_book: 'Booked with carrier',
+  clone: 'Cloned to new AWB', cloned_from: 'Cloned', attachment_add: 'Document added', attachment_remove: 'Document removed', pod_upload: 'POD uploaded',
+  sales_billing: 'Sales billing changed',
 };
 
 function History({ id }: { id: string }) {
@@ -119,6 +122,7 @@ function Detail() {
         {can('customs:view') && (s.originCountry === 'IN') !== (s.destCountry === 'IN') && <Link className="button" href={`/customs/${s.awbNo}`}>Customs</Link>}
         {s.forwardingNo && <button onClick={() => act.run(() => openFile(`/shipments/${s.id}/label`))}>Label</button>}
         {s.podPath && <button onClick={() => act.run(() => openFile(`/shipments/${s.id}/pod`))}>POD</button>}
+        <Link className="button" href={`/track/${s.awbNo}`} target="_blank">Track</Link>
         {can('awb:hold') && s.status !== 'CANCELLED' && !s.onHold && !s.invoice && (
           <button disabled={act.busy} onClick={() => {
             const reason = window.prompt('Reason for putting this AWB on hold?');
@@ -159,6 +163,7 @@ function Detail() {
             <div>Hub</div><div>{s.hub?.name ?? '–'}</div>
             <div>Type / payment</div><div>{s.docType} · {s.paymentMode}</div>
             <div>Reference</div><div>{s.referenceNo ?? '–'}</div>
+            {s.clonedFromId && <><div>Cloned from</div><div><Link href={`/shipments/${s.clonedFromId}`}>original AWB</Link>{s.cloneReason ? ` · ${s.cloneReason}` : ''}</div></>}
             {s.poNumber && <><div>PO / project</div><div>{s.poNumber}{s.projectCode ? ` · ${s.projectCode}` : ''}</div></>}
             {s.commercialInvoiceNo && <><div>Commercial invoice</div><div>{s.commercialInvoiceNo}{s.commercialInvoiceDate ? ` · ${fmt.date(s.commercialInvoiceDate)}` : ''}</div></>}
             {s.ewayBillNo && <><div>E-way bill</div><div>{s.ewayBillNo}</div></>}
@@ -238,7 +243,8 @@ function Detail() {
           </form>
         </div>
       )}
-      <History id={s.id} key={`${s.status}-${s.onHold}`} />
+      <AwbTabs s={s} onSaved={(x) => setData(x)} />
+      <History id={s.id} key={`${s.status}-${s.onHold}-${s.podPath}`} />
       {can('notifications:view') && <ShipmentAlerts shipmentId={s.id} />}
       {s.carrierLogs?.length > 0 && (
         <div className="panel">
