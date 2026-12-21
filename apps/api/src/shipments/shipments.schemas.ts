@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { fmtRequired, fmtU, isGstin, pincodeIssue } from '../common/validators';
 import { EWAY_RE, parseEmailList } from './validation';
 import { CSB_FORMS, EXPORT_TYPES, INCOTERMS } from './export-rules';
 import { BoxSchema, WeightOverrideSchema } from '../rates/rates.module';
@@ -15,43 +16,51 @@ export function bookingDateInput(v: unknown, now = new Date()) {
   return new Date(`${v}T${time}+05:30`);
 }
 
-export const AddressSchema = z.object({
+export const AddressFields = z.object({
   name: z.string().trim().min(1).max(120),
   company: z.string().trim().max(120).optional(),
-  phone: z.string().trim().min(5).max(30),
-  email: z.string().trim().email().optional().or(z.literal('')),
+  phone: fmtRequired('phone'),
+  email: z.string().trim().email('Email is not valid').optional().or(z.literal('')),
   // ITD (and most carrier APIs) take address lines up to 60 characters
   line1: z.string().trim().min(1).max(60, 'Address line can be at most 60 characters'),
   line2: z.string().trim().max(60, 'Address line can be at most 60 characters').optional(),
   city: z.string().trim().min(1).max(80),
   state: z.string().trim().max(80).optional(),
   pincode: z.string().trim().max(20).optional(),
-  country: z.string().trim().length(2).transform((s) => s.toUpperCase()),
+  country: fmtRequired('country'),
   taxId: z.string().trim().max(40).optional(),
   // ITD shipper / consignee extras
   line3: z.string().trim().max(60, 'Address line can be at most 60 characters').optional(),
   houseNumber: z.string().trim().max(20).optional(),
   dialCode: z.string().trim().max(6).optional(),
-  phone2: z.string().trim().max(30).optional(),
-  whatsapp: z.string().trim().max(30).optional(),
+  phone2: fmtU('phone'),
+  whatsapp: fmtU('phone'),
   dob: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   partyType: z.enum(['INDIVIDUAL', 'BUSINESS', 'GOVERNMENT']).optional(),
   gstinType: z.string().trim().max(30).optional(),
   taxId2Type: z.string().trim().max(30).optional(),
   taxId2: z.string().trim().max(40).optional(),
-  iec: z.string().trim().max(20).optional(),
+  iec: fmtU('iec'),
   eori: z.string().trim().max(20).optional(),
   vatNo: z.string().trim().max(30).optional(),
 });
+/** Shipper / consignee: pincode is 6 digits in India; an Indian 15-character tax id must be a real GSTIN. */
+export const addressRefine = (a: { country: string; pincode?: string; taxId?: string }, ctx: z.RefinementCtx) => {
+  const pin = pincodeIssue(a.country, a.pincode);
+  if (pin) ctx.addIssue({ code: 'custom', path: ['pincode'], message: pin });
+  const tax = a.taxId?.replace(/\s/g, '').toUpperCase();
+  if (a.country === 'IN' && tax && tax.length === 15 && !isGstin(tax)) ctx.addIssue({ code: 'custom', path: ['taxId'], message: 'GSTIN is not valid (check the last character)' });
+};
+export const AddressSchema = AddressFields.superRefine(addressRefine);
 
 export const ItemSchema = z.object({
   description: z.string().trim().min(1).max(200),
-  hsCode: z.string().trim().max(20).optional(),
+  hsCode: fmtU('hsCode'),
   quantity: z.coerce.number().int().positive().default(1),
   unitValue: z.coerce.number().min(0).default(0),
   unit: z.string().trim().max(10).default('PCS'),
   weight: z.coerce.number().min(0).max(100_000).optional(),
-  countryOfOrigin: z.string().trim().length(2).transform((x) => x.toUpperCase()).optional(),
+  countryOfOrigin: fmtU('country'),
   igstRate: z.coerce.number().min(0).max(28).optional(),
   igstAmount: z.coerce.number().min(0).optional(),
   // ITD free-form invoice line extras

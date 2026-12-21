@@ -7,6 +7,7 @@ import { BadRequestException, Body, Controller, Get, Injectable, Module, NotFoun
 import { z } from 'zod';
 import { AuthUser, CurrentUser, RequirePermission } from '../auth/decorators';
 import { auditChange } from '../common/audit';
+import { fieldErrors, formatIssues } from '../common/validators';
 import { ZodBody } from '../common/zod';
 import { PrismaService } from '../prisma/prisma.service';
 import { CUSTOMER_SWITCHES, SERVICE_SWITCHES, Switch, VENDOR_SWITCHES } from './itd-switches';
@@ -349,6 +350,8 @@ export class CustomerSettingsController {
     const parsed = CUSTOMER_SECTIONS[section as CustomerSection].safeParse(raw);
     if (!parsed.success) throw new BadRequestException({ message: 'Validation failed', errors: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })) });
     const b = parsed.data as Record<string, any>;
+    const bad = section === 'profile' ? formatIssues(b, { bankIfsc: 'ifsc', phone2: 'phone' }) : [];
+    if (bad.length) throw fieldErrors(bad);
     if (section === 'profile') await this.svc.checkIds({ users: [b.salesman2Id, b.salesman3Id, b.csPersonId, b.billingPersonId] });
     if (section === 'booking') await this.svc.checkIds({ services: [...b.allowedServiceIds, b.defaultServiceId] });
     if (section === 'portal') await this.svc.checkIds({ hubs: [b.pickupHubId] });
@@ -418,6 +421,8 @@ export class VendorSettingsController {
   }
   @Put(':id/settings') @RequirePermission('vendors:update')
   async put(@Param('id') id: string, @ZodBody(VendorSettingsSchema) b: z.infer<typeof VendorSettingsSchema>, @CurrentUser() u: AuthUser, @Body() raw?: Record<string, unknown>) {
+    const bad = formatIssues(b as Record<string, unknown>, { gstNo: 'gstin', bankIfsc: 'ifsc', phone: 'phone' });
+    if (bad.length) throw fieldErrors(bad);
     const old = await this.get(id);
     if (!raw || !('switches' in raw)) b.switches = old.switches;
     await this.svc.checkIds({ hubs: [b.destinationHubId] });

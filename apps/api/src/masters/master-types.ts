@@ -28,6 +28,8 @@ export interface MasterField {
   list?: boolean;
   /** Short help shown under the input. */
   hint?: string;
+  /** Format rule from common/validators (set automatically from the key below). */
+  format?: string;
 }
 
 export interface MasterType {
@@ -286,6 +288,15 @@ export const MASTER_TYPES: MasterType[] = [
     ],
   },
 ];
+
+/** Fields that always follow a format rule, by key. Country lists must hold ISO codes. */
+const FORMAT_BY_KEY: Record<string, string> = {
+  phone: 'phone', mobile: 'phone', gstin: 'gstin', gstNo: 'gstin', pan: 'pan', ifsc: 'ifsc', bankIfsc: 'ifsc', iec: 'iec', hsCode: 'hsCode', pincode: 'pincodeAny',
+  country: 'country', gstStateCode: 'stateCode', destCountries: 'country', originCountries: 'country', countries: 'country',
+};
+for (const m of MASTER_TYPES) for (const f of m.fields) if (!f.format && FORMAT_BY_KEY[f.key] && (f.kind === 'text' || f.kind === 'list')) f.format = FORMAT_BY_KEY[f.key];
+// The country master's own code must be an ISO code too
+export const CODE_FORMAT: Record<string, string> = { country: 'country' };
 
 export const masterType = (type: string) => MASTER_TYPES.find((m) => m.type === type);
 

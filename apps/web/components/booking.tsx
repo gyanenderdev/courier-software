@@ -40,8 +40,9 @@ export function AddressFields({ title, value, onChange, tone, customerId, kind, 
       onChange({ ...value, city: value.city || p.city || '', state: value.state || p.state || '' });
     } catch { setPin(null); }
   }
+  const sec = /shipper|from/i.test(title) ? 'shipper' : 'consignee';
   const f = (k: keyof Addr, label: string, props: Record<string, unknown> = {}) => (
-    <label>{label}<input value={value[k] ?? ''} onChange={(e) => onChange({ ...value, [k]: k === 'country' ? e.target.value.toUpperCase() : e.target.value })} {...props} /></label>
+    <label>{label}<input name={`${sec}.${k}`} value={value[k] ?? ''} onChange={(e) => onChange({ ...value, [k]: k === 'country' ? e.target.value.toUpperCase() : e.target.value })} {...props} /></label>
   );
   return (
     <div className={tone ? `panel sec ${tone}` : 'panel'}>
@@ -63,13 +64,13 @@ export function AddressFields({ title, value, onChange, tone, customerId, kind, 
         {f('email', 'Email', { type: 'email' })}
         <div className="span2">{f('line1', 'Address line 1 *', { required: true, maxLength: 60 })}</div>
         <div className="span2">{f('line2', 'Address line 2', { maxLength: 60 })}</div>
-        <label>Pincode / ZIP<input value={value.pincode} onChange={(e) => { onChange({ ...value, pincode: e.target.value }); setPin(null); }} onBlur={lookupPin} />
+        <label>Pincode / ZIP<input name={`${sec}.pincode`} data-rule={value.country === 'IN' ? 'pincodeIN' : 'pincodeAny'} value={value.pincode} onChange={(e) => { onChange({ ...value, pincode: e.target.value }); setPin(null); }} onBlur={lookupPin} />
           {pin?.found && <small className={pin.oda ? 'neg' : 'muted'}>{pin.oda ? 'ODA pincode' : 'Serviceable'}{pin.hubCode ? ` · hub ${pin.hubCode}` : ''}</small>}
         </label>
         {f('city', 'City *', { required: true })}
         {f('state', 'State')}
         {f('country', 'Country *', { required: true, maxLength: 2, minLength: 2, placeholder: '2-letter code', title: '2-letter country code, e.g. AU, US, GB' })}
-        <div className="span2">{f('taxId', 'GSTIN / KYC / VAT no.')}</div>
+        <div className="span2">{f('taxId', 'GSTIN / KYC / VAT no.', { 'data-rule': value.country === 'IN' && value.taxId.trim().length === 15 ? 'gstin' : 'none' })}</div>
         <details className="addr-more span2">
           <summary>More details (ITD)</summary>
           <div className="addr-grid dense-grid">

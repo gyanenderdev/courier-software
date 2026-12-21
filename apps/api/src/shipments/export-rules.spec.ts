@@ -4,7 +4,7 @@ import { csbFor, exportProblems, ExportCheckInput, itemsTotal, valueNeedsConfirm
 const base: ExportCheckInput = {
   originCountry: 'IN', destCountry: 'GB', docType: 'NDOX', exportType: 'COMMERCIAL', pieces: 1, igstPaid: false,
   items: [{ description: 'Cotton shirts', hsCode: '62052000', quantity: 10, unitValue: 400 }],
-  customer: { iec: 'ABCDE1234F', adCode: '0510005', lutNo: 'AD0704', lutValidTill: new Date('2027-03-31'), gstin: '07ABCDE1234F1Z5' },
+  customer: { iec: 'ABCDE1234F', adCode: '0510005', lutNo: 'AD0704', lutValidTill: new Date('2027-03-31'), gstin: '07ABCDE1234F1Z2' },
   today: '2026-12-20',
 };
 

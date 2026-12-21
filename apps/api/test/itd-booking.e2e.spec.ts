@@ -101,7 +101,7 @@ describe('ITD booking form extras (e2e)', () => {
     // ... until the AWB carries them
     const ok = await book({
       exportType: 'COMMERCIAL', csbForm: 'CSB_V', items,
-      bookingExtra: { csbv: { iec: 'ABCDE12345', gstin: '07ABCDE1234F1Z5', bankAdCode: '0510001', bankAccount: '123456', bankIfsc: 'HDFC0001234', lutNo: 'AD070000001', lutTill: '2099-03-31', isEcommerce: false } },
+      bookingExtra: { csbv: { iec: 'ABCDE12345', gstin: '07ABCDE1234F1Z2', bankAdCode: '0510001', bankAccount: '123456', bankIfsc: 'HDFC0001234', lutNo: 'AD070000001', lutTill: '2099-03-31', isEcommerce: false } },
     });
     expect(ok.status, JSON.stringify(ok.body)).toBe(201);
     expect(ok.body.csbForm).toBe('CSB_V');

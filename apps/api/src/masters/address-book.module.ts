@@ -7,24 +7,25 @@ import { audit } from '../common/audit';
 import { csvObjects } from '../common/csv';
 import { ZodBody, ZodQuery, patchOf } from '../common/zod';
 import { PrismaService } from '../prisma/prisma.service';
-import { AddressSchema } from '../shipments/shipments.schemas';
+import { fmtRequired, pincodeIssue } from '../common/validators';
+import { AddressFields, addressRefine } from '../shipments/shipments.schemas';
 import { customerExposure } from '../accounts/accounts.module';
 import { billingSettings } from '../billing/billing';
 import { checkKyc, KYC_TYPES } from '../shipments/validation';
 import { MAX_UPLOAD_BYTES, StorageService } from '../storage/storage.service';
 import { ci } from '../common/db';
 
-const EntrySchema = AddressSchema.extend({
+const EntrySchema = AddressFields.extend({
   kind: z.enum(['SHIPPER', 'CONSIGNEE']),
   code: z.string().trim().min(1).max(20).transform((s) => s.toUpperCase()),
   kycType: z.enum(KYC_TYPES).nullish(),
   kycNumber: z.string().trim().max(40).nullish(),
-});
+}).superRefine(addressRefine);
 type Entry = z.infer<typeof EntrySchema>;
 const SearchQuery = z.object({ kind: z.enum(['SHIPPER', 'CONSIGNEE']).optional(), q: z.string().trim().max(60).optional() });
 
 const PincodeSchema = z.object({
-  country: z.string().trim().length(2).default('IN').transform((s) => s.toUpperCase()),
+  country: z.preprocess((v) => (v === undefined || v === '' ? 'IN' : v), fmtRequired('country')),
   pincode: z.string().trim().min(3).max(12).transform((s) => s.toUpperCase()),
   city: z.string().trim().min(1).max(80),
   state: z.string().trim().max(80).nullish(),
@@ -37,6 +38,9 @@ const PincodeSchema = z.object({
   brandingDelivery: z.boolean().default(false),
   zoneCodes: z.string().trim().max(200).nullish(),
   active: z.boolean().default(true),
+}).superRefine((p, ctx) => {
+  const issue = pincodeIssue(p.country, p.pincode);
+  if (issue) ctx.addIssue({ code: 'custom', path: ['pincode'], message: issue });
 });
 const yes = (v?: string) => /^(1|y|yes|true)$/i.test((v ?? '').trim());
 

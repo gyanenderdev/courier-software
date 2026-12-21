@@ -27,7 +27,7 @@ export default function FieldHome() {
         {w.canDeliver && <button className={`f-tile ${active === 'deliveries' ? 'on' : ''}`} onClick={() => setTab('deliveries')}><b>{s.deliveriesOpen}</b><span>deliveries left</span><small>{s.delivered} delivered · {s.undelivered} not</small></button>}
       </div>
       <Link href="/field/day" className="f-daylink">
-        <span><b>Aaj ka hisaab</b><small>Day report · cash hand-over</small></span>
+        <span><b>Today's summary</b><small>Day report · cash hand-over</small></span>
         <span className="amt">{inr(Number(w.summary?.cashInHand ?? 0) + queuedCash().filter((c) => c.mode === 'CASH').reduce((a, c) => a + Number(c.amount), 0))}<small>cash in hand</small></span>
       </Link>
 

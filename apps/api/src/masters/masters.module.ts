@@ -6,23 +6,25 @@ import { ZodBody, ZodQuery, patchOf } from '../common/zod';
 import { PageQuery, pageArgs } from '../common/pagination';
 import { PrismaService } from '../prisma/prisma.service';
 import { ci } from '../common/db';
+import { fieldErrors, fmt, fmtRequired, pincodeIssue } from '../common/validators';
 
 const code = z.string().trim().min(1).max(40).transform((s) => s.toUpperCase());
 const opt = z.string().trim().max(500).optional().nullable();
-const country = z.string().trim().length(2).transform((s) => s.toUpperCase());
+const country = fmtRequired('country');
+const email = z.string().trim().email('Email is not valid').optional().nullable().or(z.literal('').transform(() => null));
 const ListQuery = PageQuery.extend({ q: z.string().optional(), active: z.enum(['true', 'false']).optional() });
 type ListQ = z.infer<typeof ListQuery>;
 const CustomerListQuery = ListQuery.extend({ customerType: z.string().optional(), salesmanId: z.string().optional(), parentCustomerId: z.string().optional(), originHubId: z.string().optional(), accountCode: z.string().optional() });
 
 const CompanySchema = z.object({
-  code, name: z.string().min(1), gstin: opt, pan: opt, address: opt, state: z.string().min(1), stateCode: opt,
-  bankName: opt, bankAccNo: opt, bankIfsc: opt, email: z.string().email().optional().nullable(), phone: opt, website: opt,
-  city: opt, pincode: opt, cin: opt, sacCode: opt, active: z.boolean().optional(),
+  code, name: z.string().min(1), gstin: fmt('gstin'), pan: fmt('pan'), address: opt, state: z.string().min(1), stateCode: fmt('stateCode'),
+  bankName: opt, bankAccNo: z.string().trim().regex(/^[0-9A-Z]{6,20}$/i, 'Bank account no. must be 6 to 20 letters/digits').optional().nullable().or(z.literal('').transform(() => null)), bankIfsc: fmt('ifsc'), email, phone: fmt('phone'), website: opt,
+  city: opt, pincode: fmt('pincodeIN'), cin: fmt('cin'), sacCode: z.string().trim().regex(/^\d{4,8}$/, 'SAC code must be 4 to 8 digits').optional().nullable().or(z.literal('').transform(() => null)), active: z.boolean().optional(),
 });
 const HubSchema = z.object({
   code, name: z.string().min(1), city: opt, country: country.optional(), active: z.boolean().optional(),
-  type: z.enum(['ORIGIN', 'TRANSIT', 'DESTINATION', 'BRANCH', 'FRANCHISE']).optional().nullable(), contractHead: opt, phone: opt,
-  email: z.string().email().optional().nullable(), address: opt, state: opt, stateCode: opt, airportCode: opt, airportName: opt,
+  type: z.enum(['ORIGIN', 'TRANSIT', 'DESTINATION', 'BRANCH', 'FRANCHISE']).optional().nullable(), contractHead: opt, phone: fmt('phone'),
+  email, address: opt, state: opt, stateCode: fmt('stateCode'), airportCode: opt, airportName: opt,
   trackingName: opt, isDestination: z.boolean().optional(), companyId: z.string().optional().nullable(),
   cashAwbRange: z.string().regex(/^\d+-\d+$/, 'Use from-to, e.g. 1000-1999').optional().nullable().or(z.literal('').transform(() => null)),
   otherAwbRange: z.string().regex(/^\d+-\d+$/, 'Use from-to, e.g. 1000-1999').optional().nullable().or(z.literal('').transform(() => null)),
@@ -32,8 +34,9 @@ const SeriesSchema = z.object({
   nextNo: z.number().int().min(1).optional(), width: z.number().int().min(1).max(10).optional(), active: z.boolean().optional(),
 });
 const CustomerSchema = z.object({
-  code, name: z.string().min(1), contactPerson: opt, email: z.string().email().optional().nullable(), phone: opt,
-  address: opt, city: opt, state: opt, pincode: opt, country: country.optional(), gstin: opt, pan: opt, iec: opt, adCode: opt, lutNo: opt,
+  code, name: z.string().min(1), contactPerson: opt, email, phone: fmt('phone'),
+  address: opt, city: opt, state: opt, pincode: opt, country: country.optional(), gstin: fmt('gstin'), pan: fmt('pan'), iec: fmt('iec'),
+  adCode: z.string().trim().regex(/^\d{7,14}$/, 'AD code must be 7 to 14 digits').optional().nullable().or(z.literal('').transform(() => null)), lutNo: opt,
   lutValidTill: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish().transform((v) => (v ? new Date(`${v}T00:00:00Z`) : v)),
   creditLimit: z.coerce.number().min(0).optional(), settings: z.record(z.string(), z.unknown()).optional(),
   billingCompanyId: z.string().optional().nullable(), active: z.boolean().optional(),
@@ -148,12 +151,19 @@ export class CustomersController {
   }
   @Post() @RequirePermission('customers:create')
   async create(@ZodBody(CustomerSchema) b: z.infer<typeof CustomerSchema>, @CurrentUser() u: AuthUser) {
+    const pin = pincodeIssue(b.country ?? 'IN', b.pincode);
+    if (pin) throw fieldErrors([{ path: 'pincode', message: pin }]);
     const c = await this.prisma.customer.create({ data: b as any });
     await created(this.prisma, u, 'customer', c);
     return c;
   }
   @Patch(':id') @RequirePermission('customers:update')
   async update(@Param('id') id: string, @ZodBody(patchOf(CustomerSchema)) b: any, @CurrentUser() u: AuthUser) {
+    if (b.pincode || b.country) {
+      const cur = await this.prisma.customer.findUnique({ where: { id }, select: { country: true, pincode: true } });
+      const pin = pincodeIssue(b.country ?? cur?.country ?? 'IN', b.pincode ?? cur?.pincode);
+      if (pin) throw fieldErrors([{ path: 'pincode', message: pin }]);
+    }
     return trackedUpdate(this.prisma, u, 'customer', id, () => this.prisma.customer.findUnique({ where: { id } }), () => this.prisma.customer.update({ where: { id }, data: b }), b);
   }
 }

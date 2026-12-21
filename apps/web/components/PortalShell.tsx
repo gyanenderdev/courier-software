@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import FieldRules from '@/components/FieldRules';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { api, session, SessionUser } from '@/lib/api';
@@ -62,6 +63,7 @@ export default function PortalShell({ children, title }: { children: React.React
         </div>
       </nav>
       <main className="main">{children}</main>
+      <FieldRules />
     </div>
   );
 }

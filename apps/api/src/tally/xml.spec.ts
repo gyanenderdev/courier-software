@@ -54,11 +54,11 @@ describe('Tally vouchers', () => {
   });
 
   it('writes party masters and fills settings defaults', () => {
-    const x = mastersXml('', [{ name: 'Demo', group: 'Sundry Debtors', gstin: '07ABCDE1234F1Z5', state: 'Delhi' }, { name: 'HPL', group: 'Sundry Creditors' }]);
+    const x = mastersXml('', [{ name: 'Demo', group: 'Sundry Debtors', gstin: '07ABCDE1234F1Z2', state: 'Delhi' }, { name: 'HPL', group: 'Sundry Creditors' }]);
     expect(x).toContain('<REPORTNAME>All Masters</REPORTNAME>');
     expect(x).not.toContain('SVCURRENTCOMPANY');
     expect(x).toContain('<PARENT>Sundry Debtors</PARENT>');
-    expect(x).toContain('<PARTYGSTIN>07ABCDE1234F1Z5</PARTYGSTIN>');
+    expect(x).toContain('<PARTYGSTIN>07ABCDE1234F1Z2</PARTYGSTIN>');
     const s = withDefaults({ salesLedger: 'Freight Income', bankLedgers: { NEFT: 'HDFC' }, cgstLedger: '' });
     expect([s.salesLedger, s.cgstLedger, s.bankLedgers.NEFT, s.bankLedgers.CASH]).toEqual(['Freight Income', 'Output CGST', 'HDFC', 'Cash']);
   });

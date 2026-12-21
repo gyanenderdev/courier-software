@@ -55,7 +55,7 @@ run('export booking (e2e)', () => {
     expect(r.status).toBe(400);
     expect(r.body.message).toMatch(/IEC/);
     expect(r.body.message).toMatch(/LUT/);
-    await h.api('patch', `/customers/${ids.customer}`).send({ iec: 'ABCDE1234F', adCode: '0510005', gstin: '07ABCDE1234F1Z5', lutNo: 'AD070426000001X', lutValidTill: '2099-03-31' });
+    await h.api('patch', `/customers/${ids.customer}`).send({ iec: 'ABCDE1234F', adCode: '0510005', gstin: '07ABCDE1234F1Z2', lutNo: 'AD070426000001X', lutValidTill: '2099-03-31' });
     expect((await book({ exportType: 'COMMERCIAL', items: [{ ...item, hsCode: '6205' }] })).body.message).toMatch(/8-digit HS/);
     const ok = await book({ exportType: 'COMMERCIAL', incoterm: 'DAP', exportReason: 'Sale', commercialInvoiceNo: 'EXP/1', items: [item] });
     expect(ok.status, JSON.stringify(ok.body)).toBe(201);

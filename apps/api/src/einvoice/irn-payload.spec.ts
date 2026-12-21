@@ -5,8 +5,8 @@ const doc = (o: Partial<EInvoiceDoc> = {}): EInvoiceDoc => ({
   docType: 'INV',
   docNo: 'HQ/26/00012',
   docDate: new Date('2026-12-20T05:00:00Z'),
-  seller: { gstin: '07AAACC1234D1Z5', name: 'Committed Cargo Care Ltd', address: 'Mahipalpur, New Delhi', city: 'New Delhi', pincode: '110037' },
-  buyer: { gstin: '27ABCDE1234F1Z5', name: 'Demo Exports', address: 'Andheri East', city: 'Mumbai', pincode: '400069', country: 'IN' },
+  seller: { gstin: '07AAACC1234D1ZE', name: 'Committed Cargo Care Ltd', address: 'Mahipalpur, New Delhi', city: 'New Delhi', pincode: '110037' },
+  buyer: { gstin: '27ABCDE1234F1Z0', name: 'Demo Exports', address: 'Andheri East', city: 'Mumbai', pincode: '400069', country: 'IN' },
   grossAmount: 1100,
   discount: 100,
   taxableAmount: 1000,
@@ -24,8 +24,8 @@ describe('e-invoice payload', () => {
     const p = buildIrnPayload(doc());
     expect(p.TranDtls).toEqual({ TaxSch: 'GST', SupTyp: 'B2B', RegRev: 'N', IgstOnIntra: 'N' });
     expect(p.DocDtls).toEqual({ Typ: 'INV', No: 'HQ/26/00012', Dt: '20/12/2026' });
-    expect(p.SellerDtls).toMatchObject({ Gstin: '07AAACC1234D1Z5', Pin: 110037, Stcd: '07' });
-    expect(p.BuyerDtls).toMatchObject({ Gstin: '27ABCDE1234F1Z5', Pos: '27', Stcd: '27', Pin: 400069 });
+    expect(p.SellerDtls).toMatchObject({ Gstin: '07AAACC1234D1ZE', Pin: 110037, Stcd: '07' });
+    expect(p.BuyerDtls).toMatchObject({ Gstin: '27ABCDE1234F1Z0', Pos: '27', Stcd: '27', Pin: 400069 });
     expect(p.ItemList[0]).toMatchObject({ IsServc: 'Y', HsnCd: '996812', TotAmt: 1100, Discount: 100, AssAmt: 1000, GstRt: 18, IgstAmt: 180, TotItemVal: 1180 });
     expect(p.ValDtls).toEqual({ AssVal: 1000, CgstVal: 0, SgstVal: 0, IgstVal: 180, OthChrg: 50, RndOffAmt: 0, TotInvVal: 1230 });
     expect(payloadProblems(doc())).toEqual([]);
@@ -49,7 +49,7 @@ describe('e-invoice payload', () => {
     expect(bad.join(' | ')).toMatch(/does not match/);
     expect(bad.join(' | ')).toMatch(/either IGST or CGST/);
     expect(payloadProblems(doc({ docType: 'CRN' }))).toContain('A credit / debit note must refer to its original invoice');
-    expect(payloadProblems(doc({ buyer: { ...doc().buyer, gstin: '07AAACC1234D1Z5' } }))).toContain('Customer GSTIN is the same as the company GSTIN');
+    expect(payloadProblems(doc({ buyer: { ...doc().buyer, gstin: '07AAACC1234D1ZE' } }))).toContain('Customer GSTIN is the same as the company GSTIN');
   });
 
   it('notes carry the original invoice', () => {
@@ -62,9 +62,9 @@ describe('e-invoice payload', () => {
     expect(irpDate(new Date('2026-03-31T20:00:00Z'))).toBe('01/04/2026'); // already 1 April in India
     expect(financialYear(new Date('2026-03-31T10:00:00Z'))).toBe('2025-26');
     expect(financialYear(new Date('2026-04-01T10:00:00Z'))).toBe('2026-27');
-    const h = irnHash('07AAACC1234D1Z5', 'INV', 'hq/26/1', new Date('2026-12-20'));
+    const h = irnHash('07AAACC1234D1ZE', 'INV', 'hq/26/1', new Date('2026-12-20'));
     expect(h).toMatch(/^[0-9a-f]{64}$/);
-    expect(h).toBe(irnHash('07AAACC1234D1Z5', 'INV', 'HQ/26/1', new Date('2026-12-21')));
+    expect(h).toBe(irnHash('07AAACC1234D1ZE', 'INV', 'HQ/26/1', new Date('2026-12-21')));
     const ack = new Date('2026-12-20T10:00:00Z');
     expect(canCancelIrn(ack, new Date('2026-12-21T09:59:00Z'))).toBe(true);
     expect(canCancelIrn(ack, new Date('2026-12-21T10:01:00Z'))).toBe(false);

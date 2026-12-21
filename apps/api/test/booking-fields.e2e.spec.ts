@@ -77,7 +77,7 @@ run('booking fields and checks (e2e)', () => {
   });
 
   it('pincode master: lookup, CSV import, ODA flag and not serviceable', async () => {
-    const imp = await h.api('post', '/pincodes/import').send({ csv: 'pincode,city,state,hub,oda,serviceable\n400001,Mumbai,Maharashtra,BOM,no,yes\n2000,Sydney,NSW,,yes,yes\nbad,,,,,' });
+    const imp = await h.api('post', '/pincodes/import').send({ csv: 'pincode,city,state,hub,oda,serviceable,country\n400001,Mumbai,Maharashtra,BOM,no,yes,IN\n2000,Sydney,NSW,,yes,yes,AU\nbad,,,,,,' });
     expect(imp.status).toBe(201);
     expect(imp.body).toMatchObject({ rows: 3, saved: 2 });
     await h.api('put', '/pincodes').send({ country: 'AU', pincode: '2000', city: 'Sydney', state: 'NSW', oda: true });

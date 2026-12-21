@@ -37,7 +37,9 @@ export function csvObjects(text: string): Record<string, string>[] {
   const [header, ...rows] = parseCsv(text);
   if (!header) return [];
   const keys = header.map((h) => h.trim().toLowerCase());
-  return rows.map((r) => Object.fromEntries(keys.map((k, i) => [k, (r[i] ?? '').trim()])));
+  // csvCell() writes "'+61..." so spreadsheets don't read it as a formula; take that guard off again
+  const unguard = (v: string) => (/^'[=+\-@]/.test(v) ? v.slice(1) : v);
+  return rows.map((r) => Object.fromEntries(keys.map((k, i) => [k, unguard((r[i] ?? '').trim())])));
 }
 
 export const csvCell = (v: unknown) => {

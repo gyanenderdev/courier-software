@@ -63,7 +63,7 @@ export default function FieldDay() {
 
   const s = day?.summary;
   return (
-    <FieldShell title="Aaj ka hisaab" back="/field">
+    <FieldShell title="Today's summary" back="/field">
       <div className="f-row" style={{ marginBottom: 10 }}>
         <input type="date" value={date} max={todayIST()} onChange={(e) => e.target.value && setDate(e.target.value)} aria-label="Day" />
         {!today && <button className="f-link" onClick={() => setDate(todayIST())}>Today</button>}

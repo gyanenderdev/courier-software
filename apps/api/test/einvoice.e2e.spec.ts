@@ -63,7 +63,7 @@ run('GST e-invoicing (e2e)', () => {
   });
 
   it('generates the IRN, prints the QR and blocks cancelling the invoice while the IRN is live', async () => {
-    await h.api('patch', `/customers/${ids.customer}`).send({ gstin: '27ABCDE1234F1Z5', state: 'Maharashtra', address: 'Andheri East', city: 'Mumbai', pincode: '400069' });
+    await h.api('patch', `/customers/${ids.customer}`).send({ gstin: '27ABCDE1234F1Z0', state: 'Maharashtra', address: 'Andheri East', city: 'Mumbai', pincode: '400069' });
     const inv = await invoice();
     expect(Number(inv.igst)).toBeGreaterThan(0);
     const before = await h.api('get', `/einvoice/invoice/${inv.id}`);
@@ -79,7 +79,7 @@ run('GST e-invoicing (e2e)', () => {
     expect((await h.api('post', `/einvoice/invoice/${inv.id}/generate`)).body.message).toMatch(/already generated/);
 
     const row = await prisma.eInvoice.findUnique({ where: { invoiceId: inv.id } });
-    expect(row!.payload).toMatchObject({ TranDtls: { SupTyp: 'B2B' }, DocDtls: { Typ: 'INV', No: inv.invoiceNo }, BuyerDtls: { Gstin: '27ABCDE1234F1Z5', Pos: '27' }, SellerDtls: { Stcd: '07', Pin: 110037 } });
+    expect(row!.payload).toMatchObject({ TranDtls: { SupTyp: 'B2B' }, DocDtls: { Typ: 'INV', No: inv.invoiceNo }, BuyerDtls: { Gstin: '27ABCDE1234F1Z0', Pos: '27' }, SellerDtls: { Stcd: '07', Pin: 110037 } });
 
     const print = await h.api('get', `/invoices/${inv.id}/print`);
     expect(print.text).toContain(g.body.einvoice.irn);
