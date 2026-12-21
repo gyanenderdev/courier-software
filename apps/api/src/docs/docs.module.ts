@@ -9,6 +9,8 @@ import { swOn } from '../notifications/switch-map';
 import { PrismaService } from '../prisma/prisma.service';
 import { ReportBuilderModule, ReportBuilderService } from '../reports/report-builder';
 import { awbLabelHtml } from '../shipments/awb-label';
+import { EInvoiceModule, EInvoiceService } from '../einvoice/einvoice.module';
+import { invoiceHtml, InvoicesModule, InvoicesService } from '../invoices/invoices.module';
 import { StorageModule, StorageService } from '../storage/storage.service';
 
 const csv = (res: Response, name: string, lines: unknown[][]) => {
@@ -23,7 +25,13 @@ const csv = (res: Response, name: string, lines: unknown[][]) => {
  */
 @Controller('docs')
 export class DocsController {
-  constructor(private readonly prisma: PrismaService, private readonly storage: StorageService, private readonly reports: ReportBuilderService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly storage: StorageService,
+    private readonly reports: ReportBuilderService,
+    private readonly invoices: InvoicesService,
+    private readonly einvoice: EInvoiceService,
+  ) {}
 
   @Public()
   @Get(':token')
@@ -56,6 +64,13 @@ export class DocsController {
       res.setHeader('Content-Disposition', `inline; filename="POD-${s.awbNo}"`);
       return res.send(f.data);
     }
+    if (ref.k === 'invoice') {
+      const inv = await this.invoices.get(ref.i).catch(() => null);
+      if (!inv || (inv as { status?: string }).status === 'CANCELLED') throw new NotFoundException('Invoice not found');
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:");
+      return res.send(invoiceHtml(inv, await this.einvoice.printBlock('invoice', inv.id)));
+    }
     if (ref.k === 'ledger') {
       const c = await this.prisma.customer.findUnique({ where: { id: ref.i }, select: { code: true } });
       if (!c) throw new NotFoundException('Customer not found');
@@ -74,5 +89,5 @@ export class DocsController {
   }
 }
 
-@Module({ imports: [ReportBuilderModule, StorageModule], controllers: [DocsController] })
+@Module({ imports: [ReportBuilderModule, StorageModule, InvoicesModule, EInvoiceModule], controllers: [DocsController] })
 export class DocsModule {}

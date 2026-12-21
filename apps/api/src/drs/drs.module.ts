@@ -7,6 +7,7 @@ import { hasPermission } from '../auth/permissions';
 import { audit } from '../common/audit';
 import { randomInt } from 'node:crypto';
 import { swOn } from '../notifications/switch-map';
+import { switchOn } from '../masters/party-settings';
 import { assertHub, onlyOwn, yymmdd } from '../common/scope';
 import { nextNumber } from '../common/sequence';
 import { ZodBody, ZodQuery } from '../common/zod';
@@ -16,7 +17,7 @@ import { MAX_UPLOAD_BYTES, StorageService } from '../storage/storage.service';
 
 const DrsSchema = z.object({ hubId: z.string(), deliveryBoyId: z.string(), date: z.coerce.date(), vehicleNo: z.string().trim().max(20).optional() });
 const ResultSchema = z.discriminatedUnion('result', [
-  z.object({ result: z.literal('DELIVERED'), receiverName: z.string().trim().min(2).max(120), relation: z.string().trim().max(40).optional(), otp: z.string().trim().max(10).optional() }),
+  z.object({ result: z.literal('DELIVERED'), receiverName: z.string().trim().min(2).max(120), relation: z.string().trim().max(40).optional(), otp: z.string().trim().max(10).optional(), codCollected: z.boolean().optional() }),
   z.object({ result: z.literal('UNDELIVERED'), reason: z.string().trim().min(3).max(200) }),
 ]);
 
@@ -26,6 +27,16 @@ export const otpOn = (settings: unknown) => OTP_SWITCHES.some((k) => swOn(settin
 
 /** Statuses from which a shipment can go out for delivery. */
 const DELIVERABLE = ['IN_SCANNED', 'IN_TRANSIT', 'ON_HOLD', 'BOOKED', 'PICKED_UP'] as const;
+
+/** COD amount to collect per AWB, for AWBs whose service or vendor has "Enable COD received check" on. */
+export async function codDue(prisma: PrismaService, shipmentIds: string[]): Promise<Map<string, number>> {
+  if (!shipmentIds.length) return new Map();
+  const rows = await prisma.shipment.findMany({
+    where: { id: { in: shipmentIds }, codAmount: { gt: 0 } },
+    select: { id: true, codAmount: true, service: { select: { settings: true, vendor: { select: { settings: true } } } } },
+  });
+  return new Map(rows.filter((r) => switchOn(r.service.settings, 'enable_cod_recived_ckeck') || switchOn(r.service.vendor.settings, 'enable_cod_recived_ckeck')).map((r) => [r.id, Number(r.codAmount)]));
+}
 
 @Injectable()
 export class DrsService {
@@ -72,7 +83,8 @@ export class DrsService {
     if (!d) throw new NotFoundException('DRS not found');
     if (onlyOwn(user, 'drs:create') && d.deliveryBoyId !== user.id) throw new NotFoundException('DRS not found');
     const needOtp = new Set((await this.prisma.drsItem.findMany({ where: { drsId: d.id, otp: { not: null } }, select: { id: true, shipment: { select: { customer: { select: { settings: true } } } } } })).filter((i) => swOn(i.shipment.customer.settings, 'verify_delivery_otp')).map((i) => i.id));
-    return { ...d, items: d.items.map((i) => ({ ...i, otpRequired: needOtp.has(i.id) })) };
+    const cod = await codDue(this.prisma, d.items.map((i) => i.shipment.id));
+    return { ...d, items: d.items.map((i) => ({ ...i, otpRequired: needOtp.has(i.id), codDue: cod.get(i.shipment.id) ?? null })) };
   }
 
   async addAwb(id: string, awbNo: string, user: AuthUser) {
@@ -131,6 +143,9 @@ export class DrsService {
       const row = await this.prisma.drsItem.findUniqueOrThrow({ where: { id: item.id }, select: { otp: true, shipment: { select: { customer: { select: { settings: true } } } } } });
       // "Verify OTP for delivery": the receiver's OTP must match.
       if (row.otp && swOn(row.shipment.customer.settings, 'verify_delivery_otp') && r.otp !== row.otp) throw new BadRequestException(r.otp ? 'Wrong delivery OTP' : 'Enter the delivery OTP the receiver got');
+      // Service / vendor switch "Enable COD received check": a COD AWB is delivered only with the COD collected.
+      const due = (await codDue(this.prisma, [item.shipment.id])).get(item.shipment.id);
+      if (due && !r.codCollected) throw new BadRequestException(`Collect the COD amount ${due.toFixed(2)} and tick "COD received"`);
     }
     const now = new Date();
     await this.prisma.$transaction(async (tx) => {

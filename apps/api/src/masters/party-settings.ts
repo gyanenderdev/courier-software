@@ -12,7 +12,7 @@ import { ZodBody } from '../common/zod';
 import { PrismaService } from '../prisma/prisma.service';
 import { CUSTOMER_SWITCHES, SERVICE_SWITCHES, Switch, VENDOR_SWITCHES } from './itd-switches';
 import { switchStatus } from './switch-status';
-import { APPLIES_SWITCHES, SERVICE_APPLIES_SWITCHES, SWITCHES_REV, switchesRev } from '../notifications/switch-map';
+import { APPLIES_SWITCHES, SERVICE_APPLIES_SWITCHES, SWITCHES_REV, switchesRev, VENDOR_APPLIES_SWITCHES } from '../notifications/switch-map';
 
 const s = (n = 200) => z.string().trim().max(n).optional().nullable().or(z.literal('').transform(() => null));
 const email = z.string().trim().email().optional().nullable().or(z.literal('').transform(() => null));
@@ -436,7 +436,10 @@ export class VendorSettingsController {
     const x = await this.prisma.vendor.findUnique({ where: { id } });
     if (!x) throw new NotFoundException('Vendor not found');
     const r = VendorSettingsSchema.safeParse(x.settings ?? {});
-    return r.success ? r.data : VendorSettingsSchema.parse({});
+    const st = r.success ? r.data : VendorSettingsSchema.parse({});
+    // Older / never-saved vendors: "GST applicable" still applies, so the form shows it ticked.
+    if (switchesRev(x.settings) < SWITCHES_REV) for (const k of VENDOR_APPLIES_SWITCHES) (st.switches as Record<string, boolean>)[k] = true;
+    return st;
   }
   @Put(':id/settings') @RequirePermission('vendors:update')
   async put(@Param('id') id: string, @ZodBody(VendorSettingsSchema) b: z.infer<typeof VendorSettingsSchema>, @CurrentUser() u: AuthUser, @Body() raw?: Record<string, unknown>) {

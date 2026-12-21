@@ -5,7 +5,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
  * report, ledger) that alerts can carry instead of a file attachment. The
  * token names the document; nothing else can be opened with it.
  */
-export type DocKind = 'awb' | 'label' | 'pod' | 'mis' | 'ledger';
+export type DocKind = 'awb' | 'label' | 'pod' | 'mis' | 'ledger' | 'invoice';
 export interface DocRef { k: DocKind; i: string; r?: string; f?: string; t?: string; e: number }
 
 const b64 = (s: string | Buffer) => Buffer.from(s).toString('base64url');

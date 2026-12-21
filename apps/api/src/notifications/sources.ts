@@ -9,7 +9,7 @@ import { docUrl } from '../common/doc-link';
 import { PrismaService } from '../prisma/prisma.service';
 import type { Prisma } from '../generated/prisma/client';
 import { isEmail, render } from './render';
-import { customerSection } from '../masters/party-settings';
+import { customerSection, switchOn } from '../masters/party-settings';
 import { dueAt, previousIstDay, Schedule } from './schedule';
 import { swOn, switchesSaved } from './switch-map';
 import type { Happening } from './notifications.module';
@@ -20,7 +20,7 @@ export const customerSelect = { id: true, name: true, email: true, phone: true, 
 export const shipmentSelect = {
   id: true, awbNo: true, referenceNo: true, shipper: true, consignee: true, destCity: true, destCountry: true, originCountry: true, pieces: true, chargeableWeight: true, receiverName: true, status: true,
   forwardingNo: true, forwardingNo2: true, podPath: true, labelFormat: true, docType: true, paymentMode: true, otherCharges: true, projectCode: true, bookingDate: true,
-  service: { select: { name: true } }, customer: { select: customerSelect },
+  invoiceId: true, service: { select: { name: true, settings: true } }, customer: { select: customerSelect },
 } as const;
 
 const IST_OPTS = { timeZone: 'Asia/Kolkata' } as const;
@@ -33,6 +33,16 @@ export const link = (ref: Parameters<typeof docUrl>[0]) => {
 };
 /** Switch on, or (when the customer never saved switches) the given default. */
 const onOr = (settings: unknown, key: string, dflt: boolean) => (switchesSaved(settings) ? swOn(settings, key) : dflt);
+
+/**
+ * Service switch "Send VAT invoice email on POD upload": the delivered email carries
+ * the AWB's invoice link (when it is billed).
+ */
+const invoiceLine = (s: any) => {
+  if (s.status !== 'DELIVERED' || !s.invoiceId || !switchOn(s.service?.settings, 'send_vat_invoice_on_email_when_marked_delivered_from_mobile_app')) return '';
+  const url = link({ k: 'invoice', i: s.invoiceId });
+  return url ? `\n\nInvoice: ${url}` : '';
+};
 
 /** Placeholders shared by every AWB alert. */
 export function shipmentVars(s: any, fallbackCompany: string, extra: Record<string, unknown> = {}) {
@@ -49,7 +59,7 @@ export function shipmentVars(s: any, fallbackCompany: string, extra: Record<stri
     status: nice(s.status), update: '', location: '', eventTime: '', receiverName: s.receiverName ?? '', forwardingNo: s.forwardingNo ?? '',
     trackUrl: web ? `${web}/track/${s.awbNo}` : s.awbNo,
     docUrl: link({ k: 'awb', i: s.id }),
-    podUrl: pod ? `\n\nPOD: ${pod}` : '',
+    podUrl: (pod ? `\n\nPOD: ${pod}` : '') + invoiceLine(s),
     companyName: s.customer.billingCompany?.name ?? fallbackCompany,
     ...extra,
   };

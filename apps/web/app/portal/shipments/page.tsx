@@ -38,7 +38,7 @@ function List() {
               <tr key={s.id}>
                 <td><Link href={`/portal/shipments/${s.awbNo}`}>{s.awbNo}</Link></td><td>{fmt.date(s.bookingDate)}</td><td>{s.referenceNo}</td>
                 <td>{s.consignee?.name}</td><td>{s.destCity}, {s.destCountry}</td><td>{s.service?.name}</td>
-                <td className="r">{s.pieces}</td><td className="r">{Number(s.chargeableWeight)}</td><td className="r">{fmt.money(s.taxableAmount)}</td><td><Badge value={s.status} /></td>
+                <td className="r">{s.pieces}</td><td className="r">{Number(s.chargeableWeight)}</td><td className="r">{s.taxableAmount == null ? '' : fmt.money(s.taxableAmount)}</td><td><Badge value={s.status} /></td>
               </tr>
             ))}
             {list.data && !list.data.items.length && <tr><td colSpan={10} className="muted">No shipments found.</td></tr>}

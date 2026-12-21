@@ -76,7 +76,7 @@ function Detail() {
           <div>To</div><div><b>{s.consignee?.name}</b><br />{addr(s.consignee)}<br />{s.consignee?.phone}</div>
           <div>Pieces / weight</div><div>{s.pieces} pcs · actual {Number(s.actualWeight)} kg · chargeable {Number(s.chargeableWeight)} kg</div>
           <div>Contents</div><div>{s.contents || '–'} {Number(s.declaredValue) ? `· value ${s.currency} ${fmt.money(s.declaredValue)}` : ''}</div>
-          <div>Charges</div><div>Freight {fmt.money(s.freight)} + fuel {fmt.money(s.fuelSurcharge)} + other {fmt.money(s.otherCharges)} = <b>₹ {fmt.money(s.taxableAmount)}</b> <span className="muted">(excl. GST)</span></div>
+          {s.taxableAmount != null && <><div>Charges</div><div>Freight {fmt.money(s.freight)} + fuel {fmt.money(s.fuelSurcharge)} + other {fmt.money(s.otherCharges)} = <b>₹ {fmt.money(s.taxableAmount)}</b> <span className="muted">(excl. GST)</span></div></>}
           <div>Invoice</div><div>{s.invoice ? s.invoice.invoiceNo : 'Not billed yet'}</div>
           {s.deliveredAt && <><div>Delivered</div><div>{fmt.dateTime(s.deliveredAt)}{s.receiverName ? ` · received by ${s.receiverName}` : ''}</div></>}
         </div>

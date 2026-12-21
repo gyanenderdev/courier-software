@@ -1,3 +1,4 @@
+import { applies } from '../notifications/switch-map';
 import { istEnd, istEndOpt, istStart, istStartOpt } from '../common/dates';
 import { BadRequestException, Controller, Get, Injectable, Module, NotFoundException, Param, Post } from '@nestjs/common';
 import { z } from 'zod';
@@ -121,7 +122,8 @@ export class PurchaseService {
     // With an item grid the bill amounts come from the grid.
     const items = billItems(b.items);
     const taxable = items.rows.length ? items.taxable : D(b.taxableAmount);
-    const gst = items.rows.length ? items.gst : D(b.gstAmount);
+    // Vendor switch "GST applicable" off: the vendor's bills carry no GST.
+    const gst = !applies(vendor.settings, 'is_gst_apply') ? D(0) : items.rows.length ? items.gst : D(b.gstAmount);
 
     // Match each line to one of this vendor's AWBs by our AWB no. or the carrier's forwarding no.
     const refs = [...new Set(lines.map((l) => l.ref.toUpperCase()))];
