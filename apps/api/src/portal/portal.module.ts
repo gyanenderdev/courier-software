@@ -232,6 +232,7 @@ export class PortalController {
   @Get('shipments/:awb/label') @RequirePermission('portal:use')
   async label(@Param('awb') awb: string, @CurrentUser() u: AuthUser, @Res() res: Response) {
     const l = await this.shipments.label(awb, u); // checks the customer
+    await this.prisma.auditLog.create({ data: { userId: u.id, entity: 'shipment', entityId: l.id, action: 'label_print', data: { kind: 'carrier', portal: true } } });
     res.setHeader('Content-Type', l.format === 'PDF' ? 'application/pdf' : 'application/octet-stream');
     res.setHeader('Content-Disposition', `inline; filename="${l.awbNo}.${l.format.toLowerCase()}"`);
     res.send(l.data);

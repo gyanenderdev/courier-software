@@ -14,6 +14,7 @@ export default function FieldDelivery() {
   const [mode, setMode] = useState<'delivered' | 'failed' | null>(null);
   const [receiver, setReceiver] = useState('');
   const [relation, setRelation] = useState('Self');
+  const [otp, setOtp] = useState('');
   const [reason, setReason] = useState('');
   const [photo, setPhoto] = useState<string | null>(null);
   const [cashAmt, setCashAmt] = useState('');
@@ -49,7 +50,8 @@ export default function FieldDelivery() {
     try {
       if (mode === 'delivered') {
         if (receiver.trim().length < 2) return setErr('Enter who received it');
-        queue.add({ kind: 'delivery', ref: it.id, path: `${base}/result`, body: { result: 'DELIVERED', receiverName: receiver.trim(), relation }, label: `${s.awbNo} delivered` });
+        if (it.otpRequired && !/^\d{4}$/.test(otp.trim())) return setErr('Enter the 4-digit OTP the receiver got');
+        queue.add({ kind: 'delivery', ref: it.id, path: `${base}/result`, body: { result: 'DELIVERED', receiverName: receiver.trim(), relation, ...(it.otpRequired ? { otp: otp.trim() } : {}) }, label: `${s.awbNo} delivered` });
       } else if (mode === 'failed') {
         if (reason.trim().length < 3) return setErr('Pick or type a reason');
         queue.add({ kind: 'delivery', ref: it.id, path: `${base}/result`, body: { result: 'UNDELIVERED', reason: reason.trim() }, label: `${s.awbNo} not delivered` });
@@ -133,6 +135,7 @@ export default function FieldDelivery() {
       {open && !msg && mode === 'delivered' && (
         <div className="f-card static">
           <label>Received by<input value={receiver} onChange={(e) => setReceiver(e.target.value)} /></label>
+          {it.otpRequired && <label>Delivery OTP (ask the receiver)<input inputMode="numeric" maxLength={4} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))} /></label>}
           <div className="f-chips" style={{ marginTop: 8 }}>{RELATIONS.map((r) => <button key={r} type="button" className={`f-chip ${relation === r ? 'on' : ''}`} onClick={() => setRelation(r)}>{r}</button>)}</div>
           {toPay && cashInput}
           {f.work.canUploadPod && photoInput}

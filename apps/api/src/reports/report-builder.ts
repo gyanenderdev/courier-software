@@ -406,5 +406,5 @@ export class PortalReportsController {
   }
 }
 
-@Module({ providers: [ReportBuilderService, PortalGuard], controllers: [ReportBuilderController, PortalReportsController] })
+@Module({ providers: [ReportBuilderService, PortalGuard], controllers: [ReportBuilderController, PortalReportsController], exports: [ReportBuilderService] })
 export class ReportBuilderModule {}

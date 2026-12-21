@@ -154,7 +154,7 @@ export const MASTER_TYPES: MasterType[] = [
   { type: 'awb-less-item', label: 'AWB-less invoice item', group: 'Money', code: 'none', fields: [t('sac', 'SAC', { list: true })] },
   { type: 'free-form-invoice-type', label: 'Free form invoice type', group: 'Money', code: 'none', fields: [num('srNo', 'Sr no', { list: true })] },
   {
-    type: 'note-reason', label: 'Credit/debit note reason', group: 'Money', hint: 'ITD "Description" master.',
+    type: 'note-reason', label: 'Credit/debit note reason', group: 'Money', hint: 'Reasons picked on credit and debit notes.',
     fields: [t('sac', 'SAC', { list: true }), yes('fetchGrandTotal', 'Fetch grand total of AWB'), yes('claim', 'Is claim', { list: true }), yes('weightDifference', 'Weight difference')],
   },
   { type: 'expense-type', label: 'Expense type', group: 'Money', fields: [] },
@@ -258,7 +258,7 @@ export const MASTER_TYPES: MasterType[] = [
   },
   {
     type: 'rate-modifier', label: 'Rate modifier', group: 'Rules', code: 'none', nameLabel: 'Remarks',
-    hint: 'Extra charge rules added on top of the contract rate when an AWB matches (ITD Rate Modifier).',
+    hint: 'Extra charge rules added on top of the contract rate when an AWB matches (rate modifier).',
     fields: [
       { key: 'charge', label: 'Charge', kind: 'charge', required: true, list: true },
       { key: 'billingType', label: 'Billing type', kind: 'select', options: ['SALES', 'PURCHASE'], required: true, list: true },

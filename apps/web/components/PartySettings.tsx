@@ -73,7 +73,7 @@ export default function PartySettings({ kind, id, title, onClose }: { kind: 'ser
       { k: 'pincodeZonesFor', label: 'Zones from pincodes for', options: side }, { k: 'singlePcRateWise', label: 'Single PC rate wise', options: side },
       { k: 'rateOriginPriorityCity', label: 'Rate origin priority city', options: side }, { k: 'rateDestPriorityCity', label: 'Rate destination priority city', options: side },
     ] },
-    { title: 'More ITD service fields', fields: [
+    { title: 'More service fields', fields: [
       { k: 'masterServiceType', label: 'Master service type', options: yes(['COMMERCIAL', 'COMMITTED', 'DUTY', 'IMPORT', 'OCEAN_FREIGHT', 'SELF']) },
       { k: 'internalApiServiceCode', label: 'Internal API service code' }, { k: 'bluedartPrinterLabelSize', label: 'BlueDart label size', options: yes(['1', '2', '3']) },
       n('trackingDaysOnWebsite', 'Tracking days on website'), { k: 'labelApiCurrency', label: 'Label API currency' }, { k: 'defaultNote', label: 'Default note' }, { k: 'defaultIncoterm', label: 'Default incoterm' },
@@ -114,7 +114,7 @@ export default function PartySettings({ kind, id, title, onClose }: { kind: 'ser
       { k: 'bluedartProductCode', label: 'BlueDart product code' }, { k: 'bluedartSubProductCode', label: 'BlueDart sub-product code' },
       n('vatPercentAwb', 'VAT % on AWB'), { k: 'logoUrl', label: 'Vendor logo URL' }, { k: 'trackingUrl', label: 'Tracking URL', wide: true },
     ] },
-    { title: 'More ITD vendor fields', fields: [
+    { title: 'More vendor fields', fields: [
       n('minVolWtPerAwb', 'Min volume wt / AWB'), n('maxVolWtPerAwb', 'Max volume wt / AWB'), n('maxDimPerLine', 'Max dims per line item (cm)'),
       { k: 'tatSource', label: 'Check TAT from', options: yes(['CUSTOMER_CONTRACT', 'VENDOR_CONTRACT', 'TAT_MASTER', 'EXPECTED_DELIVERY']) },
       { k: 'tatFrom', label: 'Count TAT from', options: yes(['BOOKING', 'DISPATCH', 'CO_COURIER_DISPATCH', 'INSCAN', 'FIRST_MANIFEST', 'CONNECTION']) },
@@ -147,7 +147,7 @@ export default function PartySettings({ kind, id, title, onClose }: { kind: 'ser
       <ErrorBox error={v.error} />
       <div className="tabs-inline">
         <button type="button" className={tab === 'settings' ? 'on' : ''} onClick={() => setTab('settings')}>Settings</button>
-        <button type="button" className={tab === 'switches' ? 'on' : ''} onClick={() => setTab('switches')}>ITD switches</button>
+        <button type="button" className={tab === 'switches' ? 'on' : ''} onClick={() => setTab('switches')}>Switches</button>
       </div>
       {tab === 'settings' && <SettingsForm groups={kind === 'service' ? SERVICE : VENDOR} value={v.data} path={path} canEdit={can(kind === 'service' ? 'services:update' : 'vendors:update')} />}
       {tab === 'switches' && <SwitchGrid kind={kind} value={v.data?.switches} canEdit={can(kind === 'service' ? 'services:update' : 'vendors:update')} save={async (sw) => { const r = await api(`${path.replace('/settings', '/switches')}`, { method: 'PUT', body: sw }); await v.reload(); return r; }} />}
