@@ -164,6 +164,13 @@ export class CustomersController {
       const pin = pincodeIssue(b.country ?? cur?.country ?? 'IN', b.pincode ?? cur?.pincode);
       if (pin) throw fieldErrors([{ path: 'pincode', message: pin }]);
     }
+    if (b.settings) {
+      // KYC from the portal lives in settings.kyc and is changed only by its own routes.
+      const cur = await this.prisma.customer.findUnique({ where: { id }, select: { settings: true } });
+      const kyc = (cur?.settings as { kyc?: unknown } | null)?.kyc;
+      b.settings = { ...b.settings, kyc };
+      if (kyc === undefined) delete b.settings.kyc;
+    }
     return trackedUpdate(this.prisma, u, 'customer', id, () => this.prisma.customer.findUnique({ where: { id } }), () => this.prisma.customer.update({ where: { id }, data: b }), b);
   }
 }

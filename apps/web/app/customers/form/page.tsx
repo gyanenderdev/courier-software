@@ -6,6 +6,7 @@ import { FormEvent, useEffect, useMemo, useState } from 'react';
 import CustomerAlerts from '@/components/CustomerAlerts';
 import CustomerBilling from '@/components/CustomerBilling';
 import PortalLogins from '@/components/PortalLogins';
+import CustomerKyc from '@/components/CustomerKyc';
 import SettingsForm, { Group } from '@/components/SettingsForm';
 import HistoryButton from '@/components/History';
 import Shell from '@/components/Shell';
@@ -198,7 +199,7 @@ export default function CustomerForm() {
       )}
       {id && tab === 'Contacts & billing' && <div className="panel compact"><SettingsForm groups={PROFILE} value={form.data?.profile ?? null} path={`/customers/${id}/form/profile`} canEdit={can('customers:update')} /></div>}
       {id && tab === 'Booking rules' && <div className="panel compact"><SettingsForm groups={BOOKING} value={form.data?.booking ?? null} path={`/customers/${id}/form/booking`} canEdit={can('customers:update')} /></div>}
-      {id && tab === 'Portal' && <div className="panel compact"><SettingsForm groups={PORTAL} value={form.data?.portal ?? null} path={`/customers/${id}/form/portal`} canEdit={can('customers:update')} /></div>}
+      {id && tab === 'Portal' && <><div className="panel compact"><SettingsForm groups={PORTAL} value={form.data?.portal ?? null} path={`/customers/${id}/form/portal`} canEdit={can('customers:update')} /></div><CustomerKyc id={id} /></>}
       {id && tab === 'SMS / WhatsApp / email / other' && <div className="panel compact"><SwitchGrid kind="customer" value={form.data?.switches} canEdit={can('customers:update')} save={async (v) => { const r = await api(`/customers/${id}/form/switches`, { method: 'PUT', body: v }); await form.reload(); return r; }} /></div>}
       {id && tab === 'Options & schedules' && (
         <div className="panel compact">

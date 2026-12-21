@@ -1,7 +1,7 @@
 import { applies } from '../notifications/switch-map';
 import { fmtRequired, fmtU } from '../common/validators';
 import { istEndOpt, istStartOpt } from '../common/dates';
-import { BadRequestException, CanActivate, Controller, ExecutionContext, ForbiddenException, Get, Injectable, Module, NotFoundException, Param, Patch, Post, Res, UseGuards } from '@nestjs/common';
+import { BadRequestException, Controller, ForbiddenException, Get, Injectable, Module, NotFoundException, Param, Patch, Post, Res, UseGuards } from '@nestjs/common';
 import type { Response } from 'express';
 import * as bcrypt from 'bcryptjs';
 import { z } from 'zod';
@@ -35,18 +35,11 @@ export async function portalLabelAllowed(prisma: PrismaService, shipmentId: stri
 
 /**
  * Customer portal API. Every route here is for a login tied to one customer
- * (User.customerId) with the `portal:use` permission, and only ever reads or
- * writes that customer's data. Staff routes stay closed to these users because
- * the Customer role has no other permission.
+ * with the `portal:use` permission, and only ever reads or writes that customer's data.
  */
-@Injectable()
-export class PortalGuard implements CanActivate {
-  canActivate(ctx: ExecutionContext) {
-    const user: AuthUser | undefined = ctx.switchToHttp().getRequest().user;
-    if (!user?.customerId) throw new ForbiddenException('Customer portal login required');
-    return true;
-  }
-}
+export { PortalGuard } from './portal.guard';
+import { PortalGuard } from './portal.guard';
+import { CustomerKycController, kycRequired, PortalKycController } from './kyc';
 
 /** Shipment fields a customer may see (no purchase cost, vendor or carrier logs). */
 const shipmentSelect = (showForwarding: boolean) =>
@@ -175,7 +168,9 @@ export class PortalController {
     return {
       user: { name: u.name, email: u.email },
       customer,
-      features: { allowBooking: p.allowBooking, allowPickupRequest: p.allowPickupRequest, allowSpotRate: p.allowSpotRate, showRates: p.showRates, showInvoices: p.showInvoices },
+      features: { allowBooking: p.allowBooking, allowPickupRequest: p.allowPickupRequest, allowSpotRate: p.allowSpotRate, showRates: p.showRates, showInvoices: p.showInvoices, dutyOption: switchOn(settings, 'show_duty_option_in_portal') },
+      // Switch "Show KYC page in customer portal after login": the portal opens the KYC page until it is submitted.
+      kycRequired: kycRequired(settings),
       account: row ? { balance: row.balance, unbilled: row.unbilled, exposure: row.exposure, overLimit: row.overLimit, ageing: row.ageing } : null,
       last30: Object.fromEntries(byStatus.map((r) => [r.status, r._count])),
       openTickets,
@@ -238,6 +233,9 @@ export class PortalController {
   @Post('shipments') @RequirePermission('portal:use')
   async book(@ZodBody(BookSchema) b: z.infer<typeof BookSchema>, @CurrentUser() u: AuthUser) {
     await this.portal.need(u, 'allowBooking', 'Online booking');
+    if (kycRequired((await this.portal.customer(u)).settings)) throw new ForbiddenException('Please submit your KYC first (KYC page in the portal).');
+    // Switch "Show duty option in portal": without it the customer cannot choose who pays duties.
+    if (b.incoterm && !switchOn((await this.portal.customer(u)).settings, 'show_duty_option_in_portal')) b = { ...b, incoterm: undefined };
     const s = await this.shipments.create({ ...b, customerId: u.customerId!, paymentMode: 'CREDIT', bookWithCarrier: false } as any, u);
     if (!(b as { pickupRequestId?: string }).pickupRequestId) await this.autoPickup(s.id, u).catch(() => undefined); // the AWB stands even if the pickup cannot be raised
     return this.portal.shipment(u, s.id);
@@ -422,6 +420,6 @@ export class PortalUsersController {
 @Module({
   imports: [ShipmentsModule, RatesModule, PickupsModule, InvoicesModule, AccountsModule, CrmModule],
   providers: [PortalService, PortalGuard],
-  controllers: [PortalController, PortalUsersController],
+  controllers: [PortalController, PortalUsersController, PortalKycController, CustomerKycController],
 })
 export class PortalModule {}

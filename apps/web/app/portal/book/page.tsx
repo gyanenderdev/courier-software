@@ -12,6 +12,9 @@ const emptyBox: BoxRow = { length: '', breadth: '', height: '', weight: '' };
 export default function PortalBook() {
   const router = useRouter();
   const services = useApi<any[]>('/portal/services');
+  const me = useApi<any>('/portal/me');
+  const dutyOption = !!me.data?.features?.dutyOption;
+  const [incoterm, setIncoterm] = useState<'' | 'DAP' | 'DDP'>('');
   const [docType, setDocType] = useState<'NDOX' | 'DOX'>('NDOX');
   const [referenceNo, setReferenceNo] = useState('');
   const [spotRequestNo, setSpotRequestNo] = useState(() => (typeof window === 'undefined' ? '' : new URLSearchParams(window.location.search).get('spot') ?? ''));
@@ -49,6 +52,7 @@ export default function PortalBook() {
       shipper: clean(shipper), consignee: clean(consignee), boxes: boxBody(),
       items: items.filter((i) => i.description).map((i) => ({ description: i.description, hsCode: i.hsCode || undefined, quantity: Number(i.quantity || 1), unitValue: Number(i.unitValue || 0) })),
       declaredValue: Number(declaredValue || 0), currency,
+      incoterm: dutyOption && incoterm ? incoterm : undefined,
       contents: items.map((i) => i.description).filter(Boolean).join(', ') || undefined,
     };
     const r = await save.run(() => api('/portal/shipments', { body }));
@@ -107,6 +111,11 @@ export default function PortalBook() {
             <button type="button" onClick={() => setItems([...items, { description: '', hsCode: '', quantity: '1', unitValue: '' }])}>Add item</button>
             <label>Declared value<input type="number" min="0" step="0.01" value={declaredValue} onChange={(e) => setDeclaredValue(e.target.value)} style={{ width: 140 }} /></label>
             <label>Currency<input value={currency} maxLength={3} onChange={(e) => setCurrency(e.target.value.toUpperCase())} style={{ width: 80 }} /></label>
+            {dutyOption && (
+              <label>Duties & taxes paid by<select value={incoterm} onChange={(e) => setIncoterm(e.target.value as '' | 'DAP' | 'DDP')}>
+                <option value="">As agreed with us</option><option value="DAP">Receiver (DAP)</option><option value="DDP">Shipper / you (DDP)</option>
+              </select></label>
+            )}
           </div>
         </div>
         <div className="panel">

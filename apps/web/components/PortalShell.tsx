@@ -19,6 +19,7 @@ const NAV: { href: string; label: string; need?: string }[] = [
   { href: '/portal/reports', label: 'Reports' },
   { href: '/portal/wallet', label: 'Wallet' },
   { href: '/portal/complaints', label: 'Complaints' },
+  { href: '/portal/kyc', label: 'KYC' },
 ];
 
 /** Layout for customer logins. Staff who open /portal are sent back to the admin. */
@@ -34,7 +35,14 @@ export default function PortalShell({ children, title }: { children: React.React
     else if (!isPortalUser()) router.replace('/');
     else {
       setUser(u);
-      api<any>('/portal/me').then((m) => setFeatures(m.features ?? null)).catch(() => setFeatures(null));
+      const load = () => api<any>('/portal/me').then((m) => {
+        setFeatures(m.features ?? null);
+        // Switch "Show KYC page in customer portal after login": KYC first, until it is submitted.
+        if (m.kycRequired && window.location.pathname !== '/portal/kyc') router.replace('/portal/kyc');
+      }).catch(() => setFeatures(null));
+      void load();
+      window.addEventListener('portal-me-changed', load);
+      return () => window.removeEventListener('portal-me-changed', load);
     }
   }, [router]);
 
