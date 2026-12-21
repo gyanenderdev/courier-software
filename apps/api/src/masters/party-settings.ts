@@ -126,10 +126,10 @@ export function customerSection<K extends CustomerSection>(settings: unknown, k:
   return (r.success ? r.data : CUSTOMER_SECTIONS[k].parse({})) as any;
 }
 
-/** Switches as the form shows them: older saves show the "applicable" switches ticked, as they still work that way. */
+/** Switches as the form shows them: never-saved and older saves show the "applicable" switches ticked, as they still work that way. */
 function switchesForForm(settings: unknown) {
   const sw = customerSection(settings, 'switches') as Record<string, unknown>;
-  if (switchesRev(settings) && switchesRev(settings) < SWITCHES_REV) for (const k of APPLIES_SWITCHES) sw[k] = true;
+  if (switchesRev(settings) < SWITCHES_REV) for (const k of APPLIES_SWITCHES) sw[k] = true;
   return sw;
 }
 
