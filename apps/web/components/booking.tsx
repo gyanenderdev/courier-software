@@ -68,7 +68,7 @@ export function AddressFields({ title, value, onChange, tone, customerId, kind, 
         </label>
         {f('city', 'City *', { required: true })}
         {f('state', 'State')}
-        {f('country', 'Country *', { required: true, maxLength: 2, minLength: 2, placeholder: 'AU', title: '2-letter country code' })}
+        {f('country', 'Country *', { required: true, maxLength: 2, minLength: 2, placeholder: '2-letter code', title: '2-letter country code, e.g. AU, US, GB' })}
         <div className="span2">{f('taxId', 'GSTIN / KYC / VAT no.')}</div>
         <details className="addr-more span2">
           <summary>More details (ITD)</summary>

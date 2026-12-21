@@ -707,3 +707,5 @@ table.items-grid { width: 100%; }
 table.items-grid th { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: 0; text-transform: none; font-size: 11.5px; padding: 4px 2px; }
 table.items-grid td { padding: 3px 2px; }
 table.items-grid input { width: 100% !important; }
+/* Long unbroken values (payment refs, emails, URLs) wrap instead of pushing tables off the page. */
+.panel td:not(.r) { overflow-wrap: anywhere; }

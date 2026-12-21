@@ -14,6 +14,8 @@ export interface RuleContext {
   vendorId?: string;
   productCode?: string | null;
   originHubId?: string | null;
+  /** ITD booking "Destination hub" (bookingExtra.destHubId) */
+  destHubId?: string | null;
   destCountry?: string;
   destPincode?: string | null;
   destOda?: boolean;
@@ -73,6 +75,7 @@ export function matchRule(data: Record<string, any>, ctx: RuleContext, extra: { 
   if (!eq('vendor', ctx.vendorId)) return null;
   if (!eq('product', extra.productId ?? null)) return null;
   if (!eq('originHub', ctx.originHubId ?? null)) return null;
+  if (!eq('destHub', ctx.destHubId ?? null)) return null;
   if (data.destZone) {
     score++;
     if (!extra.destZoneIds?.includes(data.destZone)) return null;

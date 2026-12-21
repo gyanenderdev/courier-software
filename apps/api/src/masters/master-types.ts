@@ -165,7 +165,7 @@ export const MASTER_TYPES: MasterType[] = [
     fields: [
       ...contact.slice(0, 2), t('address1', 'Address line 1'), t('address2', 'Address line 2'), t('city', 'City', { list: true }), t('state', 'State'),
       t('country', 'Country'), t('pincode', 'Pincode'), t('website', 'Website'), t('courierRegNo', 'Courier registration number', { list: true }),
-      t('authorizedCourier', 'Name of authorized courier'),
+      t('authorizedCourier', 'Name of authorized courier'), t('logoUrl', 'Logo link'), t('fileUrl', 'License file link'),
     ],
   },
   { type: 'license-location', label: 'License location', group: 'Company', fields: [ref('license', 'License', 'license', { required: true })] },
@@ -218,7 +218,7 @@ export const MASTER_TYPES: MasterType[] = [
   },
   {
     type: 'project', label: 'Project', group: 'Rules', hint: 'Customer projects; the booking form can carry the project code.',
-    fields: [customer('customer', 'Customer', { required: true }), t('reportHead', 'Report head'), email('email', 'Email'), t('ccEmail', 'CC email'), t('poNo', 'PO no.', { list: true }), yes('sendAllocationSheet', 'Send allocation sheet')],
+    fields: [customer('customer', 'Customer', { required: true }), t('reportHead', 'Report head'), email('email', 'Email'), t('ccEmail', 'CC email'), t('poNo', 'PO no.', { list: true }), yes('sendAllocationSheet', 'Send allocation sheet'), t('documentUrl', 'Document link')],
   },
   {
     type: 'tat', label: 'TAT', group: 'Rules', code: 'none', nameLabel: 'Remarks',
@@ -226,7 +226,7 @@ export const MASTER_TYPES: MasterType[] = [
     fields: [
       num('days', 'TAT (days)', { required: true, list: true }), date('from', 'Effective from', { required: true, list: true }), date('till', 'Effective till'),
       customer('customer', 'Customer'), service('service', 'Service'), vendor('vendor', 'Vendor', { list: false }), ref('product', 'Product', 'product', { list: false }),
-      hub('originHub', 'Origin hub', { list: false }), zone('destZone', 'Destination zone'), listOf('destCountries', 'Destination countries (codes)', { list: true }),
+      hub('originHub', 'Origin hub', { list: false }), hub('destHub', 'Destination hub', { list: false }), zone('destZone', 'Destination zone'), listOf('destCountries', 'Destination countries (codes)', { list: true }),
       listOf('destPincodes', 'Destination pincodes'), zone('originZone', 'Origin zone', { list: false }), listOf('originStates', 'Origin states'), listOf('originCities', 'Origin cities'), listOf('originPincodes', 'Origin pincodes'),
       listOf('destStates', 'Destination states'), listOf('destCities', 'Destination cities'),
       { key: 'tatType', label: 'TAT type', kind: 'select', options: ['CALENDAR_DAYS', 'WORKING_DAYS'] },
@@ -238,7 +238,7 @@ export const MASTER_TYPES: MasterType[] = [
     hint: 'Which customers may book a service. When a service has mappings, a booking must match one of them.',
     fields: [
       service('service', 'Service', { required: true }), date('from', 'From date', { required: true, list: true }), date('till', 'Till date', { list: true }),
-      customer('customer', 'Customer'), t('customerType', 'Customer type'), hub('originHub', 'Origin hub', { list: false }), ref('product', 'Product', 'product', { list: false }),
+      customer('customer', 'Customer'), t('customerType', 'Customer type'), hub('originHub', 'Origin hub', { list: false }), hub('destHub', 'Destination hub', { list: false }), ref('product', 'Product', 'product', { list: false }),
       zone('destZone', 'Destination zone'), listOf('destCountries', 'Destination countries (codes)', { list: true }), zone('originZone', 'Origin zone', { list: false }), listOf('originStates', 'Origin states'), listOf('originCities', 'Origin cities'), listOf('originPincodes', 'Origin pincodes'),
       listOf('destStates', 'Destination states'), listOf('destCities', 'Destination cities'),
       num('minPieces', 'Min pieces'), num('maxPieces', 'Max pieces'), num('minWeight', 'Min weight (kg)'), num('maxWeight', 'Max weight (kg)'), t('groupCode', 'Group code'),
@@ -249,7 +249,7 @@ export const MASTER_TYPES: MasterType[] = [
     hint: 'Which vendor a service goes through for a route, weight and piece count (shown as the suggested vendor on booking).',
     fields: [
       service('service', 'Service', { required: true }), vendor('vendor', 'Vendor', { required: true }), date('from', 'From date', { required: true, list: true }), date('till', 'Till date'),
-      hub('originHub', 'Origin hub', { list: false }), zone('destZone', 'Destination zone'), listOf('destCountries', 'Destination countries (codes)', { list: true }), zone('originZone', 'Origin zone', { list: false }), listOf('originStates', 'Origin states'), listOf('originCities', 'Origin cities'), listOf('originPincodes', 'Origin pincodes'),
+      hub('originHub', 'Origin hub', { list: false }), hub('destHub', 'Destination hub', { list: false }), zone('destZone', 'Destination zone'), listOf('destCountries', 'Destination countries (codes)', { list: true }), zone('originZone', 'Origin zone', { list: false }), listOf('originStates', 'Origin states'), listOf('originCities', 'Origin cities'), listOf('originPincodes', 'Origin pincodes'),
       listOf('destStates', 'Destination states'), listOf('destCities', 'Destination cities'),
       num('minPieces', 'Min pieces'), num('maxPieces', 'Max pieces'), num('minWeight', 'Min weight (kg)'), num('maxWeight', 'Max weight (kg)'), t('groupCode', 'Group code'),
     ],
@@ -264,7 +264,7 @@ export const MASTER_TYPES: MasterType[] = [
       num('fixedAmount', 'Fixed amount'), { key: 'ratePer', label: 'Fixed amount per', kind: 'select', options: ['AWB', 'PCS', 'KG', 'HALF_KG'] },
       num('pctFreight', '% on freight'), num('pctFreightFsc', '% on freight + FSC'), num('pctValue', '% on shipment value'), num('minAmount', 'Min amount'),
       customer('customer', 'Customer'), service('service', 'Service'), vendor('vendor', 'Vendor', { list: false }), ref('product', 'Product', 'product', { list: false }),
-      hub('originHub', 'Origin hub', { list: false }), zone('destZone', 'Destination zone', { list: false }), listOf('destCountries', 'Destination countries (codes)'),
+      hub('originHub', 'Origin hub', { list: false }), hub('destHub', 'Destination hub', { list: false }), zone('destZone', 'Destination zone', { list: false }), listOf('destCountries', 'Destination countries (codes)'),
       listOf('destPincodes', 'Destination pincodes'), zone('originZone', 'Origin zone', { list: false }), listOf('originStates', 'Origin states'), listOf('originCities', 'Origin cities'), listOf('originPincodes', 'Origin pincodes'),
       listOf('destStates', 'Destination states'), listOf('destCities', 'Destination cities'), listOf('contents', 'Docket content words'),
       listOf('originCountries', 'Origin countries (codes)'),
