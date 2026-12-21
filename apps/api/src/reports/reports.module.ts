@@ -13,6 +13,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ShipmentsModule } from '../shipments/shipments.module';
 import { ShipmentsService } from '../shipments/shipments.service';
 import { ageDays, istDay, istMonth, istRange, misRows } from './aggregate';
+import { DashboardController, DashboardService } from './dashboard';
 
 const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
 const todayIst = () => istDay(new Date());
@@ -309,5 +310,5 @@ export class ReportsController {
   }
 }
 
-@Module({ imports: [ShipmentsModule, AccountsModule], providers: [ReportsService], controllers: [ReportsController] })
+@Module({ imports: [ShipmentsModule, AccountsModule], providers: [ReportsService, DashboardService], controllers: [ReportsController, DashboardController] })
 export class ReportsModule {}
