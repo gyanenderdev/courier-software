@@ -27,7 +27,7 @@ export default function VendorsServices() {
 
   return (
     <Shell title="Vendors & services">
-      <h1>Vendors, services & zones</h1>
+      <div className="row"><h1 style={{ margin: 0 }}>Vendors, services & zones</h1><div className="spacer" /><a href="/api-mapping">API mapping &amp; credentials status →</a></div>
       <ErrorBox error={act.error || vendors.error} />
       {open && <PartySettings key={open.kind + open.id} {...open} onClose={() => setOpen(null)} />}
       {vendors.data?.map((vd) => (

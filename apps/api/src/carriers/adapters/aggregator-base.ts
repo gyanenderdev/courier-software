@@ -37,10 +37,10 @@ export abstract class AggregatorAdapter implements CarrierAdapter {
     return base + path;
   }
 
-  protected async token(ctx: CarrierContext): Promise<string> {
+  protected async token(ctx: CarrierContext, fresh = false): Promise<string> {
     const cacheKey = ctx.credentials.profile;
     const cached = this.tokens.get(cacheKey);
-    if (cached && cached.expiresAt > Date.now() + 60_000) return cached.token;
+    if (!fresh && cached && cached.expiresAt > Date.now() + 60_000) return cached.token;
     const v = ctx.credentials.values;
     const { data } = await ctx.http.request<Record<string, any>>({
       method: 'POST',
@@ -94,6 +94,12 @@ export abstract class AggregatorAdapter implements CarrierAdapter {
           podUrl: t.pod_url ?? t.pod ?? undefined,
         };
       });
+  }
+
+  /** Logs in with a fresh token request; nothing is booked. */
+  async testConnection(ctx: CarrierContext): Promise<string> {
+    await this.token(ctx, true);
+    return 'Login OK';
   }
 
   async createShipment(ctx: CarrierContext, s: CarrierShipment): Promise<BookingResult> {

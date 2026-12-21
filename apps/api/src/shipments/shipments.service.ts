@@ -782,7 +782,7 @@ export class ShipmentsService {
     const payload: CarrierShipment = {
       awbNo: s.awbNo,
       bookingDate: s.bookingDate,
-      serviceCode: s.service.carrierServiceCode ?? s.service.code,
+      serviceCode: this.carriers.apiCodeFor(s.service, s.docType, s.actualWeight.toNumber()),
       docType: s.docType === 'DOX' ? 'DOX' : 'NDOX',
       shipper: s.shipper as unknown as Address,
       consignee: s.consignee as unknown as Address,
