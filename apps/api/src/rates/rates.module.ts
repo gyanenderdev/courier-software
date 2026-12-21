@@ -4,7 +4,7 @@ import { istDay, istEnd, istStart } from '../common/dates';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, RequirePermission } from '../auth/decorators';
 import { hasPermission } from '../auth/permissions';
-import { audit } from '../common/audit';
+import { audit, auditChange } from '../common/audit';
 import { ZodBody, ZodQuery } from '../common/zod';
 import { PrismaService } from '../prisma/prisma.service';
 import { D, Decimal, money } from '../common/money';
@@ -510,6 +510,7 @@ export class RatesController {
   @RequirePermission('contracts:update')
   async update(@Param('id') id: string, @ZodBody(ContractSchema) b: ContractInput, @CurrentUser() u: AuthUser) {
     const { slabs, charges, ...data } = b;
+    const old = await this.prisma.rateContract.findUnique({ where: { id }, include: { slabs: true, charges: true } });
     const c = await this.prisma.$transaction(async (tx) => {
       const existing = await tx.rateContract.findUnique({ where: { id } });
       if (!existing) throw new NotFoundException();
@@ -522,9 +523,17 @@ export class RatesController {
         include: { slabs: true, charges: true },
       });
     });
-    await audit(this.prisma, u.id, 'contract', id, 'update');
+    await auditChange(this.prisma, u.id, 'contract', id, contractShape(old), contractShape(c));
     return c;
   }
+}
+
+/** A contract as one flat record for the history: slab and charge rows become short text lines. */
+function contractShape(c: (Record<string, unknown> & { slabs: Record<string, unknown>[]; charges: Record<string, unknown>[] }) | null) {
+  if (!c) return {};
+  const { slabs, charges, id: _id, createdAt: _c, updatedAt: _u, ...rest } = c;
+  const line = (r: Record<string, unknown>) => Object.entries(r).filter(([k, v]) => !/^(id|contractId|createdAt|updatedAt)$/.test(k) && v !== null && v !== '').map(([k, v]) => `${k}=${String(v)}`).join(' ');
+  return { ...rest, slabs: slabs.map(line).sort().join('\n'), charges: charges.map(line).sort().join('\n') };
 }
 
 @Module({ providers: [RatesService, RulesService], controllers: [RatesController], exports: [RatesService, RulesService] })

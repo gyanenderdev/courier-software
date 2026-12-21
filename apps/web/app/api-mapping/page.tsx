@@ -1,6 +1,7 @@
 'use client';
 
 import { Fragment, useMemo, useState } from 'react';
+import HistoryButton from '@/components/History';
 import Shell from '@/components/Shell';
 import { ErrorBox, useAction, useApi } from '@/components/ui';
 import { api, can } from '@/lib/api';
@@ -111,6 +112,7 @@ export default function ApiMapping() {
                     <td>{r.autoBook ? 'Yes' : 'No'}</td>
                     <td className="api-map-act">
                       {canEdit && <button className="link" onClick={() => (edit?.id === r.serviceId ? setEdit(null) : startEdit(r))}>{edit?.id === r.serviceId ? 'Close' : 'Edit'}</button>}
+                      <> · <HistoryButton entity="service" id={r.serviceId} title={`Service ${r.serviceCode}`} /></>
                       {canEdit && !manual && <> · <button className="link" disabled={t === 'busy'} onClick={() => test(r.serviceId)}>{t === 'busy' ? 'Testing…' : 'Test connection'}</button></>}
                       {t && t !== 'busy' && <div className={`small api-map-result ${t.ok ? 'ok-text' : 'bad-text'}`}>{t.ok ? '✓' : '✗'} {t.message}{t.durationMs !== undefined ? ` (${t.durationMs} ms)` : ''}</div>}
                     </td>

@@ -5,7 +5,7 @@ import * as bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { AccountsModule, AccountsService } from '../accounts/accounts.module';
 import { AuthUser, CurrentUser, RequirePermission } from '../auth/decorators';
-import { audit } from '../common/audit';
+import { audit, auditChange } from '../common/audit';
 import { ZodBody, ZodQuery } from '../common/zod';
 import { CrmModule, TicketsService } from '../crm/crm.module';
 import { Prisma } from '../generated/prisma/client';
@@ -376,7 +376,7 @@ export class PortalUsersController {
       data: { active: b.active, passwordHash: b.password ? await bcrypt.hash(b.password, 10) : undefined },
       select: { id: true, name: true, email: true, phone: true, active: true, lastLoginAt: true, createdAt: true },
     });
-    await audit(this.prisma, u.id, 'user', userId, 'update_portal_user', { active: b.active, passwordReset: !!b.password });
+    await auditChange(this.prisma, u.id, 'user', userId, { active: target.active }, b.active === undefined ? {} : { active: b.active }, 'update_portal_user', b.password ? { passwordReset: true } : undefined);
     return user;
   }
 }

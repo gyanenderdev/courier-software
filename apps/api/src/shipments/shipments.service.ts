@@ -3,7 +3,7 @@ import { AuthUser } from '../auth/decorators';
 import { hasPermission } from '../auth/permissions';
 import { CarriersService } from '../carriers/carriers.service';
 import { Address, CarrierShipment } from '../carriers/types';
-import { audit } from '../common/audit';
+import { audit, diff } from '../common/audit';
 import { D, money } from '../common/money';
 import { customerExposure, invoiceOutstanding } from '../accounts/accounts.module';
 import { billingSettings } from '../billing/billing';
@@ -626,7 +626,7 @@ export class ShipmentsService {
 
   async update(id: string, input: UpdateShipmentInput, user: AuthUser) {
     await this.productFormat(input);
-    const s = await this.prisma.shipment.findUnique({ where: { id }, include: { boxes: true } });
+    const s = await this.prisma.shipment.findUnique({ where: { id }, include: { boxes: true, items: true } });
     if (!s) throw new NotFoundException();
     await this.assertEditable(s, user);
     const weightChange = !!input.boxes || input.actualWeight !== undefined || input.consignerWeight !== undefined || input.addWeight !== undefined || input.weightOverride !== undefined;
@@ -740,7 +740,13 @@ export class ShipmentsService {
       await settleShipment(tx, id, user.id, hasPermission(user.permissions, 'accounts:credit_override'));
       return u;
     });
+    const lines = (rows: Record<string, unknown>[]) => rows.map((r) => Object.entries(r).filter(([k, v]) => !/^(id|shipmentId|createdAt|updatedAt)$/.test(k) && v !== null && v !== '').map(([k, v]) => `${k}=${String(v)}`).join(' ')).join('\n');
+    const fresh = await this.prisma.shipment.findUniqueOrThrow({ where: { id }, include: { boxes: true, items: true } });
+    const { boxes: oldBoxes, items: oldItems, ...oldRow } = s;
+    const { boxes: newBoxes, items: newItems, ...newRow } = fresh;
+    const changes = diff({ ...oldRow, boxes: lines(oldBoxes), items: lines(oldItems) }, { ...newRow, boxes: lines(newBoxes), items: lines(newItems) });
     await audit(this.prisma, user.id, 'shipment', id, 'update', {
+      changes,
       ...input,
       // Before / after, for the grand total history and weight history reports.
       _before: { taxableAmount: s.taxableAmount, freight: s.freight, actualWeight: s.actualWeight, volumetricWeight: s.volumetricWeight, chargeableWeight: s.chargeableWeight },

@@ -8,7 +8,7 @@
 import { BadRequestException, Controller, Get, NotFoundException, Param, Post, Put } from '@nestjs/common';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, RequirePermission } from '../auth/decorators';
-import { audit } from '../common/audit';
+import { audit, auditChange } from '../common/audit';
 import { ZodBody } from '../common/zod';
 import { customerSection } from '../masters/party-settings';
 import { PrismaService } from '../prisma/prisma.service';
@@ -139,6 +139,7 @@ export class CustomInvoicesController {
 
   private async save(id: string | null, b: CustomInvoice, u: AuthUser) {
     const { code, name, active, ...data } = b;
+    const old = id ? await this.prisma.masterRecord.findUnique({ where: { id } }) : null;
     const dup = await this.prisma.masterRecord.findFirst({ where: { type: TYPE, code, NOT: id ? { id } : undefined } });
     if (dup) throw new BadRequestException(`Custom invoice ${code} already exists`);
     const rec = await this.prisma.$transaction(async (tx) => {
@@ -151,7 +152,8 @@ export class CustomInvoicesController {
       const row = { type: TYPE, code, name, active, data: data as object };
       return id ? tx.masterRecord.update({ where: { id }, data: row }) : tx.masterRecord.create({ data: { ...row, createdById: u.id } });
     });
-    await audit(this.prisma, u.id, 'custom-invoice', rec.id, id ? 'update' : 'create', { code });
+    if (old) await auditChange(this.prisma, u.id, 'custom-invoice', rec.id, { code: old.code, name: old.name, active: old.active, data: old.data }, { code: rec.code, name: rec.name, active: rec.active, data: rec.data });
+    else await audit(this.prisma, u.id, 'custom-invoice', rec.id, 'create', { created: { code: rec.code, name: rec.name } });
     return fromRecord(rec);
   }
 }

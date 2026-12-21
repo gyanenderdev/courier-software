@@ -2,6 +2,7 @@
 
 import { FormEvent, useState } from 'react';
 import PartySettings from '@/components/PartySettings';
+import HistoryButton from '@/components/History';
 import Shell from '@/components/Shell';
 import { ErrorBox, useAction, useApi } from '@/components/ui';
 import { api, can, fmt } from '@/lib/api';
@@ -32,10 +33,10 @@ export default function VendorsServices() {
       {open && <PartySettings key={open.kind + open.id} {...open} onClose={() => setOpen(null)} />}
       {vendors.data?.map((vd) => (
         <div className="panel" key={vd.id}>
-          <div className="row"><h2 style={{ margin: 0 }}>{vd.name} <span className="muted">({vd.code} · adapter: {vd.carrierCode})</span></h2><div className="spacer" /><button className="link" onClick={() => setOpen({ kind: 'vendor', id: vd.id, title: `Vendor ${vd.code} · settings` })}>Vendor settings</button></div>
+          <div className="row"><h2 style={{ margin: 0 }}>{vd.name} <span className="muted">({vd.code} · adapter: {vd.carrierCode})</span></h2><div className="spacer" /><button className="link" onClick={() => setOpen({ kind: 'vendor', id: vd.id, title: `Vendor ${vd.code} · settings` })}>Vendor settings</button><HistoryButton entity="vendor" id={vd.id} title={`Vendor ${vd.code}`} /></div>
           <table>
             <thead><tr><th>Service</th><th>Name</th><th>Carrier code</th><th>Credential profile</th><th className="r">Vol. divisor</th><th className="r">Rounding</th><th>Auto-book</th><th>Active</th><th></th></tr></thead>
-            <tbody>{vd.services.map((sv: any) => <tr key={sv.id}><td>{sv.code}</td><td>{sv.name}</td><td>{sv.carrierServiceCode}</td><td>{sv.credentialProfile ? `CARRIER_${sv.credentialProfile}_*` : '–'}</td><td className="r">{sv.volumetricDivisor}</td><td className="r">{Number(sv.weightRounding)}</td><td>{sv.autoBook ? 'Yes' : 'No'}</td><td>{sv.active ? 'Yes' : 'No'}</td><td><button className="link" onClick={() => setOpen({ kind: 'service', id: sv.id, title: `Service ${sv.code} · settings` })}>Settings</button></td></tr>)}</tbody>
+            <tbody>{vd.services.map((sv: any) => <tr key={sv.id}><td>{sv.code}</td><td>{sv.name}</td><td>{sv.carrierServiceCode}</td><td>{sv.credentialProfile ? `CARRIER_${sv.credentialProfile}_*` : '–'}</td><td className="r">{sv.volumetricDivisor}</td><td className="r">{Number(sv.weightRounding)}</td><td>{sv.autoBook ? 'Yes' : 'No'}</td><td>{sv.active ? 'Yes' : 'No'}</td><td className="nowrap"><button className="link" onClick={() => setOpen({ kind: 'service', id: sv.id, title: `Service ${sv.code} · settings` })}>Settings</button><HistoryButton entity="service" id={sv.id} title={`Service ${sv.code}`} /></td></tr>)}</tbody>
           </table>
         </div>
       ))}
@@ -80,8 +81,8 @@ export default function VendorsServices() {
       <div className="panel">
         <h2>Zones</h2>
         <table>
-          <thead><tr><th>Code</th><th>Name</th><th>Countries</th></tr></thead>
-          <tbody>{zones.data?.map((zn) => <tr key={zn.id}><td>{zn.code}</td><td>{zn.name}</td><td>{zn.countries.map((c: any) => c.countryCode).join(', ')}</td></tr>)}</tbody>
+          <thead><tr><th>Code</th><th>Name</th><th>Countries</th><th></th></tr></thead>
+          <tbody>{zones.data?.map((zn) => <tr key={zn.id}><td>{zn.code}</td><td>{zn.name}</td><td>{zn.countries.map((c: any) => c.countryCode).join(', ')}</td><td><HistoryButton entity="zone" id={zn.id} title={`Zone ${zn.code}`} /></td></tr>)}</tbody>
         </table>
         {can('zones:create') && (
           <form className="row" style={{ marginTop: 12 }} onSubmit={submit(() => api('/zones', { body: { code: z.code, name: z.name, countries: z.countries.split(/[\s,]+/).filter(Boolean) } }))}>

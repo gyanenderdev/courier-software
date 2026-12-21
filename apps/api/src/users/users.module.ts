@@ -8,7 +8,7 @@ import { allPermissionKeys, effectivePermissions } from '../auth/permissions';
 import { csvCell } from '../common/csv';
 import { ZodQuery, patchOf } from '../common/zod';
 import { MAX_UPLOAD_BYTES, StorageModule, StorageService } from '../storage/storage.service';
-import { audit } from '../common/audit';
+import { audit, auditChange } from '../common/audit';
 import { ZodBody } from '../common/zod';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -134,6 +134,8 @@ export class UsersController {
     if (id === u.id && (b.active === false || b.onLeave)) throw new BadRequestException("You can't disable yourself");
     if (id === u.id && (b.deniedPermissions?.length || b.roleId)) throw new BadRequestException("You can't change your own rights");
     await this.checkRefs(b);
+    const old = await this.prisma.user.findUnique({ where: { id }, select: userSelect });
+    if (!old) throw new NotFoundException('User not found');
     const { password, hubIds, extraPermissions, deniedPermissions, awbServiceTypes, ...data } = b;
     const user = await this.prisma.$transaction(async (tx) => {
       if (hubIds) {
@@ -149,7 +151,10 @@ export class UsersController {
         select: userSelect,
       });
     });
-    await audit(this.prisma, u.id, 'user', id, 'update', { ...b, password: password ? '***' : undefined });
+    const view = (x: typeof user) => ({ ...x, role: x.role?.name ?? null, hubs: x.hubs.map((h) => h.hubId).sort().join(',') });
+    const after = view(user) as Record<string, unknown>;
+    const touched = Object.fromEntries(Object.keys(b).map((k) => (k === 'hubIds' ? 'hubs' : k === 'roleId' ? 'role' : k)).filter((k) => k in after).map((k) => [k, after[k]]));
+    await auditChange(this.prisma, u.id, 'user', id, view(old), touched, 'update', password ? { passwordReset: true } : undefined);
     return shape(user);
   }
 

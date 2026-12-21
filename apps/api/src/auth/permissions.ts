@@ -49,6 +49,7 @@ export const SPECIAL_PERMISSIONS = {
   'drs:pod_upload': 'Upload proof of delivery and close delivery results',
   'accounts:credit_override': 'Book AWBs for a customer who is over the credit limit',
   'portal:use': 'Customer portal login (only their own company data)',
+  'audit:view': 'See the full audit log (who changed what, old and new values) of every module',
 } as const;
 
 export type Module = (typeof MODULES)[number];
@@ -102,7 +103,7 @@ export const DEFAULT_ROLES: Record<string, { description: string; permissions: s
       'awb:*', 'manifest:*', 'pickup:*', 'drs:*', 'transfer:*', 'invoice:*', 'accounts:*', 'purchase:*', 'crm:*', 'tracking:*', 'contracts:*', 'customers:*', 'reports:*', 'notifications:*', 'customs:*', 'masters:*',
       ...view('vendors', 'services', 'zones', 'hubs', 'companies', 'users'),
       'awb.vendor:view', 'awb.vendor:edit', 'awb.weight:edit_after_inscan', 'awb:inscan', 'awb:unlock',
-      'awb:carrier_book', 'awb.label:reprint', 'manifest:unlock', 'reports:profitability', 'accounts:credit_override', 'awb.sales:edit', 'awb.weight:manual', 'invoice:einvoice',
+      'awb:carrier_book', 'awb.label:reprint', 'manifest:unlock', 'reports:profitability', 'accounts:credit_override', 'awb.sales:edit', 'awb.weight:manual', 'invoice:einvoice', 'audit:view',
     ],
   },
   Supervisor: {

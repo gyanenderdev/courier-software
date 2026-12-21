@@ -6,7 +6,7 @@
 import { BadRequestException, Body, Controller, Get, Injectable, Module, NotFoundException, Param, Put } from '@nestjs/common';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, RequirePermission } from '../auth/decorators';
-import { audit } from '../common/audit';
+import { auditChange } from '../common/audit';
 import { ZodBody } from '../common/zod';
 import { PrismaService } from '../prisma/prisma.service';
 import { CUSTOMER_SWITCHES, SERVICE_SWITCHES, Switch, VENDOR_SWITCHES } from './itd-switches';
@@ -335,11 +335,11 @@ export class CustomerSettingsController {
 
   @Put(':id/form/main') @RequirePermission('customers:update')
   async main(@Param('id') id: string, @ZodBody(CustomerMainSchema) b: z.infer<typeof CustomerMainSchema>, @CurrentUser() u: AuthUser) {
-    await this.svc.customer(id);
+    const before = await this.svc.customer(id);
     if (b.parentCustomerId === id) throw new BadRequestException('A customer cannot be its own parent');
     await this.svc.checkIds({ users: [b.salesmanId], hubs: [b.originHubId], customers: [b.parentCustomerId] });
     await this.prisma.customer.update({ where: { id }, data: b });
-    await audit(this.prisma, u.id, 'customer', id, 'form_main', b);
+    await auditChange(this.prisma, u.id, 'customer', id, before, b, 'form_main');
     return this.form(id);
   }
 
@@ -360,7 +360,7 @@ export class CustomerSettingsController {
     if (section === 'portal') { next.showForwardingNo = b.showForwardingNo; next.pickupHubId = b.pickupHubId ?? undefined; }
     if (section === 'profile') next.billingEmail = b.billingEmail ?? undefined;
     await this.prisma.customer.update({ where: { id }, data: { settings: next as any } });
-    await audit(this.prisma, u.id, 'customer', id, `form_${section}`, b);
+    await auditChange(this.prisma, u.id, 'customer', id, { [section]: old[section] ?? {} }, { [section]: b }, `form_${section}`);
     return this.form(id);
   }
 }
@@ -393,7 +393,7 @@ export class ServiceSettingsController {
     if (b.minChargeableWtPerAwb && b.maxChargeableWtPerAwb && b.minChargeableWtPerAwb > b.maxChargeableWtPerAwb) throw new BadRequestException('Min chargeable weight is above max');
     await this.svc.checkIds({ hubs: [b.hubId], users: [b.csPersonId, b.billingPersonId] });
     await this.prisma.service.update({ where: { id }, data: { settings: b as any } });
-    await audit(this.prisma, u.id, 'service', id, 'settings', b);
+    await auditChange(this.prisma, u.id, 'service', id, { settings: old }, { settings: b }, 'settings');
     return b;
   }
   @Put(':id/switches') @RequirePermission('services:update')
@@ -401,7 +401,7 @@ export class ServiceSettingsController {
     const old = await this.get(id);
     const sw = ServiceSettingsSchema.shape.switches.parse(raw ?? {});
     await this.prisma.service.update({ where: { id }, data: { settings: { ...old, switches: sw } as any } });
-    await audit(this.prisma, u.id, 'service', id, 'switches', sw);
+    await auditChange(this.prisma, u.id, 'service', id, { switches: old.switches }, { switches: sw }, 'switches');
     return { ...old, switches: sw };
   }
 }
@@ -422,7 +422,7 @@ export class VendorSettingsController {
     if (!raw || !('switches' in raw)) b.switches = old.switches;
     await this.svc.checkIds({ hubs: [b.destinationHubId] });
     await this.prisma.vendor.update({ where: { id }, data: { settings: b as any } });
-    await audit(this.prisma, u.id, 'vendor', id, 'settings', b);
+    await auditChange(this.prisma, u.id, 'vendor', id, { settings: old }, { settings: b }, 'settings');
     return b;
   }
   @Put(':id/switches') @RequirePermission('vendors:update')
@@ -430,7 +430,7 @@ export class VendorSettingsController {
     const old = await this.get(id);
     const sw = VendorSettingsSchema.shape.switches.parse(raw ?? {});
     await this.prisma.vendor.update({ where: { id }, data: { settings: { ...old, switches: sw } as any } });
-    await audit(this.prisma, u.id, 'vendor', id, 'switches', sw);
+    await auditChange(this.prisma, u.id, 'vendor', id, { switches: old.switches }, { switches: sw }, 'switches');
     return { ...old, switches: sw };
   }
 }

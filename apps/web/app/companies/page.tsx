@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, useState } from 'react';
+import HistoryButton from '@/components/History';
 import Shell from '@/components/Shell';
 import { ErrorBox, useAction, useApi } from '@/components/ui';
 import { api, can } from '@/lib/api';
@@ -72,7 +73,7 @@ export default function Companies() {
                 <td><b>{c.code}</b></td><td>{c.name}</td><td>{c.email ?? ''}</td><td>{c.phone ?? ''}</td><td>{c.website ?? ''}</td><td>{c.city ?? ''}</td><td>{c.state}</td>
                 <td>{c.pan ?? ''}</td><td>{c.cin ?? ''}</td><td>{c.gstin ?? ''}</td><td>{c.sacCode ?? ''}</td>
                 <td>{c.active ? <span className="badge DELIVERED">Active</span> : <span className="badge">Inactive</span>}</td>
-                <td>{edit && <button className="link" onClick={() => setF({ ...c })}>Edit</button>}</td>
+                <td className="nowrap">{edit && <button className="link" onClick={() => setF({ ...c })}>Edit</button>}<HistoryButton entity="company" id={c.id} title={`Company ${c.code}`} /></td>
               </tr>
             ))}
           </tbody>
@@ -133,7 +134,7 @@ function Ranges({ c, edit, reload }: { c: Company; edit: boolean; reload: () => 
             <tr key={x.id}>
               <td>{x.name ?? ''}</td><td>{x.code ?? ''}</td><td>{x.prefix}</td><td>{x.suffix}</td><td><b>{sample(x)}</b></td><td>{x.invoiceHead ?? ''}</td>
               <td>{x.active ? 'Active' : 'Inactive'}</td>
-              <td>{edit && <button className="link" onClick={() => setS({ ...x })}>Edit</button>}</td>
+              <td className="nowrap">{edit && <button className="link" onClick={() => setS({ ...x })}>Edit</button>}<HistoryButton entity="invoice_series" id={x.id} title={`Invoice range ${x.prefix}`} /></td>
             </tr>
           ))}
           {!c.series.length && <tr><td colSpan={8} className="muted">No invoice range yet.</td></tr>}

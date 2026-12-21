@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, useState } from 'react';
+import HistoryButton from '@/components/History';
 import Shell from '@/components/Shell';
 import { ErrorBox, useAction, useApi } from '@/components/ui';
 import { api, can } from '@/lib/api';
@@ -77,7 +78,7 @@ export default function Hubs() {
                 <td><b>{h.code}</b></td><td>{h.name}</td><td>{h.type ?? ''}</td><td>{h.city ?? ''}</td><td>{h.state ?? ''}</td><td>{h.airportCode ?? ''}</td>
                 <td>{[h.phone, h.email].filter(Boolean).join(' · ')}</td><td>{co(h.companyId)}</td><td>{h.isDestination ? 'Yes' : ''}</td>
                 <td>{h.active ? <span className="badge DELIVERED">Active</span> : <span className="badge">Inactive</span>}</td>
-                <td>{can('hubs:update') && <button className="link" onClick={() => setF({ ...h })}>Edit</button>}</td>
+                <td className="nowrap">{can('hubs:update') && <button className="link" onClick={() => setF({ ...h })}>Edit</button>}<HistoryButton entity="hub" id={h.id} title={`Hub ${h.code}`} /></td>
               </tr>
             ))}
           </tbody>
