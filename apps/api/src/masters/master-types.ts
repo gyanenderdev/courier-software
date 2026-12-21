@@ -242,7 +242,7 @@ export const MASTER_TYPES: MasterType[] = [
       service('service', 'Service', { required: true }), date('from', 'From date', { required: true, list: true }), date('till', 'Till date', { list: true }),
       customer('customer', 'Customer'), t('customerType', 'Customer type'), hub('originHub', 'Origin hub', { list: false }), hub('destHub', 'Destination hub', { list: false }), ref('product', 'Product', 'product', { list: false }),
       zone('destZone', 'Destination zone'), listOf('destCountries', 'Destination countries (codes)', { list: true }), zone('originZone', 'Origin zone', { list: false }), listOf('originStates', 'Origin states'), listOf('originCities', 'Origin cities'), listOf('originPincodes', 'Origin pincodes'),
-      listOf('destStates', 'Destination states'), listOf('destCities', 'Destination cities'),
+      listOf('destPincodes', 'Destination pincodes'), listOf('destStates', 'Destination states'), listOf('destCities', 'Destination cities'),
       num('minPieces', 'Min pieces'), num('maxPieces', 'Max pieces'), num('minWeight', 'Min weight (kg)'), num('maxWeight', 'Max weight (kg)'), t('groupCode', 'Group code'),
     ],
   },
@@ -252,7 +252,7 @@ export const MASTER_TYPES: MasterType[] = [
     fields: [
       service('service', 'Service', { required: true }), vendor('vendor', 'Vendor', { required: true }), date('from', 'From date', { required: true, list: true }), date('till', 'Till date'),
       hub('originHub', 'Origin hub', { list: false }), hub('destHub', 'Destination hub', { list: false }), zone('destZone', 'Destination zone'), listOf('destCountries', 'Destination countries (codes)', { list: true }), zone('originZone', 'Origin zone', { list: false }), listOf('originStates', 'Origin states'), listOf('originCities', 'Origin cities'), listOf('originPincodes', 'Origin pincodes'),
-      listOf('destStates', 'Destination states'), listOf('destCities', 'Destination cities'),
+      listOf('destPincodes', 'Destination pincodes'), listOf('destStates', 'Destination states'), listOf('destCities', 'Destination cities'),
       num('minPieces', 'Min pieces'), num('maxPieces', 'Max pieces'), num('minWeight', 'Min weight (kg)'), num('maxWeight', 'Max weight (kg)'), t('groupCode', 'Group code'),
     ],
   },

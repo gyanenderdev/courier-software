@@ -332,6 +332,7 @@ export class ShipmentsService {
       volumetricWeight: Number(priced.data.volumetricWeight), ...routeCtx,
     };
     await this.rules.checkServiceMapping(ruleCtx);
+    await this.rules.checkRouteSwitches(ruleCtx, service, input.codAmount);
     checkBookingRules(customer, service, {
       referenceNo: input.referenceNo, contents: input.contents, docType: input.docType, declaredValue: exp.declared,
       pieces, actualWeight: Number(priced.data.actualWeight), chargeableWeight: Number(priced.data.chargeableWeight), consigneeLine1: input.consignee.line1,
