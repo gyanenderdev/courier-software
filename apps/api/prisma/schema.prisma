@@ -911,6 +911,10 @@ model Invoice {
   cgst             Decimal             @db.Decimal(12, 2)
   sgst             Decimal             @db.Decimal(12, 2)
   igst             Decimal             @db.Decimal(12, 2)
+  // Customer switches: GST (normal), LUT (no GST), SEZ_IGST, RCM (reverse charge: tax shown, not collected), NONE.
+  taxMode          String              @default("GST")
+  // Grand total rounded to the rupee (customer switch "Don't round off invoice grand total" turns it off).
+  roundOff         Decimal             @default(0) @db.Decimal(12, 2)
   total            Decimal             @db.Decimal(12, 2)
   status           InvoiceStatus       @default(FINAL)
   locked           Boolean             @default(true)
