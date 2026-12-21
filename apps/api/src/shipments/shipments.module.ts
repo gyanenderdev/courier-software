@@ -13,6 +13,7 @@ import { ShipmentStatus } from '../generated/prisma/enums';
 import { PrismaService } from '../prisma/prisma.service';
 import { RatesModule } from '../rates/rates.module';
 import { commercialInvoiceHtml } from './commercial-invoice';
+import { awbLabelHtml } from './awb-label';
 import { CreateShipmentInput, CreateShipmentSchema, ListShipmentsSchema, UpdateShipmentInput, UpdateShipmentSchema, SalesBillingInput, SalesBillingSchema } from './shipments.schemas';
 import { ShipmentsService } from './shipments.service';
 import { ci, jsonKeyContains, jsonNameContains } from '../common/db';
@@ -150,6 +151,28 @@ export class ShipmentsController {
   @RequirePermission('awb:create')
   create(@ZodBody(CreateShipmentSchema) body: CreateShipmentInput, @CurrentUser() user: AuthUser) {
     return this.shipments.create(body, user);
+  }
+
+  /** Own AWB labels, one 4x6 page each (ITD bulk label print). ids: AWB nos. or ids, comma separated. */
+  @Get('awb-labels')
+  @RequirePermission('awb:view')
+  async awbLabels(@ZodQuery(z.object({ ids: z.string().min(1).max(20_000) })) q: { ids: string }, @CurrentUser() user: AuthUser, @Res() res: Response) {
+    const keys = [...new Set(q.ids.split(/[\s,]+/).filter(Boolean))].slice(0, 500);
+    const list = [];
+    for (const k of keys) list.push(await this.shipments.get(k, user));
+    this.sendLabels(res, list);
+  }
+
+  @Get(':id/awb-label')
+  @RequirePermission('awb:view')
+  async awbLabel(@Param('id') id: string, @CurrentUser() user: AuthUser, @Res() res: Response) {
+    this.sendLabels(res, [await this.shipments.get(id, user)]);
+  }
+
+  private sendLabels(res: Response, list: any[]) {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:");
+    res.send(awbLabelHtml(list));
   }
 
   @Get(':id')

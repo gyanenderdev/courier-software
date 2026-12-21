@@ -121,7 +121,8 @@ function Detail() {
         {can('crm:create') && <Link className="button" href={`/tickets?awb=${s.awbNo}`}>Raise complaint</Link>}
         {s.originCountry !== s.destCountry && <button onClick={() => act.run(() => openFile(`/shipments/${s.id}/commercial-invoice`))}>Commercial invoice</button>}
         {can('customs:view') && (s.originCountry === 'IN') !== (s.destCountry === 'IN') && <Link className="button" href={`/customs/${s.awbNo}`}>Customs</Link>}
-        {s.forwardingNo && <button onClick={() => act.run(() => openFile(`/shipments/${s.id}/label`))}>Label</button>}
+        <button onClick={() => act.run(() => openFile(`/shipments/${s.id}/awb-label`))}>AWB label</button>
+        {s.forwardingNo && <button onClick={() => act.run(() => openFile(`/shipments/${s.id}/label`))}>Carrier label</button>}
         {s.podPath && <button onClick={() => act.run(() => openFile(`/shipments/${s.id}/pod`))}>POD</button>}
         <Link className="button" href={`/track/${s.awbNo}`} target="_blank">Track</Link>
         {can('awb:hold') && s.status !== 'CANCELLED' && !s.onHold && !s.invoice && (
@@ -174,6 +175,8 @@ function Detail() {
             {(s.mawbNo || s.forwardingNo2 || s.forwardingNo3) && <><div>MAWB / fwd. 2, 3</div><div>{[s.mawbNo, s.forwardingNo2, s.forwardingNo3].filter(Boolean).join(' · ')}</div></>}
             {(Number(s.codAmount) > 0 || Number(s.insuredValue) > 0) && <><div>COD / insured</div><div>{Number(s.codAmount) > 0 ? `COD ₹ ${fmt.money(s.codAmount)}` : ''}{Number(s.insuredValue) > 0 ? ` Insured ₹ ${fmt.money(s.insuredValue)}` : ''}</div></>}
             {s.pickupAt && <><div>Pickup</div><div>{fmt.dateTime(s.pickupAt)}</div></>}
+            {s.appointmentAt && <><div>Appointment delivery</div><div>{fmt.dateTime(s.appointmentAt)}</div></>}
+            {s.bookingExtra && Object.keys(s.bookingExtra).length > 0 && <><div>More details</div><div>{Object.entries(EXTRA_LABELS).filter(([k]) => s.bookingExtra[k] !== undefined && s.bookingExtra[k] !== '').map(([k, l]) => `${l}: ${s.bookingExtra[k] === true ? 'Yes' : /Date|From/.test(k) ? fmt.date(s.bookingExtra[k]) : s.bookingExtra[k]}`).join(' · ')}</div></>}
             {s.isOda && <><div>Delivery area</div><div><span className="badge ON_HOLD">ODA</span> out of delivery area pincode</div></>}
             {s.alertEmails && <><div>Alert emails</div><div>{s.alertEmails}</div></>}
             {s.remarks && <><div>Remarks</div><div>{s.remarks}</div></>}
@@ -214,6 +217,15 @@ function Detail() {
               <table>
                 <thead><tr><th>Description</th><th>HS</th><th className="r">Qty</th><th className="r">Unit value</th></tr></thead>
                 <tbody>{s.items.map((it: any) => <tr key={it.id}><td>{it.description}</td><td>{it.hsCode}</td><td className="r">{it.quantity}</td><td className="r">{fmt.money(it.unitValue)}</td></tr>)}</tbody>
+              </table>
+            </>
+          )}
+          {s.materials?.length > 0 && (
+            <>
+              <h2 style={{ marginTop: 16 }}>Inventory / material</h2>
+              <table>
+                <thead><tr><th>Inventory no.</th><th>Name</th><th>HS</th><th className="r">Qty</th><th className="r">Rate</th><th>GST</th><th className="r">IGST</th><th className="r">CGST</th><th className="r">SGST</th><th className="r">Amount</th></tr></thead>
+                <tbody>{s.materials.map((m: any, i: number) => <tr key={i}><td>{m.inventoryNo ?? ''}</td><td>{m.name}</td><td>{m.hsCode ?? ''}</td><td className="r">{m.quantity}</td><td className="r">{fmt.money(m.unitRate)}</td><td>{m.gstType === 'NONE' ? '–' : `${m.gstType === 'IGST' ? 'IGST' : 'CGST+SGST'} ${m.taxPercent}%`}</td><td className="r">{fmt.money(m.igst)}</td><td className="r">{fmt.money(m.cgst)}</td><td className="r">{fmt.money(m.sgst)}</td><td className="r"><b>{fmt.money(m.amount)}</b></td></tr>)}</tbody>
               </table>
             </>
           )}
@@ -273,6 +285,12 @@ function Detail() {
     </>
   );
 }
+
+const EXTRA_LABELS: Record<string, string> = {
+  isDraft: 'Draft', shipmentType: 'Shipment type', collectDateFrom: 'Collect from', tokenNo: 'Token no.', jobNo: 'Job no.', shippingBillNo: 'Shipping bill', shippingBillDate: 'SB date',
+  pickupCount: 'Pickup count', entryNo: 'Entry no.', signatureRequired: 'Signature required', totalQuantity: 'Total qty', uspsNo: 'USPS no.', forwarder: 'Forwarder', runNo: 'Run no.',
+  projectName: 'Project', estimateNo: 'Estimate no.', brand: 'Brand',
+};
 
 export default function ShipmentPage() {
   return (

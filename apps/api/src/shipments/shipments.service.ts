@@ -18,6 +18,7 @@ import { csbFor, exportProblems, itemsTotal, valueNeedsConfirm } from './export-
 import { checkBookingRules } from '../masters/party-settings';
 import { applySalesBilling, salesBaseFromQuote, SalesOverride } from '../rates/sales-billing';
 import { CreateShipmentInput, CreateShipmentSchema, UpdateShipmentInput } from './shipments.schemas';
+import { Material, moveStock, priceMaterials } from './materials';
 import { RuleContext, RulesService } from '../masters/rules';
 
 type Tx = Prisma.TransactionClient;
@@ -144,6 +145,9 @@ export class ShipmentsService {
     const data: Record<string, unknown> = {};
     const pick = ['exportType', 'csbForm', 'incoterm', 'exportReason', 'igstPaid', 'forwardingNo2', 'forwardingNo3', 'mawbNo', 'commercialInvoiceNo', 'commercialInvoiceDate', 'ewayBillNo', 'poNumber', 'projectCode', 'remarks', 'codAmount', 'insuredValue', 'alertEmails'] as const;
     for (const k of pick) if (input[k] !== undefined) data[k] = input[k];
+    if (input.appointmentAt !== undefined) data.appointmentAt = input.appointmentAt;
+    if (input.bookingExtra !== undefined) data.bookingExtra = stripNulls(input.bookingExtra);
+    if (input.materials !== undefined) data.materials = priceMaterials(input.materials);
     // Codes from the simple masters (Master > Product / Dispatch type / Insurance by).
     for (const [k, type, label] of [['productCode', 'product', 'Product'], ['dispatchType', 'dispatch-type', 'Dispatch type'], ['insuranceBy', 'insurance-by', 'Insurance by']] as const) {
       const v = input[k];
@@ -353,6 +357,10 @@ export class ShipmentsService {
           },
         },
       });
+      if (header.materials) {
+        const lines = await moveStock(tx, customer.id, header.materials as Material[], -1);
+        await tx.shipment.update({ where: { id: created.id }, data: { materials: lines as any } });
+      }
       if (paymentMode === 'WALLET') await settleShipment(tx, created.id, user.id, hasPermission(user.permissions, 'accounts:credit_override'));
       return created;
     });
@@ -641,6 +649,10 @@ export class ShipmentsService {
     const updated = await this.prisma.$transaction(async (tx) => {
       if (input.boxes) await tx.shipmentBox.deleteMany({ where: { shipmentId: id } });
       if (input.items) await tx.shipmentItem.deleteMany({ where: { shipmentId: id } });
+      if (header.materials) {
+        await moveStock(tx, s.customerId, ((s.materials ?? []) as Material[]), 1);
+        header.materials = await moveStock(tx, s.customerId, header.materials as Material[], -1);
+      }
       const u = await tx.shipment.update({
         where: { id },
         data: {
@@ -778,6 +790,7 @@ export class ShipmentsService {
         },
       });
       await settleShipment(tx, id, user.id); // wallet money back
+      if (s.materials) await moveStock(tx, s.customerId, s.materials as Material[], 1); // stock back
     });
     await audit(this.prisma, user.id, 'shipment', id, 'cancel', { reason });
     return this.get(id, user);

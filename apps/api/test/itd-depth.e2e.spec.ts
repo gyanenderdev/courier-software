@@ -97,4 +97,59 @@ run('ITD form depth (e2e)', () => {
     const bad = await h.api('post', '/notes').send({ kind: 'CREDIT', customerId: ids.customer, companyId: companies.body[0].id, noteDate: '2026-12-12', reason: 'x', awbNo: 'NOPE999', taxableAmount: 10, gstRate: 18 });
     expect(bad.status).toBe(400);
   });
+  it('booking Material grid takes stock from the customer inventory, cancel puts it back; header extras and own label', async () => {
+    const inv = await h.api('post', '/masters/inventory').send({ code: 'INV-1', name: 'Phone case', data: { customer: ids.customer, hsCode: '39269099', availableQty: 10, unitRate: 50, gstType: 'IGST', taxPercent: 18 } });
+    expect(inv.status, JSON.stringify(inv.body)).toBe(201);
+    const s = await book({
+      actualWeight: 1, appointmentAt: '2026-12-24T10:30:00.000Z',
+      bookingExtra: { tokenNo: 'T-9', jobNo: 'J-1', uspsNo: '9400100000000000000000', signatureRequired: true, totalQuantity: 4 },
+      materials: [{ inventoryNo: 'inv-1', name: 'Phone case', quantity: 4, unitRate: 50, gstType: 'IGST', taxPercent: 18 }],
+    });
+    expect(s.status, JSON.stringify(s.body)).toBe(201);
+    const full = (await h.api('get', `/shipments/${s.body.id}`)).body;
+    expect(full.materials[0]).toMatchObject({ inventoryId: inv.body.id, inventoryNo: 'INV-1', igst: 36, amount: 236 });
+    expect(full.bookingExtra).toMatchObject({ tokenNo: 'T-9', uspsNo: '9400100000000000000000', signatureRequired: true });
+    expect(full.appointmentAt).toBe('2026-12-24T10:30:00.000Z');
+    const stock = async () => Number((await h.api('get', '/masters/inventory?q=INV-1')).body.items.find((x: any) => x.id === inv.body.id).data.availableQty);
+    expect(await stock()).toBe(6);
+    const tooMany = await book({ actualWeight: 1, materials: [{ inventoryId: inv.body.id, name: 'Phone case', quantity: 7 }] });
+    expect(tooMany.status).toBe(400);
+    expect(tooMany.body.message).toContain('Only 6');
+    const label = await h.api('get', `/shipments/awb-labels?ids=${s.body.awbNo}`);
+    expect(label.status).toBe(200);
+    expect(label.text).toContain(s.body.awbNo);
+    await h.api('post', `/shipments/${s.body.id}/cancel`).send({ reason: 'Customer cancelled' });
+    expect(await stock()).toBe(10);
+  });
+  it('outstanding: unbilled count, debit / credit, balance with and without unbilled, filters', async () => {
+    const all = await h.api('get', '/accounts/outstanding?excludeZero=false');
+    expect(all.status, JSON.stringify(all.body)).toBe(200);
+    const row = all.body.rows.find((r: any) => r.customer.id === ids.customer);
+    expect(row.unbilledCount).toBeGreaterThan(0);
+    expect(Number(row.balanceInclUnbilled)).toBeCloseTo(Number(row.balanceExclUnbilled) + Number(row.unbilled), 2);
+    expect(Number(row.balanceExclUnbilled)).toBeCloseTo(Number(row.debit) - Number(row.credit), 2);
+    const neg = await h.api('get', '/accounts/outstanding?excludeNegative=true');
+    expect(neg.body.rows.every((r: any) => Number(r.exposure) >= 0)).toBe(true);
+    const none = await h.api('get', '/accounts/outstanding?customerType=NO-SUCH-TYPE');
+    expect(none.body.rows).toEqual([]);
+  });
+  it('pickup sheet rows (dockets, AWBs / PCS received, amount) and manifest / bag extras', async () => {
+    const [hubs, staff, vendors] = await Promise.all([h.api('get', '/hubs'), h.api('get', '/staff'), h.api('get', '/vendors')]);
+    const hub = hubs.body.find((x: any) => x.code === 'DEL').id;
+    const p = await h.api('post', '/pickups').send({ customerId: ids.customer, hubId: hub, contactName: 'Ravi', phone: '9999999999', address: { line1: 'Okhla', city: 'New Delhi' }, pickupDate: new Date().toISOString(), pieces: 3 });
+    const sh = await h.api('post', '/pickup-sheets').send({ hubId: hub, assignedToId: staff.body[0].id, date: new Date().toISOString(), pickupIds: [p.body.id], routeCode: 'R1', vehicleDetail: 'Tata Ace', driverName: 'Mohan' });
+    expect(sh.status, JSON.stringify(sh.body)).toBe(201);
+    const row = await h.api('patch', `/pickup-sheets/${sh.body.id}/rows/${p.body.id}`).send({ dockets: 2, awbsReceived: 2, pcsReceived: 3, amount: 450 });
+    expect(row.status, JSON.stringify(row.body)).toBe(200);
+    expect(row.body).toMatchObject({ routeCode: 'R1', vehicleDetail: 'Tata Ace', driverName: 'Mohan' });
+    expect(row.body.pickups[0]).toMatchObject({ dockets: 2, awbsReceived: 2, pcsReceived: 3 });
+    expect(Number(row.body.pickups[0].amount)).toBe(450);
+
+    const m = await h.api('post', '/manifests').send({ hubId: hub, vendorId: vendors.body[0].id, manifestType: 'EXPORT', cflTotalWeight: 120.5, cflTotalBags: 4, cftEntryDate: '2026-12-21', licenseNo: 'LIC-1' });
+    expect(m.status, JSON.stringify(m.body)).toBe(201);
+    const up = await h.api('patch', `/manifests/${m.body.id}`).send({ cflTotalBags: 5 });
+    expect(up.body).toMatchObject({ manifestType: 'EXPORT', cflTotalBags: 5, licenseNo: 'LIC-1' });
+    const bag = await h.api('post', '/bags').send({ hubId: hub, destination: 'SYD', sortingCode: 'AU-1' });
+    expect(bag.body.sortingCode).toBe('AU-1');
+  });
 });

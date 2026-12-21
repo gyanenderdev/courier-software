@@ -49,6 +49,16 @@ const ListSchema = z.object({
 const SheetSchema = z.object({
   hubId: z.string(), assignedToId: z.string(), date: z.coerce.date(), pickupIds: z.array(z.string()).min(1),
   routeName: z.string().trim().max(60).optional(), vehicleNo: z.string().trim().max(20).optional(), controllerId: z.string().optional(), remarks: z.string().trim().max(300).optional(),
+  routeCode: z.string().trim().max(30).optional(), vehicleDetail: z.string().trim().max(100).optional(), driverName: z.string().trim().max(80).optional(),
+});
+/** ITD pickup sheet row: dockets, amount collected, AWBs / PCS received, volume weight. */
+const SheetRowSchema = z.object({
+  dockets: z.coerce.number().int().min(0).max(100_000).nullable().optional(),
+  amount: z.coerce.number().min(0).max(100_000_000).nullable().optional(),
+  awbsReceived: z.coerce.number().int().min(0).max(100_000).nullable().optional(),
+  pcsReceived: z.coerce.number().int().min(0).max(1_000_000).nullable().optional(),
+  volWeight: z.coerce.number().min(0).max(1_000_000).nullable().optional(),
+  remarks: z.string().trim().max(300).optional(),
 });
 const ResultSchema = z.discriminatedUnion('status', [
   z.object({ status: z.literal('PICKED'), awbNos: z.array(z.string().trim().min(1)).default([]), pieces: z.coerce.number().int().positive().optional(), weight: z.coerce.number().min(0).optional() }),
@@ -166,7 +176,7 @@ export class PickupsService {
       const bad = pickups.filter((p) => !['PENDING', 'FAILED'].includes(p.status) || p.hubId !== b.hubId);
       if (bad.length) throw new BadRequestException(`Not available for this sheet: ${bad.map((p) => `${p.pickupNo} (${p.status})`).join(', ')}`);
       const sheetNo = await nextNumber(tx, `PS${yymmdd()}`, 3);
-      const sheet = await tx.pickupSheet.create({ data: { sheetNo, hubId: b.hubId, assignedToId: b.assignedToId, date: b.date, routeName: b.routeName, vehicleNo: b.vehicleNo, controllerId: b.controllerId, remarks: b.remarks, createdById: user.id } });
+      const sheet = await tx.pickupSheet.create({ data: { sheetNo, hubId: b.hubId, assignedToId: b.assignedToId, date: b.date, routeName: b.routeName, routeCode: b.routeCode, vehicleNo: b.vehicleNo, vehicleDetail: b.vehicleDetail, driverName: b.driverName, controllerId: b.controllerId, remarks: b.remarks, createdById: user.id } });
       await tx.pickupRequest.updateMany({ where: { id: { in: b.pickupIds } }, data: { pickupSheetId: sheet.id, status: 'ASSIGNED', statusReason: null } });
       return sheet;
     });
@@ -191,6 +201,15 @@ export class PickupsService {
     if (onlyOwn(user, 'pickup:create') && s.assignedToId !== user.id) throw new NotFoundException('Pickup sheet not found');
     const controller = s.controllerId ? await this.prisma.user.findUnique({ where: { id: s.controllerId }, select: { id: true, name: true } }) : null;
     return { ...s, controller };
+  }
+
+  async sheetRow(id: string, pickupId: string, b: z.infer<typeof SheetRowSchema>, user: AuthUser) {
+    const s = await this.sheet(id, user);
+    if (s.closed) throw new BadRequestException('Pickup sheet is closed');
+    if (!s.pickups.some((p) => p.id === pickupId)) throw new NotFoundException('Pickup is not on this sheet');
+    await this.prisma.pickupRequest.update({ where: { id: pickupId }, data: b });
+    await audit(this.prisma, user.id, 'pickup', pickupId, 'sheet_row', b);
+    return this.sheet(s.id, user);
   }
 
   async closeSheet(id: string, user: AuthUser) {
@@ -225,6 +244,8 @@ export class PickupsController {
   createSheet(@ZodBody(SheetSchema) b: z.infer<typeof SheetSchema>, @CurrentUser() u: AuthUser) { return this.svc.createSheet(b, u); }
   @Get('pickup-sheets/:id') @RequirePermission('pickup:view')
   sheet(@Param('id') id: string, @CurrentUser() u: AuthUser) { return this.svc.sheet(id, u); }
+  @Patch('pickup-sheets/:id/rows/:pickupId') @RequirePermission('pickup:update')
+  sheetRow(@Param('id') id: string, @Param('pickupId') pid: string, @ZodBody(SheetRowSchema) b: z.infer<typeof SheetRowSchema>, @CurrentUser() u: AuthUser) { return this.svc.sheetRow(id, pid, b, u); }
   @Post('pickup-sheets/:id/close') @RequirePermission('pickup:update')
   close(@Param('id') id: string, @CurrentUser() u: AuthUser) { return this.svc.closeSheet(id, u); }
 }

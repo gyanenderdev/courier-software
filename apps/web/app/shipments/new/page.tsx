@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import { FormEvent, useEffect, useState } from 'react';
 import Shell from '@/components/Shell';
 import { ErrorBox, useAction, useApi } from '@/components/ui';
-import { api, ApiError, can, fmt } from '@/lib/api';
+import { api, ApiError, can, fmt, openFile } from '@/lib/api';
 import { Addr, AddressFields, BoxRow, clean, emptyAddr, ItemRow, volKg } from '@/components/booking';
 import { BookingSalesBilling, emptySalesForm, SalesForm, salesFormUsed, toOverride } from '@/components/SalesBilling';
 
@@ -49,6 +49,20 @@ export default function NewBooking() {
   const h = (k: string, label: string, props: Record<string, unknown> = {}) => (
     <label>{label}<input value={hdr[k] ?? ''} onChange={(e) => setHdr({ ...hdr, [k]: e.target.value })} {...props} /></label>
   );
+  // ITD Inventory / Material grid
+  type Mat = { inventoryId: string; name: string; hsCode: string; quantity: string; unitRate: string; gstType: string; taxPercent: string };
+  const emptyMat = (): Mat => ({ inventoryId: '', name: '', hsCode: '', quantity: '1', unitRate: '', gstType: 'NONE', taxPercent: '0' });
+  const [mats, setMats] = useState<Mat[]>([]);
+  const inventory = useApi<{ items: any[] }>(customerId ? '/masters/inventory?active=true&pageSize=500' : null);
+  const invRows = (inventory.data?.items ?? []).filter((x) => !x.data?.customer || x.data.customer === customerId);
+  const setMat = (i: number, patch: Partial<Mat>) => setMats(mats.map((m, j) => (j === i ? { ...m, ...patch } : m)));
+  const matCalc = (m: Mat) => {
+    const taxable = (Number(m.quantity) || 0) * (Number(m.unitRate) || 0);
+    const tax = m.gstType === 'NONE' ? 0 : (taxable * (Number(m.taxPercent) || 0)) / 100;
+    return { igst: m.gstType === 'IGST' ? tax : 0, cgst: m.gstType === 'CGST_SGST' ? tax / 2 : 0, sgst: m.gstType === 'CGST_SGST' ? tax / 2 : 0, amount: taxable + tax };
+  };
+  const [printLabel, setPrintLabel] = useState(false);
+  const x = (k: string, label: string, props: Record<string, unknown> = {}) => h(`x.${k}`, label, props);
   const info = useApi<any>(customerId && can('awb:create') ? `/customers/${customerId}/booking-info` : null);
   const pickups = useApi<any[]>(customerId && can('pickup:view') ? `/pickups?customerId=${customerId}` : null);
   // Weight extras
@@ -116,6 +130,13 @@ export default function NewBooking() {
       bookingDate: str(hdr.bookingDate),
       pickupAt: hdr.pickupAt ? new Date(hdr.pickupAt).toISOString() : undefined,
       codAmount: num(hdr.codAmount),
+      appointmentAt: hdr.appointmentAt ? new Date(hdr.appointmentAt).toISOString() : undefined,
+      bookingExtra: (() => {
+        const e: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(hdr)) if (k.startsWith('x.') && v) e[k.slice(2)] = ['pickupCount', 'totalQuantity'].includes(k.slice(2)) ? Number(v) : v === 'on' ? true : v;
+        return Object.keys(e).length ? e : undefined;
+      })(),
+      materials: mats.filter((m) => m.name).length ? mats.filter((m) => m.name).map((m) => ({ inventoryId: m.inventoryId || undefined, name: m.name, hsCode: m.hsCode || undefined, quantity: Number(m.quantity || 1), unitRate: Number(m.unitRate || 0), gstType: m.gstType, taxPercent: Number(m.taxPercent || 0) })) : undefined,
       insuredValue: num(hdr.insuredValue),
       consignerWeight: num(consignerWeight),
       addWeight: num(addWeight),
@@ -161,6 +182,7 @@ export default function NewBooking() {
       else save.setError(err instanceof Error ? err.message : String(err));
       return;
     }
+    if (r && printLabel) await openFile(`/shipments/${r.id}/awb-label`).catch(() => undefined);
     if (r) router.push(`/shipments/${r.awbNo}${r.carrierError ? '?carrierError=' + encodeURIComponent(r.carrierError) : ''}`);
   }
 
@@ -287,6 +309,38 @@ export default function NewBooking() {
           </div>
         </div>
         </div>
+        <div className="panel sec tone-teal">
+          <div className="row"><h2 style={{ margin: 0 }}>Inventory / material</h2><div className="spacer" /><button type="button" onClick={() => setMats([...mats, emptyMat()])}>+ Add material</button></div>
+          {mats.length > 0 && (
+            <table className="dims" style={{ marginTop: 6 }}>
+              <thead><tr><th>Inventory no.</th><th>Name</th><th className="r">Avail. qty</th><th>HS code</th><th>Qty</th><th>Unit rate</th><th>GST type</th><th>Tax %</th><th className="r">IGST</th><th className="r">CGST</th><th className="r">SGST</th><th className="r">Amount</th><th></th></tr></thead>
+              <tbody>
+                {mats.map((m, i) => {
+                  const inv = invRows.find((r) => r.id === m.inventoryId);
+                  const c = matCalc(m);
+                  return (
+                    <tr key={i}>
+                      <td><select value={m.inventoryId} onChange={(e) => {
+                        const r = invRows.find((y) => y.id === e.target.value);
+                        setMat(i, r ? { inventoryId: r.id, name: r.name, hsCode: r.data?.hsCode ?? '', unitRate: String(r.data?.unitRate ?? ''), gstType: r.data?.gstType || 'NONE', taxPercent: String(r.data?.taxPercent ?? 0) } : { inventoryId: '' });
+                      }}><option value="">Free text</option>{invRows.map((r) => <option key={r.id} value={r.id}>{r.code}</option>)}</select></td>
+                      <td><input value={m.name} onChange={(e) => setMat(i, { name: e.target.value })} style={{ width: 170 }} /></td>
+                      <td className="r ro">{inv ? Number(inv.data?.availableQty ?? 0) : '–'}</td>
+                      <td><input value={m.hsCode} onChange={(e) => setMat(i, { hsCode: e.target.value })} style={{ width: 90 }} /></td>
+                      <td><input type="number" min="0" step="any" value={m.quantity} onChange={(e) => setMat(i, { quantity: e.target.value })} style={{ width: 64 }} /></td>
+                      <td><input type="number" min="0" step="0.01" value={m.unitRate} onChange={(e) => setMat(i, { unitRate: e.target.value })} style={{ width: 84 }} /></td>
+                      <td><select value={m.gstType} onChange={(e) => setMat(i, { gstType: e.target.value })}><option value="NONE">None</option><option value="IGST">IGST</option><option value="CGST_SGST">CGST + SGST</option></select></td>
+                      <td><input type="number" min="0" max="28" step="0.01" value={m.taxPercent} onChange={(e) => setMat(i, { taxPercent: e.target.value })} style={{ width: 56 }} /></td>
+                      <td className="r ro">{fmt.money(c.igst)}</td><td className="r ro">{fmt.money(c.cgst)}</td><td className="r ro">{fmt.money(c.sgst)}</td><td className="r ro"><b>{fmt.money(c.amount)}</b></td>
+                      <td><button type="button" className="link" onClick={() => setMats(mats.filter((_, j) => j !== i))}>Remove</button></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+          {!mats.length && <p className="muted" style={{ fontSize: 11.5, margin: '4px 0 0' }}>Pick items from the customer's inventory (Masters &gt; Inventory); booking takes the quantity out of stock.</p>}
+        </div>
         {info.data && (
           <div className="cust-info">
             <span><b>{info.data.code}</b> {info.data.name}</span>
@@ -304,7 +358,7 @@ export default function NewBooking() {
         <div className="bk-more">
           <div className="panel sec tone-blue">
             <h2>Other details</h2>
-            <div className="addr-grid">
+            <div className="addr-grid dense-grid">
               {h('poNumber', 'PO no.')}
               {h('projectCode', 'Project code')}
               {h('ewayBillNo', 'E-way bill no.', { inputMode: 'numeric', maxLength: 12, pattern: '\\d{12}', title: '12 digits' })}
@@ -314,6 +368,24 @@ export default function NewBooking() {
               {h('mawbNo', 'MAWB no.')}
               {h('forwardingNo2', 'Forwarding no. 2')}
               {h('forwardingNo3', 'Forwarding no. 3')}
+              {h('appointmentAt', 'Appointment delivery', { type: 'datetime-local' })}
+              {x('collectDateFrom', 'Collect date from', { type: 'date' })}
+              {x('shipmentType', 'Shipment type')}
+              {x('tokenNo', 'Token no.')}
+              {x('jobNo', 'Job number')}
+              {x('shippingBillNo', 'Shipping bill no.')}
+              {x('shippingBillDate', 'Shipping bill date', { type: 'date' })}
+              {x('entryNo', 'Entry number')}
+              {x('pickupCount', 'Pickup count', { type: 'number', min: 0, step: 1 })}
+              {x('totalQuantity', 'Total quantity', { type: 'number', min: 0, step: 1 })}
+              {x('uspsNo', 'USPS number')}
+              {x('forwarder', 'Forwarder')}
+              {x('runNo', 'Run number')}
+              {x('projectName', 'Project name')}
+              {x('estimateNo', 'Estimate no.')}
+              {x('brand', 'Brand')}
+              <label className="inline-check"><input type="checkbox" checked={hdr['x.signatureRequired'] === 'on'} onChange={(e) => setHdr({ ...hdr, 'x.signatureRequired': e.target.checked ? 'on' : '' })} /> Signature required</label>
+              <label className="inline-check"><input type="checkbox" checked={hdr['x.isDraft'] === 'on'} onChange={(e) => setHdr({ ...hdr, 'x.isDraft': e.target.checked ? 'on' : '' })} /> Draft entry</label>
               <div className="span2">{h('alertEmails', 'Alert emails (comma separated)')}</div>
               <div className="span2">{h('remarks', 'Remarks')}</div>
             </div>
@@ -391,7 +463,8 @@ export default function NewBooking() {
             </label>
           )}
           <div className="spacer" />
-          <button className="primary" disabled={saving}>{saving ? 'Saving…' : 'Save booking'}</button>
+          <button type="submit" disabled={saving} onClick={() => setPrintLabel(true)}>Save and print label</button>
+          <button className="primary" disabled={saving} onClick={() => setPrintLabel(false)}>{saving ? 'Saving…' : 'Save booking'}</button>
         </div>
       </form>
     </Shell>

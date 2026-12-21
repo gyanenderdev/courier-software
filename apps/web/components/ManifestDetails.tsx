@@ -5,7 +5,7 @@ import { ErrorBox, useAction, useApi } from '@/components/ui';
 import { api, can, fmt } from '@/lib/api';
 
 const local = (d?: string | null) => (d ? new Date(new Date(d).getTime() + 330 * 60_000).toISOString().slice(0, 16) : '');
-const FIELDS: [string, string, 'text' | 'datetime' | 'date' | 'number' | 'hub' | 'vendor' | 'dispatch'][] = [
+const FIELDS: [string, string, 'text' | 'datetime' | 'date' | 'number' | 'hub' | 'vendor' | 'dispatch' | 'company' | 'mtype'][] = [
   ['manifestDate', 'Manifest date', 'date'],
   ['flightNo', 'Flight no.', 'text'],
   ['airline', 'Airline', 'text'],
@@ -25,6 +25,17 @@ const FIELDS: [string, string, 'text' | 'datetime' | 'date' | 'number' | 'hub' |
   ['noOfBoxes', 'No. of boxes', 'number'],
   ['dispatchedBy', 'Load sent by', 'dispatch'],
   ['transporterCnote', 'AWB / RR / CNote no.', 'text'],
+  ['manifestType', 'Manifest type', 'mtype'],
+  ['companyId', 'Company', 'company'],
+  ['licenseNo', 'License', 'text'],
+  ['awbServiceType', 'AWB service type', 'text'],
+  ['apiManifestId', 'API manifest ID', 'text'],
+  ['unitValue', 'Unit value', 'number'],
+  ['cflTotalWeight', 'CFL total weight', 'number'],
+  ['cflTotalBags', 'CFL total bags', 'number'],
+  ['cftEntryDate', 'CFT entry date', 'date'],
+  ['volumeCapacity', 'Volume capacity', 'number'],
+  ['weightCapacity', 'Actual wt capacity', 'number'],
   ['remarks', 'Remarks', 'text'],
   ['comment', 'Comment', 'text'],
 ];
@@ -36,6 +47,7 @@ const init = (m: any) =>
 export default function ManifestDetails({ m, onSaved }: { m: any; onSaved: (m: any) => void }) {
   const hubs = useApi<any[]>('/hubs');
   const vendors = useApi<any[]>('/vendors');
+  const companies = useApi<any[]>(can('companies:view') ? '/companies' : null);
   const [f, setF] = useState<Record<string, string>>(() => init(m));
   const act = useAction();
   const edit = can('manifest:update');
@@ -65,6 +77,11 @@ export default function ManifestDetails({ m, onSaved }: { m: any; onSaved: (m: a
               <select value={f[k]} disabled={!edit} onChange={(e) => setF({ ...f, [k]: e.target.value })}>
                 <option value="">–</option>
                 {(kind === 'hub' ? hubs.data : vendors.data)?.map((x) => <option key={x.id} value={x.id}>{x.code}</option>)}
+              </select>
+            ) : kind === 'company' || kind === 'mtype' ? (
+              <select value={f[k]} disabled={!edit} onChange={(e) => setF({ ...f, [k]: e.target.value })}>
+                <option value="">–</option>
+                {kind === 'company' ? companies.data?.map((x) => <option key={x.id} value={x.id}>{x.name}</option>) : ['EXPORT', 'IMPORT', 'DOMESTIC', 'TRANSFER'].map((x) => <option key={x}>{x}</option>)}
               </select>
             ) : kind === 'dispatch' ? (
               <select value={f[k]} disabled={!edit} onChange={(e) => setF({ ...f, [k]: e.target.value })}>

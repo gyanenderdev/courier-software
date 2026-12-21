@@ -84,6 +84,14 @@ export const MASTER_TYPES: MasterType[] = [
   },
   { type: 'event-code', label: 'Event code', group: 'Shipment', nameLabel: 'Event description', fields: [] },
   {
+    type: 'inventory', label: 'Inventory', group: 'Shipment', codeLabel: 'Inventory no.', nameLabel: 'Item name',
+    hint: 'Customer stock picked in the booking Material grid; booking takes the quantity out, cancel puts it back.',
+    fields: [
+      customer('customer', 'Customer'), t('hsCode', 'HS code', { list: true }), num('availableQty', 'Available qty', { list: true }), t('unit', 'Unit'),
+      num('unitRate', 'Unit rate', { list: true }), { key: 'gstType', label: 'GST type', kind: 'select', options: ['NONE', 'IGST', 'CGST_SGST'] }, num('taxPercent', 'Tax %'),
+    ],
+  },
+  {
     type: 'free-form-item', label: 'Free form item', group: 'Shipment', hint: 'Items for the commercial invoice (with HS code).',
     fields: [t('hsCode', 'HS code', { list: true }), t('htc', 'HTC'), { key: 'description', label: 'Description', kind: 'textarea' }],
   },

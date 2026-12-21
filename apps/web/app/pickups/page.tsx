@@ -26,7 +26,7 @@ export default function Pickups() {
   const staff = useApi<any[]>(manager ? '/staff' : null);
   const [f, setF] = useState(blank);
   const [picked, setPicked] = useState<string[]>([]);
-  const [sheet, setSheet] = useState({ assignedToId: '', date: todayStr(), routeName: '', vehicleNo: '', controllerId: '', remarks: '' });
+  const [sheet, setSheet] = useState({ assignedToId: '', date: todayStr(), routeName: '', routeCode: '', vehicleNo: '', vehicleDetail: '', driverName: '', controllerId: '', remarks: '' });
   const [boxes, setBoxes] = useState<Box[]>([]);
   const [editId, setEditId] = useState<string | null>(null);
   const boxPcs = boxes.reduce((n, b) => n + (Number(b.count) || 0), 0);
@@ -138,7 +138,10 @@ export default function Pickups() {
               <label>Assign to<select value={sheet.assignedToId} onChange={(e) => setSheet({ ...sheet, assignedToId: e.target.value })}><option value="">Select…</option>{staff.data?.map((u) => <option key={u.id} value={u.id}>{u.name} ({u.role.name})</option>)}</select></label>
               <label>Date<input type="date" value={sheet.date} onChange={(e) => setSheet({ ...sheet, date: e.target.value })} /></label>
               <label>Route<input value={sheet.routeName} onChange={(e) => setSheet({ ...sheet, routeName: e.target.value })} /></label>
+              <label>Route code<input value={sheet.routeCode} onChange={(e) => setSheet({ ...sheet, routeCode: e.target.value.toUpperCase() })} /></label>
               <label>Vehicle no.<input value={sheet.vehicleNo} onChange={(e) => setSheet({ ...sheet, vehicleNo: e.target.value })} /></label>
+              <label>Vehicle detail<input value={sheet.vehicleDetail} onChange={(e) => setSheet({ ...sheet, vehicleDetail: e.target.value })} placeholder="Tata Ace, white" /></label>
+              <label>Pickup driver<input value={sheet.driverName} onChange={(e) => setSheet({ ...sheet, driverName: e.target.value })} /></label>
               <label>Controller<select value={sheet.controllerId} onChange={(e) => setSheet({ ...sheet, controllerId: e.target.value })}><option value="">–</option>{staff.data?.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select></label>
               <label>Remarks<input value={sheet.remarks} onChange={(e) => setSheet({ ...sheet, remarks: e.target.value })} /></label>
               <button className="primary" disabled={act.busy || !sheet.assignedToId} onClick={makeSheet}>Make pickup sheet</button>

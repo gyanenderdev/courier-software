@@ -591,6 +591,12 @@ model Shipment {
   isOda                 Boolean                @default(false) // destination pincode is out of delivery area
   pickupAt              DateTime? // when the parcel is to be picked up (9 AM to 7 PM, later rolls to next day)
   alertEmails           String? // extra emails for alerts, comma separated
+  // ITD appointment delivery date / time
+  appointmentAt         DateTime?
+  // Smaller ITD header fields (token / job / entry / run no., shipping bill, USPS no., draft ...); see shipments/materials.ts
+  bookingExtra          Json?
+  // ITD Inventory / Material grid: [{ inventoryId, inventoryNo, name, hsCode, quantity, unitRate, gstType, taxPercent, igst, cgst, sgst, amount }]
+  materials             Json?
   // Export details (commercial invoice, CSB form)
   exportType            String? // COMMERCIAL | SAMPLE | GIFT | PERSONAL | ECOMMERCE | DOCUMENT
   csbForm               String? // CSB_III | CSB_IV | CSB_V (picked at booking; customs entry starts from it)
@@ -749,6 +755,7 @@ model Bag {
   weight      Decimal?   @db.Decimal(10, 3)
   scaleWeight Decimal?   @db.Decimal(10, 3) // weighed again at the airport / mobile app (ITD Weight Bags)
   scaleAt     DateTime?
+  sortingCode String? // ITD bag sorting code
   manifestId  String?
   manifest    Manifest?  @relation(fields: [manifestId], references: [id])
   createdAt   DateTime   @default(now())
@@ -822,6 +829,18 @@ model Manifest {
   comment          String?
   cdImagePath      String?
   mawbImagePath    String?
+  // More ITD "New Manifest" fields
+  companyId        String?
+  licenseNo        String?
+  manifestType     String? // EXPORT | IMPORT | DOMESTIC | TRANSFER
+  awbServiceType   String?
+  apiManifestId    String?
+  unitValue        Decimal?         @db.Decimal(12, 2)
+  cflTotalWeight   Decimal?         @db.Decimal(12, 3)
+  cflTotalBags     Int?
+  cftEntryDate     DateTime?
+  volumeCapacity   Decimal?         @db.Decimal(12, 3)
+  weightCapacity   Decimal?         @db.Decimal(12, 3)
   charges          ManifestCharge[]
 }
 
@@ -954,6 +973,12 @@ model PickupRequest {
   serviceCode   String?
   // [{ length, breadth, height, weight, count }] in cm / kg
   boxes         Json?
+  // Pickup sheet row (ITD): what came back from the pickup
+  dockets       Int?
+  amount        Decimal?     @db.Decimal(12, 2)
+  awbsReceived  Int?
+  pcsReceived   Int?
+  volWeight     Decimal?     @db.Decimal(10, 3)
   status        PickupStatus @default(PENDING)
   statusReason  String?
   pickupSheetId String?
@@ -977,7 +1002,10 @@ model PickupSheet {
   assignedTo   User            @relation(fields: [assignedToId], references: [id])
   date         DateTime
   routeName    String?
+  routeCode    String? // ITD Route master code
   vehicleNo    String?
+  vehicleDetail String?
+  driverName   String? // pickup driver when it is not the pickup boy
   controllerId String? // staff user who controls the run
   remarks      String?
   closed       Boolean         @default(false)
