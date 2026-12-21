@@ -23,6 +23,8 @@ export const SWITCH_STATUS: Record<'customer' | 'service' | 'vendor', Record<str
     send_awbwise_ledger_email: 'Outstanding email carries a ledger (CSV) link',
     send_ledger_on_whatsapp: 'Outstanding WhatsApp carries a ledger (CSV) link',
     send_pod_email: 'Delivered email to the customer, with the POD link',
+    show_kyc_after_login: 'Portal opens the KYC page after login until KYC is submitted (and again if rejected)',
+    show_duty_option_in_portal: 'Portal booking shows "Duties & taxes paid by" (receiver DAP / shipper DDP)',
     customer_auto_mis_project_wise: 'Auto MIS email split by project code',
     customer_auto_mis_void_docket: 'Auto MIS email of cancelled (void) AWBs',
     customer_auto_mis_hold_docket: 'Auto MIS email of AWBs on hold',
