@@ -44,6 +44,12 @@ run('GST e-invoicing (e2e)', () => {
     await app?.close();
   });
 
+  it('reads the company e-invoice settings (GET is not caught by /:kind/:id)', async () => {
+    const r = await h.api('get', `/einvoice/settings/${ids.company}`);
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body.companyId).toBe(ids.company);
+  });
+
   it('is off until switched on; B2C customers need no IRN', async () => {
     const inv = await invoice();
     expect((await h.api('get', `/einvoice/invoice/${inv.id}`)).body).toMatchObject({ state: 'NOT_APPLICABLE', reason: expect.stringMatching(/not switched on/) });

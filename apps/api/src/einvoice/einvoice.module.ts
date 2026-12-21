@@ -196,6 +196,13 @@ export class EInvoiceService {
   }
 }
 
+/** The document kind in the URL; anything else is a 400, not a server error. */
+const kindOf = (kind: string): DocKind => {
+  const r = Kind.safeParse(kind);
+  if (!r.success) throw new BadRequestException('Kind must be "invoice" or "note"');
+  return r.data;
+};
+
 @Controller('einvoice')
 export class EInvoiceController {
   constructor(
@@ -208,19 +215,37 @@ export class EInvoiceController {
     return this.svc.register(q);
   }
 
+  // Settings routes come first: ':kind/:id' would otherwise catch GET /einvoice/settings/:companyId.
+  @Get('settings/:companyId') @RequirePermission('companies:view')
+  async settings(@Param('companyId') id: string) {
+    const c = await this.prisma.company.findUnique({ where: { id } });
+    if (!c) throw new NotFoundException('Company not found');
+    return { companyId: c.id, mode: this.svc.irp.mode, ...settingsOf(c) };
+  }
+
+  @Put('settings/:companyId') @RequirePermission('companies:update')
+  async saveSettings(@Param('companyId') id: string, @ZodBody(EInvoiceSettingsSchema) b: EInvoiceSettings, @CurrentUser() u: AuthUser) {
+    const c = await this.prisma.company.findUnique({ where: { id } });
+    if (!c) throw new NotFoundException('Company not found');
+    if (b.enabled && !c.gstin) throw new BadRequestException('Add the company GSTIN before switching on e-invoicing');
+    await this.prisma.company.update({ where: { id }, data: { einvoiceSettings: b as any } });
+    await audit(this.prisma, u.id, 'company', id, 'einvoice_settings', b);
+    return this.settings(id);
+  }
+
   @Get(':kind/:id') @RequirePermission('invoice:view')
   status(@Param('kind') kind: string, @Param('id') id: string) {
-    return this.svc.status(Kind.parse(kind), id);
+    return this.svc.status(kindOf(kind), id);
   }
 
   @Post(':kind/:id/generate') @RequirePermission('invoice:einvoice')
   generate(@Param('kind') kind: string, @Param('id') id: string, @CurrentUser() u: AuthUser) {
-    return this.svc.generate(Kind.parse(kind), id, u);
+    return this.svc.generate(kindOf(kind), id, u);
   }
 
   @Post(':kind/:id/cancel') @RequirePermission('invoice:einvoice')
   cancel(@Param('kind') kind: string, @Param('id') id: string, @ZodBody(CancelSchema) b: z.infer<typeof CancelSchema>, @CurrentUser() u: AuthUser) {
-    return this.svc.cancel(Kind.parse(kind), id, b, u);
+    return this.svc.cancel(kindOf(kind), id, b, u);
   }
 
   /** Generate IRNs for many pending documents; each result says OK or why not. */
@@ -238,22 +263,6 @@ export class EInvoiceController {
     return { ok: results.filter((r) => r.ok).length, failed: results.filter((r) => !r.ok).length, results };
   }
 
-  @Get('settings/:companyId') @RequirePermission('companies:view')
-  async settings(@Param('companyId') id: string) {
-    const c = await this.prisma.company.findUnique({ where: { id } });
-    if (!c) throw new NotFoundException('Company not found');
-    return { companyId: c.id, mode: this.svc.irp.mode, ...settingsOf(c) };
-  }
-
-  @Put('settings/:companyId') @RequirePermission('companies:update')
-  async saveSettings(@Param('companyId') id: string, @ZodBody(EInvoiceSettingsSchema) b: EInvoiceSettings, @CurrentUser() u: AuthUser) {
-    const c = await this.prisma.company.findUnique({ where: { id } });
-    if (!c) throw new NotFoundException('Company not found');
-    if (b.enabled && !c.gstin) throw new BadRequestException('Add the company GSTIN before switching on e-invoicing');
-    await this.prisma.company.update({ where: { id }, data: { einvoiceSettings: b as any } });
-    await audit(this.prisma, u.id, 'company', id, 'einvoice_settings', b);
-    return this.settings(id);
-  }
 }
 
 @Module({ providers: [EInvoiceService], controllers: [EInvoiceController], exports: [EInvoiceService] })

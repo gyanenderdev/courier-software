@@ -61,11 +61,11 @@ export function salesData(rateBreakup: any, fallback: { chargeableWeight: unknow
 const VENDOR_FIELDS = ['purchaseAmount', 'forwardingNo', 'carrierStatus', 'carrierLogs', 'vendorWeight', 'vendorCharges', 'vendorCost', 'vendorCostSource', 'vendorCostAt'] as const;
 
 /** Route and AWB choices the rule masters (rate modifier, TAT, mappings) can match on. */
-function routeRule(shipper: { country?: string; city?: string; state?: string; pincode?: string } | undefined, consignee: { city?: string; state?: string } | undefined, x: { paymentMode?: string | null; insuranceBy?: string | null; dispatchType?: string | null; incoterm?: string | null; csbForm?: string | null }) {
+function routeRule(shipper: { country?: string; city?: string; state?: string; pincode?: string } | undefined, consignee: { city?: string; state?: string } | undefined, x: { paymentMode?: string | null; insuranceBy?: string | null; dispatchType?: string | null; incoterm?: string | null; csbForm?: string | null; destHubId?: string | null }) {
   return {
     originCountry: shipper?.country ?? 'IN', originCity: shipper?.city ?? null, originState: shipper?.state ?? null, originPincode: shipper?.pincode ?? null,
     destCity: consignee?.city ?? null, destState: consignee?.state ?? null,
-    paymentMode: x.paymentMode ?? null, insuranceBy: x.insuranceBy ?? null, dispatchType: x.dispatchType ?? null, incoterm: x.incoterm ?? null, csbForm: x.csbForm ?? null,
+    paymentMode: x.paymentMode ?? null, insuranceBy: x.insuranceBy ?? null, dispatchType: x.dispatchType ?? null, incoterm: x.incoterm ?? null, csbForm: x.csbForm ?? null, destHubId: x.destHubId ?? null,
   };
 }
 
@@ -307,7 +307,7 @@ export class ShipmentsService {
     const spot = input.spotRequestNo ? await this.spotRate(input.spotRequestNo, customer.id, service.id, input.consignee.country) : null;
     if (spot) salesOverride = spot.override;
     const routeCtx = routeRule(input.shipper, input.consignee, {
-      paymentMode: input.paymentMode, insuranceBy: input.insuranceBy, dispatchType: input.dispatchType, incoterm: input.incoterm, csbForm: exp.csbForm ?? input.csbForm,
+      paymentMode: input.paymentMode, insuranceBy: input.insuranceBy, dispatchType: input.dispatchType, incoterm: input.incoterm, csbForm: exp.csbForm ?? input.csbForm, destHubId: (input.bookingExtra as BookingExtra | undefined)?.destHubId ?? null,
     });
     const priced = await this.price({
       customerId: customer.id,
@@ -668,6 +668,7 @@ export class ShipmentsService {
         ...routeRule((input.shipper ?? s.shipper) as unknown as Address, consignee, {
           paymentMode: input.paymentMode ?? s.paymentMode, insuranceBy: input.insuranceBy ?? s.insuranceBy, dispatchType: input.dispatchType ?? s.dispatchType,
           incoterm: input.incoterm ?? s.incoterm, csbForm: input.csbForm ?? s.csbForm,
+          destHubId: ((input.bookingExtra ?? s.bookingExtra) as BookingExtra | null)?.destHubId ?? null,
         }),
       },
     }, s.salesOverride as SalesOverride | null);
@@ -693,7 +694,7 @@ export class ShipmentsService {
     if (input.serviceId || input.consignee || input.hubId || input.productCode) {
       const tat = await this.rules.expectedDelivery({
         at: s.bookingDate, customerId: s.customerId, serviceId, vendorId: priced.data.costVendorId ?? service.vendorId, productCode: input.productCode ?? s.productCode,
-        originHubId: input.hubId ?? s.hubId, destCountry: consignee.country, destPincode: consignee.pincode ?? null, destOda: s.isOda, pieces,
+        originHubId: input.hubId ?? s.hubId, destHubId: ((input.bookingExtra ?? s.bookingExtra) as BookingExtra | null)?.destHubId ?? null, destCountry: consignee.country, destPincode: consignee.pincode ?? null, destOda: s.isOda, pieces,
         actualWeight: Number(priced.data.actualWeight), chargeableWeight: Number(priced.data.chargeableWeight), declaredValue: input.declaredValue ?? Number(s.declaredValue), contents: input.contents ?? s.contents, docType: input.docType ?? s.docType,
       });
       expectedDeliveryAt = tat?.at ?? null;

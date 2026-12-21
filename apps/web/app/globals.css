@@ -719,3 +719,5 @@ table.items-grid input { width: 100% !important; }
 .api-map .api-map-result { white-space: normal; max-width: 240px; }
 .api-map .muted.small { white-space: normal; }
 .api-map .check-inline { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+/* Long unbroken values (payment refs, emails, URLs) wrap instead of pushing tables off the page. */
+.panel td:not(.r) { overflow-wrap: anywhere; }

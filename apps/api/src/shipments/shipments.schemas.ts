@@ -4,6 +4,17 @@ import { CSB_FORMS, EXPORT_TYPES, INCOTERMS } from './export-rules';
 import { BoxSchema, WeightOverrideSchema } from '../rates/rates.module';
 import { BookingExtraSchema, MaterialSchema } from './materials';
 
+/**
+ * The booking form sends a date only (YYYY-MM-DD). It is a day in India, booked at the
+ * current India time of day, so it never shows as "5:30 am" (UTC midnight) and stays on
+ * the right IST day.
+ */
+export function bookingDateInput(v: unknown, now = new Date()) {
+  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return v;
+  const time = new Date(now.getTime() + 330 * 60_000).toISOString().slice(11, 23);
+  return new Date(`${v}T${time}+05:30`);
+}
+
 export const AddressSchema = z.object({
   name: z.string().trim().min(1).max(120),
   company: z.string().trim().max(120).optional(),
@@ -103,7 +114,7 @@ export const ShipmentFields = z.object({
   customerId: z.string(),
   serviceId: z.string(),
   hubId: z.string().optional(),
-  bookingDate: z.coerce.date().optional(),
+  bookingDate: z.preprocess((v) => bookingDateInput(v), z.coerce.date()).optional(),
   docType: z.enum(['DOX', 'NDOX']).default('NDOX'),
   referenceNo: z.string().trim().max(60).optional(),
   shipper: AddressSchema,
