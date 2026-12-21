@@ -2,7 +2,7 @@ import { BadRequestException, Controller, Delete, Get, Injectable, Module, NotFo
 import type { Response } from 'express';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, RequirePermission } from '../auth/decorators';
-import { audit } from '../common/audit';
+import { audit, auditChange, auditDelete } from '../common/audit';
 import { csvCell, csvObjects } from '../common/csv';
 import { ci } from '../common/db';
 import { PageQuery } from '../common/pagination';
@@ -186,7 +186,7 @@ export class SimpleMastersService {
     const rec = await this.clean(d, { name: b.name ?? existing.name, code: b.code, active: b.active, data: b.data }, existing);
     await this.duplicateCheck(d.type, rec.code, id);
     const row = await this.prisma.masterRecord.update({ where: { id }, data: { ...rec, data: rec.data as any } });
-    await audit(this.prisma, u.id, `master:${d.type}`, id, 'update', { before: { code: existing.code, name: existing.name, active: existing.active, data: existing.data }, after: rec });
+    await auditChange(this.prisma, u.id, `master:${d.type}`, id, { code: existing.code, name: existing.name, active: existing.active, data: existing.data }, rec);
     return row;
   }
 
@@ -200,7 +200,7 @@ export class SimpleMastersService {
       if (user) throw new BadRequestException(`In use by ${masterType(dep.type)?.label} "${user.name}". Make it inactive instead.`);
     }
     await this.prisma.masterRecord.delete({ where: { id } });
-    await audit(this.prisma, u.id, `master:${d.type}`, id, 'delete', { code: existing.code, name: existing.name, data: existing.data });
+    await auditDelete(this.prisma, u.id, `master:${d.type}`, id, { code: existing.code, name: existing.name, active: existing.active, data: existing.data });
     return { ok: true };
   }
 

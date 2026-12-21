@@ -2,6 +2,7 @@ import { BadRequestException, Controller, Delete, Get, Injectable, NotFoundExcep
 import type { Response } from 'express';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, RequirePermission } from '../auth/decorators';
+import { auditDelete } from '../common/audit';
 import { csvCell } from '../common/csv';
 import { D, Decimal, money } from '../common/money';
 import { yymmdd } from '../common/scope';
@@ -68,6 +69,7 @@ export class FieldCashService {
     if (!e) throw new NotFoundException('Entry not found');
     if (e.handoverId) throw new BadRequestException('Already handed over to the office');
     await this.prisma.fieldCash.delete({ where: { id: e.id } });
+    await auditDelete(this.prisma, user.id, 'field_cash', e.id, e);
     return { ok: true };
   }
 

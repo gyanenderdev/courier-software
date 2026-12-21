@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
+import HistoryButton from '@/components/History';
 import Shell from '@/components/Shell';
 import UsersTabs from '@/components/UsersTabs';
 import { Badge, ErrorBox, useAction, useApi } from '@/components/ui';
@@ -46,7 +47,7 @@ export default function Users() {
                   <td>{fmt.date(u.validTill)}</td><td>{fmt.dateTime(u.lastLoginAt)}</td><td>{fmt.dateTime(u.lastLogoutAt)}</td>
                   <td>{u.kycType ? `${u.kycType}${u.hasKycDoc ? ' ✓' : ''}` : ''}</td>
                   <td>{!u.active ? <Badge value="INACTIVE" /> : u.onLeave ? <Badge value="ON_LEAVE" /> : <Badge value="ACTIVE" />}</td>
-                  <td>{can('users:update') && <button className="link" onClick={() => act.run(async () => { await api(`/users/${u.id}`, { method: 'PATCH', body: { active: !u.active } }); await users.reload(); })}>{u.active ? 'Disable' : 'Enable'}</button>}</td>
+                  <td>{can('users:update') && <button className="link" onClick={() => act.run(async () => { await api(`/users/${u.id}`, { method: 'PATCH', body: { active: !u.active } }); await users.reload(); })}>{u.active ? 'Disable' : 'Enable'}</button>}<HistoryButton entity="user" id={u.id} title={u.name} /></td>
                 </tr>
               ))}
               {users.data && !users.data.length && <tr><td colSpan={12} className="muted">No users match.</td></tr>}

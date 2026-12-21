@@ -721,3 +721,14 @@ table.items-grid input { width: 100% !important; }
 .api-map .check-inline { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 /* Long unbroken values (payment refs, emails, URLs) wrap instead of pushing tables off the page. */
 .panel td:not(.r) { overflow-wrap: anywhere; }
+
+/* History (phase 46) */
+.modal-back { position: fixed; inset: 0; background: rgba(16, 24, 40, .35); z-index: 50; display: flex; align-items: flex-start; justify-content: center; padding: 40px 16px; overflow-y: auto; }
+.panel.modal { width: min(1000px, 100%); max-height: calc(100vh - 80px); overflow-y: auto; margin: 0; }
+table.history td { vertical-align: top; }
+table.changes { margin: 0; width: 100%; border: 0; }
+table.changes td { border: 0; padding: 1px 6px 1px 0; font-size: 12px; background: none; }
+table.changes td.f { color: var(--muted); width: 32%; }
+table.changes td.old { color: var(--bad); text-decoration: line-through; text-decoration-color: rgba(180, 35, 24, .4); width: 30%; }
+table.changes td.arrow { color: var(--muted); width: 14px; }
+table.changes td.new { color: var(--ok); }

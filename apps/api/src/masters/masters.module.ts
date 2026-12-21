@@ -1,6 +1,6 @@
 import { BadRequestException, Controller, Delete, Get, Module, NotFoundException, Param, Patch, Post } from '@nestjs/common';
 import { z } from 'zod';
-import { audit } from '../common/audit';
+import { audit, auditChange, auditDelete, plain } from '../common/audit';
 import { AuthUser, CurrentUser, RequirePermission } from '../auth/decorators';
 import { ZodBody, ZodQuery, patchOf } from '../common/zod';
 import { PageQuery, pageArgs } from '../common/pagination';
@@ -50,6 +50,17 @@ const ServiceSchema = z.object({
 const ZoneSchema = z.object({ code, name: z.string().min(1), countries: z.array(country).default([]) });
 const FuelSchema = z.object({ vendorId: z.string(), percent: z.coerce.number().min(0).max(100), effectiveFrom: z.coerce.date() });
 
+/** Update a row and keep the old -> new value of every changed field in the audit log. */
+async function trackedUpdate<T extends Record<string, unknown>>(prisma: PrismaService, u: AuthUser, entity: string, id: string, find: () => Promise<unknown>, update: () => Promise<T>, b: Record<string, unknown>) {
+  const before = await find();
+  if (!before) throw new NotFoundException();
+  const after = await update();
+  const touched = Object.fromEntries(Object.keys(b).filter((k) => k in after).map((k) => [k, after[k]]));
+  await auditChange(prisma, u.id, entity, id, before, touched);
+  return after;
+}
+const created = (prisma: PrismaService, u: AuthUser, entity: string, row: { id: string }) => audit(prisma, u.id, entity, row.id, 'create', { created: plain(row) });
+
 function textFilter(q: string | undefined, fields: string[]) {
   if (!q) return {};
   return { OR: fields.map((f) => ({ [f]: { contains: q, ...ci() } })) };
@@ -68,10 +79,14 @@ export class CompaniesController {
   @Get() @RequirePermission('companies:view')
   list() { return this.prisma.company.findMany({ orderBy: { code: 'asc' }, include: { series: true } }); }
   @Post() @RequirePermission('companies:create')
-  create(@ZodBody(CompanySchema) b: z.infer<typeof CompanySchema>) { return this.prisma.company.create({ data: b }); }
+  async create(@ZodBody(CompanySchema) b: z.infer<typeof CompanySchema>, @CurrentUser() u: AuthUser) {
+    const row = await this.prisma.company.create({ data: b });
+    await created(this.prisma, u, 'company', row);
+    return row;
+  }
   @Patch(':id') @RequirePermission('companies:update')
-  update(@Param('id') id: string, @ZodBody(patchOf(CompanySchema)) b: Partial<z.infer<typeof CompanySchema>>) {
-    return this.prisma.company.update({ where: { id }, data: b });
+  update(@Param('id') id: string, @ZodBody(patchOf(CompanySchema)) b: Partial<z.infer<typeof CompanySchema>>, @CurrentUser() u: AuthUser) {
+    return trackedUpdate(this.prisma, u, 'company', id, () => this.prisma.company.findUnique({ where: { id } }), () => this.prisma.company.update({ where: { id }, data: b }), b);
   }
   @Post(':id/invoice-series') @RequirePermission('companies:update')
   async addSeries(@Param('id') companyId: string, @ZodBody(SeriesSchema) b: z.infer<typeof SeriesSchema>, @CurrentUser() u: AuthUser) {
@@ -90,7 +105,7 @@ export class CompaniesController {
       throw new BadRequestException('Prefix, suffix and width cannot change after invoices are made from this range. Add a new range instead.');
     }
     const row = await this.prisma.invoiceSeries.update({ where: { id: sid }, data: b });
-    await audit(this.prisma, u.id, 'invoice_series', sid, 'update', { before: cur, after: b });
+    await auditChange(this.prisma, u.id, 'invoice_series', sid, cur, Object.fromEntries(Object.keys(b).map((k) => [k, (row as Record<string, unknown>)[k]])));
     return row;
   }
 }
@@ -101,10 +116,14 @@ export class HubsController {
   @Get() @RequirePermission('hubs:view')
   list() { return this.prisma.hub.findMany({ orderBy: { code: 'asc' } }); }
   @Post() @RequirePermission('hubs:create')
-  create(@ZodBody(HubSchema) b: z.infer<typeof HubSchema>) { return this.prisma.hub.create({ data: b }); }
+  async create(@ZodBody(HubSchema) b: z.infer<typeof HubSchema>, @CurrentUser() u: AuthUser) {
+    const row = await this.prisma.hub.create({ data: b });
+    await created(this.prisma, u, 'hub', row);
+    return row;
+  }
   @Patch(':id') @RequirePermission('hubs:update')
-  update(@Param('id') id: string, @ZodBody(patchOf(HubSchema)) b: Partial<z.infer<typeof HubSchema>>) {
-    return this.prisma.hub.update({ where: { id }, data: b });
+  update(@Param('id') id: string, @ZodBody(patchOf(HubSchema)) b: Partial<z.infer<typeof HubSchema>>, @CurrentUser() u: AuthUser) {
+    return trackedUpdate(this.prisma, u, 'hub', id, () => this.prisma.hub.findUnique({ where: { id } }), () => this.prisma.hub.update({ where: { id }, data: b }), b);
   }
 }
 
@@ -130,14 +149,12 @@ export class CustomersController {
   @Post() @RequirePermission('customers:create')
   async create(@ZodBody(CustomerSchema) b: z.infer<typeof CustomerSchema>, @CurrentUser() u: AuthUser) {
     const c = await this.prisma.customer.create({ data: b as any });
-    await audit(this.prisma, u.id, 'customer', c.id, 'create');
+    await created(this.prisma, u, 'customer', c);
     return c;
   }
   @Patch(':id') @RequirePermission('customers:update')
   async update(@Param('id') id: string, @ZodBody(patchOf(CustomerSchema)) b: any, @CurrentUser() u: AuthUser) {
-    const c = await this.prisma.customer.update({ where: { id }, data: b });
-    await audit(this.prisma, u.id, 'customer', id, 'update', b);
-    return c;
+    return trackedUpdate(this.prisma, u, 'customer', id, () => this.prisma.customer.findUnique({ where: { id } }), () => this.prisma.customer.update({ where: { id }, data: b }), b);
   }
 }
 
@@ -147,10 +164,14 @@ export class VendorsController {
   @Get() @RequirePermission('vendors:view')
   list() { return this.prisma.vendor.findMany({ orderBy: { code: 'asc' }, include: { services: true } }); }
   @Post() @RequirePermission('vendors:create')
-  create(@ZodBody(VendorSchema) b: z.infer<typeof VendorSchema>) { return this.prisma.vendor.create({ data: b }); }
+  async create(@ZodBody(VendorSchema) b: z.infer<typeof VendorSchema>, @CurrentUser() u: AuthUser) {
+    const row = await this.prisma.vendor.create({ data: b });
+    await created(this.prisma, u, 'vendor', row);
+    return row;
+  }
   @Patch(':id') @RequirePermission('vendors:update')
-  update(@Param('id') id: string, @ZodBody(patchOf(VendorSchema)) b: Partial<z.infer<typeof VendorSchema>>) {
-    return this.prisma.vendor.update({ where: { id }, data: b });
+  update(@Param('id') id: string, @ZodBody(patchOf(VendorSchema)) b: Partial<z.infer<typeof VendorSchema>>, @CurrentUser() u: AuthUser) {
+    return trackedUpdate(this.prisma, u, 'vendor', id, () => this.prisma.vendor.findUnique({ where: { id } }), () => this.prisma.vendor.update({ where: { id }, data: b }), b);
   }
   @Get(':id/fuel') @RequirePermission('vendors:view')
   fuel(@Param('id') vendorId: string) {
@@ -166,10 +187,14 @@ export class ServicesController {
   @Get() @RequirePermission('services:view')
   list() { return this.prisma.service.findMany({ orderBy: { code: 'asc' }, include: { vendor: true } }); }
   @Post() @RequirePermission('services:create')
-  create(@ZodBody(ServiceSchema) b: z.infer<typeof ServiceSchema>) { return this.prisma.service.create({ data: b }); }
+  async create(@ZodBody(ServiceSchema) b: z.infer<typeof ServiceSchema>, @CurrentUser() u: AuthUser) {
+    const row = await this.prisma.service.create({ data: b });
+    await created(this.prisma, u, 'service', row);
+    return row;
+  }
   @Patch(':id') @RequirePermission('services:update')
-  update(@Param('id') id: string, @ZodBody(patchOf(ServiceSchema)) b: Partial<z.infer<typeof ServiceSchema>>) {
-    return this.prisma.service.update({ where: { id }, data: b });
+  update(@Param('id') id: string, @ZodBody(patchOf(ServiceSchema)) b: Partial<z.infer<typeof ServiceSchema>>, @CurrentUser() u: AuthUser) {
+    return trackedUpdate(this.prisma, u, 'service', id, () => this.prisma.service.findUnique({ where: { id } }), () => this.prisma.service.update({ where: { id }, data: b }), b);
   }
 }
 
@@ -179,24 +204,37 @@ export class ZonesController {
   @Get() @RequirePermission('zones:view')
   list() { return this.prisma.zone.findMany({ orderBy: { code: 'asc' }, include: { countries: true } }); }
   @Post() @RequirePermission('zones:create')
-  create(@ZodBody(ZoneSchema) b: z.infer<typeof ZoneSchema>) {
-    return this.prisma.zone.create({
+  async create(@ZodBody(ZoneSchema) b: z.infer<typeof ZoneSchema>, @CurrentUser() u: AuthUser) {
+    const row = await this.prisma.zone.create({
       data: { code: b.code, name: b.name, countries: { create: b.countries.map((countryCode) => ({ countryCode })) } },
       include: { countries: true },
     });
+    await audit(this.prisma, u.id, 'zone', row.id, 'create', { created: { code: row.code, name: row.name, countries: b.countries } });
+    return row;
   }
   @Patch(':id') @RequirePermission('zones:update')
-  async update(@Param('id') id: string, @ZodBody(patchOf(ZoneSchema)) b: Partial<z.infer<typeof ZoneSchema>>) {
-    return this.prisma.$transaction(async (tx) => {
+  async update(@Param('id') id: string, @ZodBody(patchOf(ZoneSchema)) b: Partial<z.infer<typeof ZoneSchema>>, @CurrentUser() u: AuthUser) {
+    const old = await this.prisma.zone.findUnique({ where: { id }, include: { countries: true } });
+    if (!old) throw new NotFoundException();
+    const shape = (z: { code: string; name: string; countries: { countryCode: string }[] }) => ({ code: z.code, name: z.name, countries: z.countries.map((c) => c.countryCode).sort().join(',') });
+    const row = await this.prisma.$transaction(async (tx) => {
       if (b.countries) {
         await tx.zoneCountry.deleteMany({ where: { zoneId: id } });
         await tx.zoneCountry.createMany({ data: b.countries.map((countryCode) => ({ zoneId: id, countryCode })) });
       }
       return tx.zone.update({ where: { id }, data: { code: b.code, name: b.name }, include: { countries: true } });
     });
+    await auditChange(this.prisma, u.id, 'zone', id, shape(old), shape(row));
+    return row;
   }
   @Delete(':id') @RequirePermission('zones:delete')
-  remove(@Param('id') id: string) { return this.prisma.zone.delete({ where: { id } }); }
+  async remove(@Param('id') id: string, @CurrentUser() u: AuthUser) {
+    const old = await this.prisma.zone.findUnique({ where: { id }, include: { countries: true } });
+    if (!old) throw new NotFoundException();
+    const row = await this.prisma.zone.delete({ where: { id } });
+    await auditDelete(this.prisma, u.id, 'zone', id, { code: old.code, name: old.name, countries: old.countries.map((c) => c.countryCode) });
+    return row;
+  }
 }
 
 @Module({

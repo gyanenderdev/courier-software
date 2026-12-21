@@ -7,6 +7,7 @@ import CustomerAlerts from '@/components/CustomerAlerts';
 import CustomerBilling from '@/components/CustomerBilling';
 import PortalLogins from '@/components/PortalLogins';
 import SettingsForm, { Group } from '@/components/SettingsForm';
+import HistoryButton from '@/components/History';
 import Shell from '@/components/Shell';
 import SwitchGrid from '@/components/SwitchGrid';
 import { ErrorBox, useAction, useApi } from '@/components/ui';
@@ -168,7 +169,7 @@ export default function CustomerForm() {
   return (
     <Shell title="Customer">
       <div className="cust-head">
-        <h1>{customer ? `${customer.code} · ${customer.name}` : 'New customer'}</h1>
+        <div className="row"><h1 style={{ margin: 0 }}>{customer ? `${customer.code} · ${customer.name}` : 'New customer'}</h1><div className="spacer" />{customer && <HistoryButton entity="customer" id={customer.id} title={`Customer ${customer.code}`} label="History of changes" />}</div>
         <div className="spacer" />
         <Link href="/customers">← All customers</Link>
       </div>

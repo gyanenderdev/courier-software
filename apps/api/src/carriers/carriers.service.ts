@@ -1,7 +1,7 @@
 import { BadRequestException, Controller, Get, HttpCode, Injectable, Module, NotFoundException, Param, Post, Put } from '@nestjs/common';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, RequirePermission } from '../auth/decorators';
-import { audit } from '../common/audit';
+import { auditChange } from '../common/audit';
 import { ZodBody } from '../common/zod';
 import { serviceSettings } from '../masters/party-settings';
 import { PrismaService } from '../prisma/prisma.service';
@@ -137,7 +137,10 @@ export class CarriersService {
     if ('credentialProfile' in b) data.credentialProfile = b.credentialProfile ? b.credentialProfile.toUpperCase() : null;
     if (b.autoBook !== undefined) data.autoBook = b.autoBook;
     await this.prisma.service.update({ where: { id }, data });
-    await audit(this.prisma, user.id, 'service', id, 'api-mapping', b);
+    const old = serviceSettings(s.settings);
+    const before = { carrierServiceCode: s.carrierServiceCode, credentialProfile: s.credentialProfile, autoBook: s.autoBook, apiDoxCode: old.apiDoxCode, apiNonDoxCode: old.apiNonDoxCode, apiEnvelopeCode: old.apiEnvelopeCode };
+    const after = { ...before, ...Object.fromEntries(Object.entries(data).filter(([k]) => k !== 'settings')), apiDoxCode: settings.apiDoxCode, apiNonDoxCode: settings.apiNonDoxCode, apiEnvelopeCode: settings.apiEnvelopeCode };
+    await auditChange(this.prisma, user.id, 'service', id, before, after, 'api-mapping');
     return this.mappingOne(id);
   }
 

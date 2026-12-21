@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useParams, useSearchParams } from 'next/navigation';
 import { FormEvent, Suspense, useState } from 'react';
+import { ChangeList } from '@/components/History';
 import Shell from '@/components/Shell';
 import { ExtrasView } from '@/components/BookingExtras';
 import PurchaseBilling from '@/components/PurchaseBilling';
@@ -54,7 +55,7 @@ function History({ id }: { id: string }) {
               <tr key={i}>
                 <td>{fmt.dateTime(r.at)}</td>
                 <td>{r.kind === 'change' ? <b>{ACTION_LABEL[r.action] ?? r.action.replace(/_/g, ' ')}</b> : <Badge value={r.action} />}</td>
-                <td className="muted">{r.kind === 'tracking' ? `${r.detail?.description ?? ''}${r.detail?.location ? ` · ${r.detail.location}` : ''}` : summary(r.detail)}</td>
+                <td className="muted">{r.kind === 'tracking' ? `${r.detail?.description ?? ''}${r.detail?.location ? ` · ${r.detail.location}` : ''}` : r.detail?.changes ? <ChangeList r={{ changes: Object.entries(r.detail.changes).map(([field, c]: [string, any]) => ({ field, from: c.from, to: c.to })), created: null, deleted: null, details: null }} /> : summary(r.detail)}</td>
                 <td>{r.by || '–'}</td>
               </tr>
             ))}

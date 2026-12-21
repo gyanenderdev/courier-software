@@ -2,6 +2,7 @@
 
 import { useRouter, useSearchParams } from 'next/navigation';
 import { FormEvent, Suspense, useEffect, useMemo, useState } from 'react';
+import HistoryButton from '@/components/History';
 import Shell from '@/components/Shell';
 import { ErrorBox, useAction, useApi } from '@/components/ui';
 import { api, can, openFile } from '@/lib/api';
@@ -149,6 +150,7 @@ function MasterScreen({ def }: { def: MType }) {
                 <td className="nowrap">
                   {can('masters:update') && <button className="link" onClick={() => setEditing(r)}>Edit</button>}
                   {can('masters:delete') && <button className="link danger" onClick={() => remove(r)}>Delete</button>}
+                  <HistoryButton entity={`master:${def.type}`} id={r.id} title={`${def.label ?? def.type} ${r.code ?? r.name}`} />
                 </td>
               </tr>
             ))}

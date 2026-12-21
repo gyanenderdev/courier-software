@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, useState } from 'react';
+import HistoryButton from '@/components/History';
 import Shell from '@/components/Shell';
 import { ErrorBox, useAction, useApi } from '@/components/ui';
 import { api, can, fmt } from '@/lib/api';
@@ -150,7 +151,7 @@ export default function Contracts() {
                 <td>{c.customer?.name ?? c.vendor?.name ?? <span className="muted">General tariff</span>}</td>
                 <td>{c.service.code}</td><td>{c.destZone.code}</td><td>{c.basis}</td><td className="r">{fmt.money(c.minFreight)}</td>
                 <td>{fmt.date(c.effectiveFrom)}{c.effectiveTo ? ` – ${fmt.date(c.effectiveTo)}` : ' onwards'}</td>
-                <td>{can('contracts:update') && <button className="link" onClick={() => edit(c.id)}>Edit</button>}</td>
+                <td className="nowrap">{can('contracts:update') && <button className="link" onClick={() => edit(c.id)}>Edit</button>}<HistoryButton entity="contract" id={c.id} title={`Contract ${c.name ?? ''}`} /></td>
               </tr>
             ))}
           </tbody>

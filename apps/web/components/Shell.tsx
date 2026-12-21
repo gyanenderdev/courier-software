@@ -83,6 +83,7 @@ const NAV: { group: string; items: { href: string; label: string; perm: string }
     { href: '/reports/fixed', label: 'All reports (billing, aging, history…)', perm: 'reports:view' },
     { href: '/reports/custom', label: 'Custom reports', perm: 'reports:view' },
     { href: '/reports/builder', label: 'Report builder', perm: 'reports:update' },
+    { href: '/audit-log', label: 'Audit log (edit history)', perm: 'audit:view' },
   ] },
   { group: 'Alerts', items: [
     { href: '/alerts', label: 'Alert log', perm: 'notifications:view' },
