@@ -590,7 +590,7 @@ export class ShipmentsService {
     const s = await this.prisma.shipment.findFirst({
       where: { AND: [{ OR: [{ id: idOrAwb }, { awbNo: idOrAwb.toUpperCase() }] }, this.hubScope(user)] },
       include: {
-        customer: { select: { id: true, code: true, name: true } },
+        customer: { select: { id: true, code: true, name: true, settings: true } },
         service: { include: { vendor: { select: { id: true, code: true, name: true, carrierCode: true } } } },
         hub: true,
         boxes: true,
@@ -604,7 +604,8 @@ export class ShipmentsService {
     });
     if (!s) throw new NotFoundException('Shipment not found');
     if (user.customerId && s.customerId !== user.customerId) throw new NotFoundException('Shipment not found');
-    const out: Record<string, any> = this.redact(s, user);
+    const { settings, ...customer } = s.customer;
+    const out: Record<string, any> = { ...this.redact({ ...s, customer }, user), manualPdfEmail: !user.customerId && switchOn(settings, 'manual_docket_pdf_email') };
     if (!hasPermission(user.permissions, 'awb.vendor:view')) {
       out.service = { id: s.service.id, code: s.service.code, name: s.service.name };
     }

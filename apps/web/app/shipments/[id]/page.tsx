@@ -124,6 +124,7 @@ function Detail() {
         {s.originCountry !== s.destCountry && <button onClick={() => act.run(() => openFile(`/shipments/${s.id}/commercial-invoice`))}>Commercial invoice</button>}
         {can('customs:view') && (s.originCountry === 'IN') !== (s.destCountry === 'IN') && <Link className="button" href={`/customs/${s.awbNo}`}>Customs</Link>}
         <button onClick={() => act.run(() => openFile(`/shipments/${s.id}/awb-label`))}>AWB label</button>
+        {s.manualPdfEmail && s.status !== 'CANCELLED' && <button onClick={() => act.run(async () => { const r = await api(`/notifications/awb-pdf/${s.id}`, { body: { recipients: ['CUSTOMER'] } }); window.alert(`AWB PDF email queued (${r.queued})`); })}>Email AWB PDF</button>}
         {s.forwardingNo && <button onClick={() => act.run(() => openFile(`/shipments/${s.id}/label`))}>Carrier label</button>}
         {s.podPath && <button onClick={() => act.run(() => openFile(`/shipments/${s.id}/pod`))}>POD</button>}
         <Link className="button" href={`/track/${s.awbNo}`} target="_blank">Track</Link>

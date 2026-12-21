@@ -11,6 +11,7 @@ import { fieldErrors, formatIssues } from '../common/validators';
 import { ZodBody } from '../common/zod';
 import { PrismaService } from '../prisma/prisma.service';
 import { CUSTOMER_SWITCHES, SERVICE_SWITCHES, Switch, VENDOR_SWITCHES } from './itd-switches';
+import { switchStatus } from './switch-status';
 
 const s = (n = 200) => z.string().trim().max(n).optional().nullable().or(z.literal('').transform(() => null));
 const email = z.string().trim().email().optional().nullable().or(z.literal('').transform(() => null));
@@ -368,13 +369,13 @@ export class CustomerSettingsController {
   }
 }
 
-/** Switch lists for the web forms (grouped like the ITD form). */
+/** Switch lists for the web forms, each with what it does today (null = stored only). */
 @Controller('party-settings')
 export class SwitchCatalogController {
   @Get('switches') @RequirePermission('customers:view')
   switches() {
-    const g = (l: readonly Switch[]) => l.map(([group, key, label]) => ({ group, key, label }));
-    return { customer: g(CUSTOMER_SWITCHES), service: g(SERVICE_SWITCHES), vendor: g(VENDOR_SWITCHES) };
+    const g = (kind: 'customer' | 'service' | 'vendor', l: readonly Switch[]) => l.map(([group, key, label]) => ({ group, key, label, does: switchStatus(kind, key) }));
+    return { customer: g('customer', CUSTOMER_SWITCHES), service: g('service', SERVICE_SWITCHES), vendor: g('vendor', VENDOR_SWITCHES) };
   }
 }
 
