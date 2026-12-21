@@ -3,10 +3,16 @@
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 
-export type Addr = { name: string; company: string; phone: string; email: string; line1: string; line2: string; city: string; state: string; pincode: string; country: string; taxId: string };
+/** ITD shipper / consignee extras (optional, under "More details") */
+export const ADDR_EXTRA = [
+  ['line3', 'Address line 3'], ['houseNumber', 'House no.'], ['dialCode', 'Dial code'], ['phone2', 'Contact no. 2'], ['whatsapp', 'WhatsApp no.'], ['dob', 'Date of birth'],
+  ['partyType', 'Type'], ['gstinType', 'KYC / GSTIN type'], ['taxId2Type', 'KYC 2 type'], ['taxId2', 'KYC 2 no.'], ['iec', 'IEC no.'], ['eori', 'EORI no.'], ['vatNo', 'VAT no.'],
+] as const;
+export type AddrExtraKey = (typeof ADDR_EXTRA)[number][0];
+export type Addr = { name: string; company: string; phone: string; email: string; line1: string; line2: string; city: string; state: string; pincode: string; country: string; taxId: string } & Partial<Record<AddrExtraKey, string>>;
 export const emptyAddr = (country = ''): Addr => ({ name: '', company: '', phone: '', email: '', line1: '', line2: '', city: '', state: '', pincode: '', country, taxId: '' });
 export type BoxRow = { length: string; breadth: string; height: string; weight: string; pcs?: string; count?: string };
-export type ItemRow = { description: string; hsCode: string; quantity: string; unitValue: string };
+export type ItemRow = { description: string; hsCode: string; quantity: string; unitValue: string; boxNo?: string; commodityCode?: string; countryOfOrigin?: string; weight?: string; gstRate?: string };
 
 /** Shipper / consignee block. With `customerId` it suggests from the customer's address book and fills city/state from the pincode master. */
 export function AddressFields({ title, value, onChange, tone, customerId, kind, saveAs, onSaveAs }: {
@@ -35,7 +41,7 @@ export function AddressFields({ title, value, onChange, tone, customerId, kind, 
     } catch { setPin(null); }
   }
   const f = (k: keyof Addr, label: string, props: Record<string, unknown> = {}) => (
-    <label>{label}<input value={value[k]} onChange={(e) => onChange({ ...value, [k]: k === 'country' ? e.target.value.toUpperCase() : e.target.value })} {...props} /></label>
+    <label>{label}<input value={value[k] ?? ''} onChange={(e) => onChange({ ...value, [k]: k === 'country' ? e.target.value.toUpperCase() : e.target.value })} {...props} /></label>
   );
   return (
     <div className={tone ? `panel sec ${tone}` : 'panel'}>
@@ -64,6 +70,18 @@ export function AddressFields({ title, value, onChange, tone, customerId, kind, 
         {f('state', 'State')}
         {f('country', 'Country *', { required: true, maxLength: 2, minLength: 2, placeholder: 'AU', title: '2-letter country code' })}
         <div className="span2">{f('taxId', 'GSTIN / KYC / VAT no.')}</div>
+        <details className="addr-more span2">
+          <summary>More details (ITD)</summary>
+          <div className="addr-grid dense-grid">
+            {ADDR_EXTRA.map(([k, label]) =>
+              k === 'partyType' ? (
+                <label key={k}>{label}<select value={value.partyType ?? ''} onChange={(e) => onChange({ ...value, partyType: e.target.value })}><option value="">–</option><option value="INDIVIDUAL">Individual</option><option value="BUSINESS">Business</option><option value="GOVERNMENT">Government</option></select></label>
+              ) : (
+                <span key={k}>{f(k, label, k === 'dob' ? { type: 'date' } : k === 'line3' ? { maxLength: 60 } : {})}</span>
+              ),
+            )}
+          </div>
+        </details>
         {onSaveAs && <label title="Saves this address to the customer's address book under this code">Save to address book as<input value={saveAs ?? ''} maxLength={20} placeholder="code, optional" onChange={(e) => onSaveAs(e.target.value.toUpperCase())} /></label>}
       </div>
     </div>

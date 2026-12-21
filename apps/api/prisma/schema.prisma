@@ -692,6 +692,10 @@ model ShipmentItem {
   countryOfOrigin String?  @default("IN")
   igstRate        Decimal? @db.Decimal(5, 2) // % when IGST is paid on export (no LUT)
   igstAmount      Decimal? @db.Decimal(12, 2)
+  // ITD free-form invoice line: box it is packed in, commodity code, GST %
+  boxNo           Int?
+  commodityCode   String?
+  gstRate         Decimal? @db.Decimal(5, 2)
 }
 
 enum EventSource {

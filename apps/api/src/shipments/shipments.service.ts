@@ -18,7 +18,8 @@ import { csbFor, exportProblems, itemsTotal, valueNeedsConfirm } from './export-
 import { checkBookingRules, customerSection, switchOn } from '../masters/party-settings';
 import { applySalesBilling, salesBaseFromQuote, SalesOverride } from '../rates/sales-billing';
 import { CreateShipmentInput, CreateShipmentSchema, UpdateShipmentInput } from './shipments.schemas';
-import { Material, moveStock, priceMaterials } from './materials';
+import { BookingExtra, Material, moveStock, priceMaterials } from './materials';
+import { yymmdd } from '../common/scope';
 import { RuleContext, RulesService } from '../masters/rules';
 
 type Tx = Prisma.TransactionClient;
@@ -65,6 +66,19 @@ function routeRule(shipper: { country?: string; city?: string; state?: string; p
     originCountry: shipper?.country ?? 'IN', originCity: shipper?.city ?? null, originState: shipper?.state ?? null, originPincode: shipper?.pincode ?? null,
     destCity: consignee?.city ?? null, destState: consignee?.state ?? null,
     paymentMode: x.paymentMode ?? null, insuranceBy: x.insuranceBy ?? null, dispatchType: x.dispatchType ?? null, incoterm: x.incoterm ?? null, csbForm: x.csbForm ?? null,
+  };
+}
+
+type CsbCustomer = { iec: string | null; adCode: string | null; lutNo: string | null; lutValidTill: Date | null; gstin: string | null };
+/** ITD booking "CSB V" block: IEC / GSTIN / LUT / AD code typed on the AWB take the place of the customer's. */
+export function withCsbv<T extends CsbCustomer>(c: T, v?: BookingExtra['csbv'] | null): T {
+  if (!v) return c;
+  return {
+    ...c,
+    iec: v.iec ?? c.iec,
+    gstin: v.gstin ?? c.gstin,
+    adCode: v.bankAdCode ?? c.adCode,
+    ...(v.lutNo ? { lutNo: v.lutNo, lutValidTill: v.lutTill ? new Date(`${v.lutTill}T00:00:00Z`) : null } : {}),
   };
 }
 
@@ -148,6 +162,7 @@ export class ShipmentsService {
     if (input.appointmentAt !== undefined) data.appointmentAt = input.appointmentAt;
     if (input.bookingExtra !== undefined) data.bookingExtra = stripNulls(input.bookingExtra);
     if (input.materials !== undefined) data.materials = priceMaterials(input.materials);
+    if (input.bookingExtra) await this.checkExtraRefs(input.bookingExtra);
     // Codes from the simple masters (Master > Product / Dispatch type / Insurance by).
     for (const [k, type, label] of [['productCode', 'product', 'Product'], ['dispatchType', 'dispatch-type', 'Dispatch type'], ['insuranceBy', 'insurance-by', 'Insurance by']] as const) {
       const v = input[k];
@@ -212,6 +227,16 @@ export class ShipmentsService {
     }
   }
 
+  /** Hub / vendor / staff picked in the ITD booking extras must exist. */
+  private async checkExtraRefs(x: BookingExtra) {
+    const one = async (id: unknown, find: (id: string) => Promise<unknown>, label: string) => {
+      if (typeof id === 'string' && id && !(await find(id))) throw new BadRequestException(`${label} not found`);
+    };
+    await one(x.destHubId, (id) => this.prisma.hub.findUnique({ where: { id }, select: { id: true } }), 'Destination hub');
+    await one(x.coVendorId, (id) => this.prisma.vendor.findUnique({ where: { id }, select: { id: true } }), 'Co-vendor');
+    await one(x.pickupBoyId, (id) => this.prisma.user.findFirst({ where: { id, customerId: null, active: true }, select: { id: true } }), 'Pickup boy');
+  }
+
   /** Value confirm (ITD popup) and export checks; returns the declared value to save and the CSB form. */
   private exportChecks(input: { currency: string; declaredValue: number; items: { quantity: number; unitValue: number; description: string; hsCode?: string; igstAmount?: number }[]; confirmValue?: boolean; exportType?: string | null; csbForm?: string | null; igstPaid?: boolean | null; docType: string },
     origin: string, dest: string, pieces: number, customer: { iec: string | null; adCode: string | null; lutNo: string | null; lutValidTill: Date | null; gstin: string | null }, before?: { value: number; currency: string }) {
@@ -268,7 +293,11 @@ export class ShipmentsService {
     }
 
     const pieces = input.pieces ?? piecesOf(input.boxes);
-    const exp = this.exportChecks(input, input.shipper.country, input.consignee.country, pieces, customer);
+    const exp = this.exportChecks({ ...input, igstPaid: input.igstPaid || input.bookingExtra?.csbv?.bondUt === 'IGST_PAID' }, input.shipper.country, input.consignee.country, pieces, withCsbv(customer, input.bookingExtra?.csbv));
+    const bx = input.bookingExtra as BookingExtra | undefined;
+    const raisePickup = !!bx?.pickupRequest && !input.pickupRequestId;
+    const pickupHubId = input.hubId ?? customer.originHubId;
+    if (raisePickup && !pickupHubId) throw new BadRequestException('Pick the origin hub to raise a pickup request');
     if (input.weightOverride && !hasPermission(user.permissions, 'awb.weight:manual')) throw new ForbiddenException('Typing weights by hand needs awb.weight:manual');
     this.validateServiceRules(service, pieces, input.boxes);
     const bookingDate = input.bookingDate ?? new Date();
@@ -367,6 +396,25 @@ export class ShipmentsService {
         await tx.shipment.update({ where: { id: created.id }, data: { materials: lines as any } });
       }
       if (paymentMode === 'WALLET') await settleShipment(tx, created.id, user.id, hasPermission(user.permissions, 'accounts:credit_override'));
+      if (raisePickup) {
+        // ITD "Pick up request: yes" raises a pickup for this AWB (pickup modal address, else the shipper)
+        const pk = input.bookingExtra?.pickup ?? {};
+        const from = pk.fromType === 'PICKUP_ADDRESS' && input.bookingExtra?.pickupAddress ? input.bookingExtra.pickupAddress : pk.line1 ? pk : input.shipper;
+        const extra = input.bookingExtra as BookingExtra;
+        const when = pk.date ?? extra.pickupDate;
+        const pickup = await tx.pickupRequest.create({
+          data: {
+            pickupNo: await nextNumber(tx, `PU${yymmdd()}`, 4),
+            customerId: customer.id, hubId: pickupHubId!, createdById: user.id,
+            contactName: (from as any).name || input.shipper.name, phone: (from as any).phone || input.shipper.phone,
+            address: { line1: (from as any).line1 ?? input.shipper.line1, line2: [(from as any).line2, (from as any).line3].filter(Boolean).join(', ') || undefined, city: (from as any).city ?? input.shipper.city, state: (from as any).state, pincode: (from as any).pincode },
+            pickupDate: when ? new Date(`${when}T${extra.pickupTime ?? '10:00'}:00+05:30`) : bookingDate,
+            timeSlot: pk.slot, remarks: pk.remarks, pieces, weight: priced.data.actualWeight as any,
+            tokenNo: extra.tokenNo, poNumber: input.poNumber, estimateNo: extra.estimateNo, serviceCode: service.code,
+          },
+        });
+        await tx.shipment.update({ where: { id: created.id }, data: { pickupRequestId: pickup.id } });
+      }
       return created;
     });
     await audit(this.prisma, user.id, 'shipment', shipment.id, 'create', spot ? { spotRequestNo: spot.requestNo } : undefined);
@@ -633,7 +681,7 @@ export class ShipmentsService {
           currency: input.currency ?? s.currency, declaredValue: input.declaredValue ?? Number(s.declaredValue), items, confirmValue: input.confirmValue,
           exportType: input.exportType ?? s.exportType, csbForm: input.csbForm ?? s.csbForm, igstPaid: input.igstPaid ?? s.igstPaid, docType: input.docType ?? s.docType,
         },
-        input.shipper?.country ?? s.originCountry, consignee.country, pieces, cust,
+        input.shipper?.country ?? s.originCountry, consignee.country, pieces, withCsbv(cust, (input.bookingExtra ?? (s.bookingExtra as BookingExtra | null))?.csbv),
         { value: Number(s.declaredValue), currency: s.currency }, // a value already confirmed at booking is not asked again
       );
     }

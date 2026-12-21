@@ -7,6 +7,7 @@
  */
 import { BadRequestException } from '@nestjs/common';
 import { z } from 'zod';
+import { BookingFieldsShape, CarrierFieldsSchema } from './booking-fields';
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -37,6 +38,28 @@ export function priceMaterials(list: MaterialInput[]): Material[] {
 }
 
 /** ITD header fields that are only stored and shown (and searched in reports). */
+const str = (n: number) => z.string().trim().max(n).optional();
+const date = z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD').optional();
+export const SideAddressSchema = z.object({
+  code: str(20), company: str(120), name: str(120), line1: str(60), line2: str(60), line3: str(60), city: str(80), state: str(80), pincode: str(20),
+  country: z.string().trim().length(2).transform((x) => x.toUpperCase()).optional(), dialCode: str(6), phone: str(30), email: z.string().trim().email().optional().or(z.literal('').transform(() => undefined)),
+  gstinType: str(30), gstin: str(20),
+});
+export const CsbvSchema = z.object({
+  isEcommerce: z.boolean().optional(), isScheme: z.boolean().optional(), bondUt: z.enum(['BOND_UT', 'IGST_PAID']).optional(), igstAmount: z.coerce.number().min(0).optional(),
+  lutNo: str(40), lutFrom: date, lutTill: date, iec: z.string().trim().regex(/^[A-Z0-9]{10}$/i, 'IEC is 10 characters').optional().or(z.literal('').transform(() => undefined)),
+  gstinType: str(30), gstin: str(20), bankAdCode: str(20), bankAccount: str(30), bankIfsc: z.string().trim().regex(/^[A-Z]{4}0[A-Z0-9]{6}$/i, 'IFSC is 11 characters like HDFC0001234').optional().or(z.literal('').transform(() => undefined)),
+  freightAmount: z.coerce.number().min(0).optional(), insuranceAmount: z.coerce.number().min(0).optional(), govType: z.enum(['GOVERNMENT', 'NON_GOVERNMENT']).optional(),
+});
+export const InvoiceHeaderSchema = z.object({
+  create: z.boolean().optional(), useOwnInvoice: z.boolean().optional(), invoiceType: str(40), currency: z.string().trim().length(3).optional(),
+  note: str(60), noteDescription: str(300), discount: z.coerce.number().min(0).optional(), totalWeight: z.coerce.number().min(0).optional(),
+});
+export const PickupModalSchema = z.object({
+  date, slot: str(40), fromType: z.enum(['SHIPPER', 'PICKUP_ADDRESS', 'OTHER']).optional(), remarks: str(300), name: str(120),
+  line1: str(200), line2: str(200), line3: str(200), city: str(80), state: str(80), pincode: str(20), country: str(2), phone: str(30), email: str(120),
+});
+
 export const BookingExtraSchema = z
   .object({
     isDraft: z.boolean(),
@@ -56,9 +79,24 @@ export const BookingExtraSchema = z
     projectName: z.string().trim().max(120),
     estimateNo: z.string().trim().max(40),
     brand: z.string().trim().max(80),
+    // the rest of the ITD docket / docket_extra / field_extra fields (see booking-fields.ts)
+    ...BookingFieldsShape,
+    /** ITD "seller and pick up / shipper location are different" */
+    pickupAddress: SideAddressSchema,
+    /** ITD bill-to address (with its own billing weights) */
+    billingAddress: SideAddressSchema.and(z.object({ billingChargeableWeight: z.coerce.number().min(0).max(100_000).optional(), billingActualWeight: z.coerce.number().min(0).max(100_000).optional() })),
+    /** ITD CSB V block: AWB-level IEC / GST / LUT / bank details (override the customer's) */
+    csbv: CsbvSchema,
+    /** carrier API blocks, e.g. { fedex: { shippingChargePayor: 'SENDER' } } */
+    carrier: CarrierFieldsSchema,
+    /** ITD shipment (commercial) invoice header */
+    invoice: InvoiceHeaderSchema,
+    /** ITD pickup modal: used to raise a pickup request when "Pick up request" is yes */
+    pickup: PickupModalSchema,
   })
   .partial();
-export type BookingExtra = z.infer<typeof BookingExtraSchema>;
+/** catalog fields (booking-fields.ts) are typed loosely: their keys come from the list */
+export type BookingExtra = z.infer<typeof BookingExtraSchema> & Record<string, any>;
 
 type Tx = { masterRecord: { findFirst: (a: any) => Promise<any>; findUnique: (a: any) => Promise<any>; update: (a: any) => Promise<any> } };
 

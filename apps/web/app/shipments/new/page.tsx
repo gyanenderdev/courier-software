@@ -6,6 +6,7 @@ import Shell from '@/components/Shell';
 import { ErrorBox, useAction, useApi } from '@/components/ui';
 import { api, ApiError, can, fmt, openFile } from '@/lib/api';
 import { Addr, AddressFields, BoxRow, clean, emptyAddr, ItemRow, volKg } from '@/components/booking';
+import BookingExtras, { Extra, extraBody } from '@/components/BookingExtras';
 import { BookingSalesBilling, emptySalesForm, SalesForm, salesFormUsed, toOverride } from '@/components/SalesBilling';
 
 export default function NewBooking() {
@@ -46,6 +47,7 @@ export default function NewBooking() {
   const staff = useApi<any[]>('/staff');
   const istToday = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
   const [hdr, setHdr] = useState<Record<string, string>>({ bookingDate: istToday });
+  const [ext, setExt] = useState<Extra>({});
   const h = (k: string, label: string, props: Record<string, unknown> = {}) => (
     <label>{label}<input value={hdr[k] ?? ''} onChange={(e) => setHdr({ ...hdr, [k]: e.target.value })} {...props} /></label>
   );
@@ -134,6 +136,7 @@ export default function NewBooking() {
       bookingExtra: (() => {
         const e: Record<string, unknown> = {};
         for (const [k, v] of Object.entries(hdr)) if (k.startsWith('x.') && v) e[k.slice(2)] = ['pickupCount', 'totalQuantity'].includes(k.slice(2)) ? Number(v) : v === 'on' ? true : v;
+        Object.assign(e, extraBody(ext));
         return Object.keys(e).length ? e : undefined;
       })(),
       materials: mats.filter((m) => m.name).length ? mats.filter((m) => m.name).map((m) => ({ inventoryId: m.inventoryId || undefined, name: m.name, hsCode: m.hsCode || undefined, quantity: Number(m.quantity || 1), unitRate: Number(m.unitRate || 0), gstType: m.gstType, taxPercent: Number(m.taxPercent || 0) })) : undefined,
@@ -161,7 +164,10 @@ export default function NewBooking() {
       boxes: boxBody(),
       pieces: piecesTotal,
       actualWeight: actualWeight ? kg(actualWeight) : undefined,
-      items: items.filter((i) => i.description).map((i) => ({ description: i.description, hsCode: i.hsCode || undefined, quantity: Number(i.quantity || 1), unitValue: Number(i.unitValue || 0) })),
+      items: items.filter((i) => i.description).map((i) => ({
+        description: i.description, hsCode: i.hsCode || undefined, quantity: Number(i.quantity || 1), unitValue: Number(i.unitValue || 0),
+        boxNo: i.boxNo ? Number(i.boxNo) : undefined, commodityCode: i.commodityCode || undefined, countryOfOrigin: i.countryOfOrigin || undefined, weight: i.weight ? Number(i.weight) : undefined, gstRate: i.gstRate ? Number(i.gstRate) : undefined,
+      })),
       declaredValue: Number(declaredValue || 0),
       currency,
       contents: items.map((i) => i.description).filter(Boolean).join(', ') || undefined,
@@ -289,14 +295,19 @@ export default function NewBooking() {
         <div className="panel sec tone-green a-i">
           <h2>Contents</h2>
           <table>
-            <thead><tr><th>Description</th><th>HS code</th><th>Qty</th><th>Unit value</th><th></th></tr></thead>
+            <thead><tr><th>Box</th><th>Description</th><th>HS code</th><th>Commodity</th><th>COO</th><th>Qty</th><th>Unit wt</th><th>Unit value</th><th>GST %</th><th></th></tr></thead>
             <tbody>
               {items.map((it, i) => (
                 <tr key={i}>
+                  <td><input type="number" min="1" value={it.boxNo ?? ''} onChange={(e) => setItem(i, 'boxNo', e.target.value)} style={{ width: 46 }} /></td>
                   <td><input value={it.description} onChange={(e) => setItem(i, 'description', e.target.value)} style={{ width: '100%' }} /></td>
                   <td><input value={it.hsCode} onChange={(e) => setItem(i, 'hsCode', e.target.value)} style={{ width: 90 }} /></td>
+                  <td><input value={it.commodityCode ?? ''} onChange={(e) => setItem(i, 'commodityCode', e.target.value)} style={{ width: 80 }} /></td>
+                  <td><input value={it.countryOfOrigin ?? ''} maxLength={2} placeholder="IN" onChange={(e) => setItem(i, 'countryOfOrigin', e.target.value.toUpperCase())} style={{ width: 44 }} /></td>
                   <td><input type="number" min="1" value={it.quantity} onChange={(e) => setItem(i, 'quantity', e.target.value)} style={{ width: 70 }} /></td>
-                  <td><input type="number" min="0" step="0.01" value={it.unitValue} onChange={(e) => setItem(i, 'unitValue', e.target.value)} style={{ width: 110 }} /></td>
+                  <td><input type="number" min="0" step="0.001" value={it.weight ?? ''} onChange={(e) => setItem(i, 'weight', e.target.value)} style={{ width: 70 }} /></td>
+                  <td><input type="number" min="0" step="0.01" value={it.unitValue} onChange={(e) => setItem(i, 'unitValue', e.target.value)} style={{ width: 100 }} /></td>
+                  <td><input type="number" min="0" max="28" step="0.01" value={it.gstRate ?? ''} onChange={(e) => setItem(i, 'gstRate', e.target.value)} style={{ width: 56 }} /></td>
                   <td>{items.length > 1 && <button type="button" className="link" onClick={() => setItems(items.filter((_, j) => j !== i))}>Remove</button>}</td>
                 </tr>
               ))}
@@ -390,6 +401,7 @@ export default function NewBooking() {
               <div className="span2">{h('remarks', 'Remarks')}</div>
             </div>
           </div>
+          <BookingExtras value={ext} onChange={setExt} exporting={shipper.country === 'IN' && consignee.country.length === 2 && consignee.country !== 'IN'} />
           {shipper.country === 'IN' && consignee.country.length === 2 && consignee.country !== 'IN' && (
             <div className="panel sec tone-green">
               <h2>Export & customs</h2>
