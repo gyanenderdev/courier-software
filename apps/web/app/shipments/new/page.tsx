@@ -64,6 +64,11 @@ export default function NewBooking() {
     return { igst: m.gstType === 'IGST' ? tax : 0, cgst: m.gstType === 'CGST_SGST' ? tax / 2 : 0, sgst: m.gstType === 'CGST_SGST' ? tax / 2 : 0, amount: taxable + tax };
   };
   const [printLabel, setPrintLabel] = useState(false);
+  // Service switch "Print label on AWB create / update" ticks "print label" for that service.
+  useEffect(() => {
+    const sv = services.data?.find((x: any) => x.id === serviceId);
+    if (sv?.settings?.switches?.label_print_create_update) setPrintLabel(true);
+  }, [serviceId, services.data]);
   const x = (k: string, label: string, props: Record<string, unknown> = {}) => h(`x.${k}`, label, props);
   const info = useApi<any>(customerId && can('awb:create') ? `/customers/${customerId}/booking-info` : null);
   const pickups = useApi<any[]>(customerId && can('pickup:view') ? `/pickups?customerId=${customerId}` : null);

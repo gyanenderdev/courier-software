@@ -64,6 +64,7 @@ export const SWITCH_STATUS: Record<'customer' | 'service' | 'vendor', Record<str
     ignore_all_setting_and_allow_cust_to_print_label: 'Customer can always print the label (wins over hide switches)',
     show_pod_on_website: 'Tracking website shows a proof of delivery link',
     disable_payment_gateway: 'No online payment (wallet recharge) on the portal',
+    pickup_vendor_request: 'Pickup requests go to the vendor picked on the form (vendor switches send the emails)',
     validate_free_form_invoice: 'Item pieces are never checked against AWB pieces (nothing to switch off)',
     // enforced before this update
     dont_allow_po_number_in_docket_entry_page: 'AWB cannot be booked without a PO number',
@@ -109,8 +110,14 @@ export const SWITCH_STATUS: Record<'customer' | 'service' | 'vendor', Record<str
     fetch_origin_zone_from_shipper_country: 'Origin zone from the shipper country (always on)',
     set_origin_pincode_as_shipper_pincode: 'Origin pincode = shipper pincode (always on)',
     set_consignee_pincode_as_destination_pincode: 'Destination pincode = consignee pincode (always on)',
+    label_print_create_update: 'New AWB form ticks "Print label" for this service',
+    by_default_pickup_for_all_awbs: 'Portal booking raises a pickup request from the shipper address',
   },
   vendor: {
+    send_pickup_email_on_pickuprequest_create: 'Emails the vendor when a pickup request is made',
+    send_pickup_email: 'Emails the vendor when the pickup is assigned',
+    send_cancel_pickup_email: 'Emails the vendor when the pickup is cancelled',
+    hide_portal_vendor: 'Portal never shows the vendor (always on)',
     send_forwarding_no_2_in_website: 'Tracking website shows forwarding no. 2',
     dont_show_click_link: 'Forwarding no. on the website is not a link',
     hide_pod_image_from_website: 'Tracking website never shows the POD',

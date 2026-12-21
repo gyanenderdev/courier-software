@@ -11,7 +11,7 @@ import { providersFromEnv, Provider, SendError } from './providers';
 import { isEmail, MAX_ATTEMPTS, normalizePhone, orderedParams, placeholders, render, RETRY_MINUTES } from './render';
 import { Channel, DEFAULT_TEMPLATES, EVENT_TEXT, EVENT_VARS, EVENTS, EventKey, Recipient, TRACKING_EVENTS } from './templates';
 import { switchesFor, switchesSaved, swOn, SWITCHED_COMBOS } from './switch-map';
-import { customerSelect, fromAccounts, fromDailyChecks, fromDigests, fromPickups, fromShipmentChanges, link, shipmentHappening, shipmentSelect } from './sources';
+import { customerSelect, fromAccounts, fromDailyChecks, fromDigests, fromPickups, vendorPickupMails, fromShipmentChanges, link, shipmentHappening, shipmentSelect } from './sources';
 import { dueAt, Schedule } from './schedule';
 import { customerSection } from '../masters/party-settings';
 import { ci, isSqlite, settingOn } from '../common/db';
@@ -190,6 +190,10 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       if (at) queued += await this.queue(await read(new Date(at.getTime() - LOOKBACK_MS), now), templates);
       await this.prisma.notificationCursor.upsert({ where: { key }, create: { key, at: now }, update: { at: now } });
     }
+    // Vendor pickup emails: the vendor form's own text, sent by the vendor switches.
+    const vat = cursors.get('vendor-pickup');
+    if (vat) queued += await this.insert(this.providers.EMAIL ? await vendorPickupMails(this.ctx, new Date(vat.getTime() - LOOKBACK_MS), now) : []);
+    await this.prisma.notificationCursor.upsert({ where: { key: 'vendor-pickup' }, create: { key: 'vendor-pickup', at: now }, update: { at: now } });
     return queued;
   }
 
@@ -435,6 +439,11 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
         });
       }
     }
+    return this.insert(rows);
+  }
+
+  /** Adds outbox rows, skipping ones already there (same dedupe key). */
+  private async insert(rows: Prisma.NotificationCreateManyInput[]): Promise<number> {
     if (!rows.length) return 0;
     if (!isSqlite()) return (await this.prisma.notification.createMany({ data: rows, ...({ skipDuplicates: true } as object) })).count;
     const keys = rows.map((r) => r.dedupeKey);
