@@ -15,6 +15,9 @@ describe('rule masters', () => {
     expect(matchRule({ from: '2026-12-21' }, ctx)).toBeNull();
     expect(matchRule({ till: '2026-12-19' }, ctx)).toBeNull();
     expect(matchRule({ destZone: 'z1' }, ctx, { destZoneIds: ['z1'] })).toBe(1);
+    expect(matchRule({ destHub: 'h2' }, { ...ctx, destHubId: 'h2' })).toBe(1);
+    expect(matchRule({ destHub: 'h2' }, { ...ctx, destHubId: 'h3' })).toBeNull();
+    expect(matchRule({ destHub: 'h2' }, ctx)).toBeNull();
     expect(matchRule({ contents: ['LITHIUM'] }, { ...ctx, contents: 'Phone with lithium battery' })).toBe(1);
     expect(matchRule({ minDimension: 120 }, { ...ctx, boxes: [{ weight: 5, maxSide: 80 }, { weight: 9, maxSide: 130 }] })).toBe(1);
   });
