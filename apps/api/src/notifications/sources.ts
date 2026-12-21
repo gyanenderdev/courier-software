@@ -7,6 +7,8 @@ import { customerExposure, invoiceOutstanding } from '../accounts/accounts.modul
 import { money } from '../common/money';
 import { docUrl } from '../common/doc-link';
 import { PrismaService } from '../prisma/prisma.service';
+import type { Prisma } from '../generated/prisma/client';
+import { isEmail, render } from './render';
 import { customerSection } from '../masters/party-settings';
 import { dueAt, previousIstDay, Schedule } from './schedule';
 import { swOn, switchesSaved } from './switch-map';
@@ -331,3 +333,59 @@ export async function fromDigests({ prisma, company }: Ctx, since: Date, until: 
   }
   return out;
 }
+
+// ---------------------------------------------------------------- vendor pickup emails
+
+const VENDOR_PICKUP_TEXT = {
+  REQUESTED: { subject: 'Pickup request {{pickupNo}}', body: 'Please pick up {{pieces}} pcs for {{customerName}} on {{pickupDate}} {{timeSlot}}.\nContact: {{contactName}} {{phone}}\nAddress: {{address}}\n\nRegards,\n{{companyName}}' },
+  CANCELLED: { subject: 'Pickup {{pickupNo}} cancelled', body: 'Pickup {{pickupNo}} for {{customerName}} on {{pickupDate}} is cancelled. {{reason}}\n\nRegards,\n{{companyName}}' },
+};
+
+/**
+ * Pickup emails to the customer's pickup vendor (customer switch "Default vendor
+ * in pickup request" + the vendor picked on the form). Vendor switches send them:
+ * on request create, on assignment ("Send pickup email to vendor") and on cancel.
+ * The vendor form's pickup / cancel pickup email (to, cc, subject, body) is used,
+ * else the vendor's email and a standard text.
+ */
+export async function vendorPickupMails({ prisma, company }: Ctx, since: Date, until: Date): Promise<Prisma.NotificationCreateManyInput[]> {
+  const w = { gt: since, lte: until };
+  const select = { id: true, pickupNo: true, pickupDate: true, timeSlot: true, contactName: true, phone: true, address: true, pieces: true, status: true, statusReason: true, customer: { select: customerSelect } } as const;
+  const [created, changed] = await Promise.all([
+    prisma.pickupRequest.findMany({ where: { createdAt: w }, select }),
+    prisma.pickupRequest.findMany({ where: { updatedAt: w, status: { in: ['ASSIGNED', 'CANCELLED'] } }, select }),
+  ]);
+  const vendorIds = new Set<string>();
+  const vendorOf = (c: { settings: unknown }) => (swOn(c.settings, 'pickup_vendor_request') ? customerSection(c.settings, 'options').pickupVendorId ?? null : null);
+  for (const p of [...created, ...changed]) { const v = vendorOf(p.customer); if (v) vendorIds.add(v); }
+  if (!vendorIds.size) return [];
+  const vendors = new Map((await prisma.vendor.findMany({ where: { id: { in: [...vendorIds] } }, select: { id: true, settings: true } })).map((v) => [v.id, v]));
+  const fallback = await company();
+  const rows: Prisma.NotificationCreateManyInput[] = [];
+  const add = (p: (typeof created)[number], kind: 'REQUESTED' | 'ASSIGNED' | 'CANCELLED') => {
+    const vid = vendorOf(p.customer);
+    const v = vid ? vendors.get(vid) : undefined;
+    if (!v) return;
+    const st = (v.settings ?? {}) as { email?: string | null; pickupEmail?: Mail; cancelPickupEmail?: Mail; switches?: Record<string, boolean> };
+    const sw = { REQUESTED: 'send_pickup_email_on_pickuprequest_create', ASSIGNED: 'send_pickup_email', CANCELLED: 'send_cancel_pickup_email' }[kind];
+    if (st.switches?.[sw] !== true) return;
+    const mail = (kind === 'CANCELLED' ? st.cancelPickupEmail : st.pickupEmail) ?? {};
+    const text = VENDOR_PICKUP_TEXT[kind === 'CANCELLED' ? 'CANCELLED' : 'REQUESTED'];
+    const to = [mail.to || st.email, mail.cc].filter(Boolean).join(', ').split(/[,;]/).map((x) => x.trim()).filter(isEmail);
+    if (!to.length) return;
+    const a = (p.address ?? {}) as { line1?: string; line2?: string; city?: string; pincode?: string };
+    const vars = {
+      pickupNo: p.pickupNo, pickupDate: istDate(p.pickupDate), timeSlot: p.timeSlot ?? '', contactName: p.contactName, phone: p.phone, pieces: p.pieces,
+      address: [a.line1, a.line2, a.city, a.pincode].filter(Boolean).join(', '), reason: p.statusReason ?? '', customerName: p.customer.name, companyName: p.customer.billingCompany?.name ?? fallback,
+    };
+    rows.push({
+      event: `VENDOR_PICKUP_${kind}`, channel: 'EMAIL', recipient: 'VENDOR', to: to.join(', '),
+      subject: render(mail.subject || text.subject, vars), body: render(mail.body || text.body, vars),
+      customerId: p.customer.id, dedupeKey: `VENDOR_PICKUP_${kind}:${p.id}:${v.id}`,
+    });
+  };
+  for (const p of created) add(p, 'REQUESTED');
+  for (const p of changed) add(p, p.status === 'CANCELLED' ? 'CANCELLED' : 'ASSIGNED');
+  return rows;
+}
+type Mail = { to?: string | null; cc?: string | null; subject?: string | null; body?: string | null };

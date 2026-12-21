@@ -236,7 +236,24 @@ export class PortalController {
   async book(@ZodBody(BookSchema) b: z.infer<typeof BookSchema>, @CurrentUser() u: AuthUser) {
     await this.portal.need(u, 'allowBooking', 'Online booking');
     const s = await this.shipments.create({ ...b, customerId: u.customerId!, paymentMode: 'CREDIT', bookWithCarrier: false } as any, u);
+    if (!(b as { pickupRequestId?: string }).pickupRequestId) await this.autoPickup(s.id, u).catch(() => undefined); // the AWB stands even if the pickup cannot be raised
     return this.portal.shipment(u, s.id);
+  }
+
+  /** Service switch "Pickup by default for all AWBs": a portal booking raises a pickup request from the shipper address. */
+  private async autoPickup(shipmentId: string, u: AuthUser) {
+    const s = await this.prisma.shipment.findUniqueOrThrow({ where: { id: shipmentId }, select: { id: true, pieces: true, shipper: true, service: { select: { settings: true } } } });
+    if (!switchOn(s.service.settings, 'by_default_pickup_for_all_awbs')) return;
+    const c = await this.portal.customer(u);
+    const wanted = customerSection(c.settings, 'portal').pickupHubId ?? undefined;
+    const hub = (wanted && (await this.prisma.hub.findFirst({ where: { id: wanted, active: true } }))) || (await this.prisma.hub.findFirst({ where: { active: true }, orderBy: { code: 'asc' } }));
+    const a = (s.shipper ?? {}) as { name?: string; phone?: string; line1?: string; line2?: string; city?: string; state?: string; pincode?: string };
+    if (!hub || !a.line1 || !a.city || !a.phone) return;
+    const p = await this.pickups.create({
+      customerId: c.id, hubId: hub.id, contactName: a.name || c.name, phone: a.phone, pickupDate: new Date(), pieces: s.pieces, priority: false,
+      address: { line1: a.line1, line2: a.line2 || undefined, city: a.city, state: a.state || undefined, pincode: a.pincode || undefined },
+    } as any, u);
+    await this.prisma.shipment.update({ where: { id: s.id }, data: { pickupRequestId: p.id } });
   }
 
   @Get('shipments/:awb') @RequirePermission('portal:use')
