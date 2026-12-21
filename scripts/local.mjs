@@ -50,6 +50,17 @@ function apiEnv() {
     const cur = readFileSync(file, 'utf8');
     if (!/^DATABASE_URL\s*=\s*"?file:/m.test(cur)) {
       console.log(`apps/api/.env already exists and does not point at SQLite. Using it as it is.`);
+      return;
+    }
+    // settings added in later versions: append only the ones that are missing
+    const added = [
+      ['PUBLIC_WEB_URL', `http://localhost:${WEB_PORT}`],
+      ['PUBLIC_API_URL', `http://localhost:${API_PORT}/api`],
+    ].filter(([k]) => !new RegExp(`^${k}\\s*=`, 'm').test(cur));
+    if (added.length) {
+      const tail = added.map(([k, v]) => `${k}=${v}`).join('\n');
+      writeFileSync(file, cur.replace(/\n?$/, '\n') + tail + '\n');
+      console.log(`Added to apps/api/.env: ${added.map(([k]) => k).join(', ')}`);
     }
     return;
   }

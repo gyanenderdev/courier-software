@@ -154,6 +154,17 @@ export const switchesSaved = (settings: unknown) => !!settings && typeof setting
 export const swOn = (settings: unknown, key: string) => switchesSaved(settings) && (settings as { switches: Record<string, unknown> }).switches[key] === true;
 
 /**
+ * Switches version. Up to version 1 the "... applicable" switches (GST, FSC) were
+ * only stored, so customers saved then still get GST / FSC until their switches
+ * are saved again (the form shows those two ticked for them).
+ */
+export const SWITCHES_REV = 2;
+export const APPLIES_SWITCHES = ['is_gst_apply', 'is_fsc_apply'] as const;
+export const switchesRev = (settings: unknown) => (switchesSaved(settings) ? Number((settings as { switches: Record<string, unknown> }).switches._rev ?? 1) || 1 : 0);
+/** "Applicable" switch: on unless this customer's current switches turn it off. */
+export const applies = (settings: unknown, key: (typeof APPLIES_SWITCHES)[number]) => switchesRev(settings) < SWITCHES_REV || swOn(settings, key);
+
+/**
  * null: no switch decides it (use the template's own on / off).
  * true / false: the customer's switches decide.
  */

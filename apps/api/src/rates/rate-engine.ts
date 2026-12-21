@@ -71,6 +71,14 @@ export interface WeightRules {
   volDiscountPercent?: Num;
   halfWeight?: boolean;
   lineWise?: boolean;
+  /** Rounding of each line (line-wise); default `rounding`, 0 = not rounded. */
+  lineRounding?: Num | null;
+  /** Total chargeable weight is not rounded. */
+  noTotalRounding?: boolean;
+  /** Chargeable = actual weight (volumetric ignored for billing). */
+  actualOnly?: boolean;
+  /** Volumetric weight rounded up to 3 decimals. */
+  volUp3?: boolean;
 }
 
 export class RateError extends Error {}
@@ -97,14 +105,18 @@ export function computeWeights(input: WeightRules & {
   const divisor = input.volumetricDivisor === 0 ? 0 : input.volumetricDivisor || 5000;
   const factor = D(input.multiplier ?? 1).mul(D(100).sub(D(input.volDiscountPercent ?? 0))).div(100);
   const half = !!input.halfWeight;
+  const lineStep = input.lineRounding ?? input.rounding;
+  const totalStep = input.noTotalRounding ? 0 : input.rounding;
+  const volOf = (v: Decimal) => (input.volUp3 ? v.mul(1000).ceil().div(1000) : v);
+  const pick = (a: Decimal, v: Decimal) => (input.actualOnly ? { w: a, basis: 'ACTUAL' as const } : chargeOf(a, v, half));
   let actual = D(0);
   let volumetric = D(0);
   let lineSum = D(0);
   const boxChargeable: Decimal[] = [];
   for (const b of input.boxes) {
     const n = Math.max(1, Math.floor(b.count ?? 1));
-    const vol1 = divisor ? D(b.length).mul(b.breadth).mul(b.height).div(divisor).mul(factor) : D(0);
-    const one = roundUpWeight(chargeOf(D(b.weight), vol1, half).w, input.rounding);
+    const vol1 = divisor ? volOf(D(b.length).mul(b.breadth).mul(b.height).div(divisor).mul(factor)) : D(0);
+    const one = roundUpWeight(pick(D(b.weight), vol1).w, input.lineWise ? lineStep : input.rounding);
     for (let i = 0; i < n; i++) boxChargeable.push(one);
     actual = actual.add(D(b.weight).mul(n));
     volumetric = volumetric.add(vol1.mul(n));
@@ -114,8 +126,9 @@ export function computeWeights(input: WeightRules & {
   const scale = input.actualWeight !== undefined && input.actualWeight !== null && D(input.actualWeight).gt(0);
   if (scale) actual = D(input.actualWeight!);
 
-  let best = chargeOf(actual, volumetric, half);
-  let chargeable = roundUpWeight(best.w, input.rounding);
+  volumetric = volOf(volumetric);
+  const best = pick(actual, volumetric);
+  let chargeable = roundUpWeight(best.w, totalStep);
   let basis: WeightResult['basis'] = best.basis;
   // Line-wise: each row rounded on its own (only when the boxes carry the weights).
   if (input.lineWise && input.boxes.length && !scale && lineSum.gt(chargeable)) {
@@ -123,7 +136,7 @@ export function computeWeights(input: WeightRules & {
   }
   for (const [w, b] of [[input.consignerWeight, 'CONSIGNER'], [input.addWeight, 'ADD']] as const) {
     if (w !== undefined && w !== null && D(w).gt(0)) {
-      const r = roundUpWeight(w, input.rounding);
+      const r = roundUpWeight(w, totalStep);
       if (r.gt(chargeable)) {
         chargeable = r;
         basis = b;
@@ -187,15 +200,28 @@ export interface RateResult {
   taxableAmount: Decimal;
 }
 
-export function computeRate(contract: ContractInput, weights: WeightResult, vendorFscPercent: Num = 0): RateResult {
+/**
+ * Switches that change how the price is worked out:
+ *  - freight: PARCEL prices every parcel on its own (like a box-wise contract);
+ *    AVERAGE prices the average chargeable weight per parcel x parcels
+ *  - fscOnCharges: false = fuel surcharge on freight only, never on other charges
+ */
+export interface RateOptions {
+  freight?: 'TOTAL' | 'PARCEL' | 'AVERAGE';
+  fscOnCharges?: boolean;
+}
+
+export function computeRate(contract: ContractInput, weights: WeightResult, vendorFscPercent: Num = 0, opts: RateOptions = {}): RateResult {
   if (!contract.slabs.length) throw new RateError('Contract has no slabs');
 
-  let freight =
-    contract.basis === 'BOX'
-      ? weights.boxChargeable.reduce((sum, w) => sum.add(slabPrice(contract.slabs, w)), D(0))
-      : slabPrice(contract.slabs, weights.chargeableWeight);
+  const parcels = weights.boxChargeable.length;
+  const byParcel = contract.basis === 'BOX' || (opts.freight === 'PARCEL' && parcels > 0);
+  let freight: Decimal;
+  if (byParcel) freight = weights.boxChargeable.reduce((sum, w) => sum.add(slabPrice(contract.slabs, w)), D(0));
+  else if (opts.freight === 'AVERAGE' && parcels > 1) freight = slabPrice(contract.slabs, weights.chargeableWeight.div(parcels).toDecimalPlaces(3)).mul(parcels);
+  else freight = slabPrice(contract.slabs, weights.chargeableWeight);
 
-  if (contract.basis === 'BOX' && weights.boxChargeable.length === 0) {
+  if (contract.basis === 'BOX' && parcels === 0) {
     throw new RateError('Box-wise contract needs box dimensions');
   }
 
@@ -215,7 +241,7 @@ export function computeRate(contract: ContractInput, weights: WeightResult, vend
     else amount = D(c.amount);
     amount = money(amount);
     charges.push({ code: c.code, name: c.name, amount, applyFsc: c.applyFsc });
-    if (c.applyFsc) fscBase = fscBase.add(amount);
+    if (c.applyFsc && opts.fscOnCharges !== false) fscBase = fscBase.add(amount);
   }
 
   const fscPercent = D(contract.fscPercent ?? vendorFscPercent);

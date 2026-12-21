@@ -123,9 +123,13 @@ function Detail() {
         {can('crm:create') && <Link className="button" href={`/tickets?awb=${s.awbNo}`}>Raise complaint</Link>}
         {s.originCountry !== s.destCountry && <button onClick={() => act.run(() => openFile(`/shipments/${s.id}/commercial-invoice`))}>Commercial invoice</button>}
         {can('customs:view') && (s.originCountry === 'IN') !== (s.destCountry === 'IN') && <Link className="button" href={`/customs/${s.awbNo}`}>Customs</Link>}
-        <button onClick={() => act.run(() => openFile(`/shipments/${s.id}/awb-label`))}>AWB label</button>
+        {s.editAwbNo && s.status !== 'CANCELLED' && <button disabled={act.busy} onClick={() => {
+          const no = window.prompt('New AWB no.', s.awbNo);
+          if (no && no.trim().toUpperCase() !== s.awbNo) void act.run(async () => { const r = await api(`/shipments/${s.id}`, { method: 'PATCH', body: { awbNo: no.trim().toUpperCase() } }); setData(r); });
+        }}>Change AWB no.</button>}
+        {!s.hideLabelPrint && <button onClick={() => act.run(() => openFile(`/shipments/${s.id}/awb-label`))}>AWB label</button>}
         {s.manualPdfEmail && s.status !== 'CANCELLED' && <button onClick={() => act.run(async () => { const r = await api(`/notifications/awb-pdf/${s.id}`, { body: { recipients: ['CUSTOMER'] } }); window.alert(`AWB PDF email queued (${r.queued})`); })}>Email AWB PDF</button>}
-        {s.forwardingNo && <button onClick={() => act.run(() => openFile(`/shipments/${s.id}/label`))}>Carrier label</button>}
+        {s.forwardingNo && !s.hideLabelPrint && <button onClick={() => act.run(() => openFile(`/shipments/${s.id}/label`))}>Carrier label</button>}
         {s.podPath && <button onClick={() => act.run(() => openFile(`/shipments/${s.id}/pod`))}>POD</button>}
         <Link className="button" href={`/track/${s.awbNo}`} target="_blank">Track</Link>
         {can('awb:hold') && s.status !== 'CANCELLED' && !s.onHold && !s.invoice && (

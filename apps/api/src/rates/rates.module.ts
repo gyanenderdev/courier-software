@@ -10,6 +10,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { D, Decimal, money } from '../common/money';
 import { RuleContext, RulesService } from '../masters/rules';
 import { Box, computeRate, computeWeights, RateError, RateResult, WeightResult } from './rate-engine';
+import { billingSwitches, changesWeights, SideRules } from './billing-switches';
 
 export const BoxSchema = z.object({
   length: z.coerce.number().min(0),
@@ -336,27 +337,39 @@ export class RatesService {
     const rule = await this.weightRule(input.customerId, service.id, input.docType);
     const minWeight = rule?.minWeight ? Number(rule.minWeight) : null;
     const add = Math.max(input.addWeight ?? 0, minWeight ?? 0) || null;
-    const weights: WeightResult = computeWeights({
-      boxes: input.boxes,
-      actualWeight: input.actualWeight,
-      volumetricDivisor: rule?.volumetricDivisor ?? service.volumetricDivisor,
-      rounding: rule?.rounding ?? service.weightRounding,
-      multiplier: rule?.multiplier ?? 1,
-      volDiscountPercent: rule?.volDiscountPercent ?? 0,
-      halfWeight: rule?.halfWeight ?? false,
-      lineWise: rule?.lineWise ?? false,
-      consignerWeight: input.consignerWeight,
-      addWeight: add,
-    });
-    const o = input.weightOverride;
-    if (o) {
-      if (o.actualWeight !== undefined) weights.actualWeight = D(o.actualWeight).toDecimalPlaces(3);
-      if (o.volumetricWeight !== undefined) weights.volumetricWeight = D(o.volumetricWeight).toDecimalPlaces(3);
-      if (o.chargeableWeight !== undefined) {
-        weights.chargeableWeight = D(o.chargeableWeight).toDecimalPlaces(3);
-        weights.basis = 'MANUAL';
+    // Customer / service / vendor switches that change weight and price (see billing-switches).
+    const [cust, vend] = await Promise.all([
+      this.prisma.customer.findUnique({ where: { id: input.customerId }, select: { settings: true } }),
+      this.prisma.vendor.findUnique({ where: { id: service.vendorId }, select: { settings: true } }),
+    ]);
+    const sw = billingSwitches(cust?.settings, service.settings, vend?.settings);
+    const weigh = (side: SideRules): WeightResult => {
+      const w = computeWeights({
+        boxes: input.boxes,
+        actualWeight: input.actualWeight,
+        volumetricDivisor: rule?.volumetricDivisor ?? service.volumetricDivisor,
+        rounding: rule?.rounding ?? service.weightRounding,
+        multiplier: rule?.multiplier ?? 1,
+        volDiscountPercent: rule?.volDiscountPercent ?? 0,
+        halfWeight: rule?.halfWeight ?? false,
+        consignerWeight: input.consignerWeight,
+        addWeight: add,
+        ...side,
+        lineWise: (rule?.lineWise ?? false) || !!side.lineWise,
+      });
+      const o = input.weightOverride;
+      if (o) {
+        if (o.actualWeight !== undefined) w.actualWeight = D(o.actualWeight).toDecimalPlaces(3);
+        if (o.volumetricWeight !== undefined) w.volumetricWeight = D(o.volumetricWeight).toDecimalPlaces(3);
+        if (o.chargeableWeight !== undefined) {
+          w.chargeableWeight = D(o.chargeableWeight).toDecimalPlaces(3);
+          w.basis = 'MANUAL';
+        }
       }
-    }
+      return w;
+    };
+    const weights = weigh(sw.sale);
+    const purchaseWeights = changesWeights(sw.sale) || changesWeights(sw.purchase) ? weigh(sw.purchase) : weights;
     const result: ServiceQuote = { weightRuleId: rule?.id ?? null, serviceId: service.id, serviceCode: service.code, serviceName: service.name, weights, sale: null, purchase: null };
     if (weights.chargeableWeight.lte(0)) {
       result.error = 'Enter weight or box dimensions';
@@ -383,13 +396,13 @@ export class RatesService {
     try {
       const sale = await this.findContract('CUSTOMER', { ...q, customerId: input.customerId });
       if (sale) {
-        const fsc = await this.fscPercent('SALES', sale, { customerId: input.customerId, serviceId: service.id, vendorId: service.vendorId, at: input.at });
-        result.sale = await this.withModifiers({ ...computeRate({ ...(sale as any), fscPercent: fsc }, weights, 0), contractId: sale.id }, ctx, 'SALES');
+        const fsc = sw.saleFsc ? await this.fscPercent('SALES', sale, { customerId: input.customerId, serviceId: service.id, vendorId: service.vendorId, at: input.at }) : D(0);
+        result.sale = await this.withModifiers({ ...computeRate({ ...(sale as any), fscPercent: fsc }, weights, 0, sw.saleRate), contractId: sale.id }, ctx, 'SALES');
       } else result.error = 'No sale rate contract for this customer, service and destination';
       const purchase = await this.findContract('VENDOR', { ...q, vendorId });
       if (purchase) {
         const fsc = await this.fscPercent('PURCHASE', purchase, { serviceId: service.id, vendorId, at: input.at });
-        result.purchase = await this.withModifiers({ ...computeRate({ ...(purchase as any), fscPercent: fsc }, weights, 0), contractId: purchase.id }, ctx, 'PURCHASE');
+        result.purchase = await this.withModifiers({ ...computeRate({ ...(purchase as any), fscPercent: fsc }, purchaseWeights, 0, sw.purchaseRate), contractId: purchase.id }, ctx, 'PURCHASE');
       }
     } catch (e) {
       if (e instanceof RateError) result.error = e.message;

@@ -1,4 +1,4 @@
-import { swOn, switchesSaved } from '../notifications/switch-map';
+import { swOn, switchesSaved, applies } from '../notifications/switch-map';
 import { customerSection } from '../masters/party-settings';
 import { CustomInvoicesController, customInvoiceHtml, layoutFor } from './custom-invoice';
 import { istEnd, istStart, istToday } from '../common/dates';
@@ -196,7 +196,7 @@ type TaxMode = { taxMode: 'GST' | 'LUT' | 'SEZ_IGST' | 'RCM' | 'NONE'; roundTota
 export function taxModeOf(settings: unknown): TaxMode {
   const saved = switchesSaved(settings);
   const on = (k: string) => swOn(settings, k);
-  const taxMode = on('is_lut_apply') ? 'LUT' : on('sez_igst') ? 'SEZ_IGST' : saved && !on('is_gst_apply') ? 'NONE' : on('reverse_charge_mechanism_gst') ? 'RCM' : 'GST';
+  const taxMode = on('is_lut_apply') ? 'LUT' : on('sez_igst') ? 'SEZ_IGST' : !applies(settings, 'is_gst_apply') ? 'NONE' : on('reverse_charge_mechanism_gst') ? 'RCM' : 'GST';
   return { taxMode, roundTotal: saved && !on('dont_round_invoice_total') };
 }
 

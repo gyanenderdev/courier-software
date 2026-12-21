@@ -12,6 +12,7 @@ import { ZodBody } from '../common/zod';
 import { PrismaService } from '../prisma/prisma.service';
 import { CUSTOMER_SWITCHES, SERVICE_SWITCHES, Switch, VENDOR_SWITCHES } from './itd-switches';
 import { switchStatus } from './switch-status';
+import { APPLIES_SWITCHES, SWITCHES_REV, switchesRev } from '../notifications/switch-map';
 
 const s = (n = 200) => z.string().trim().max(n).optional().nullable().or(z.literal('').transform(() => null));
 const email = z.string().trim().email().optional().nullable().or(z.literal('').transform(() => null));
@@ -77,7 +78,7 @@ export const CUSTOMER_SECTIONS = {
     showInvoices: z.boolean().default(true),
   }),
   /** ITD SMS / Other / WhatsApp / OTP / Email switches. */
-  switches: switchesOf(CUSTOMER_SWITCHES),
+  switches: z.object({ ...Object.fromEntries(CUSTOMER_SWITCHES.map(([, k]) => [k, z.boolean().default(false)])), _rev: z.coerce.number().int().min(1).max(99).optional() }).default({} as any),
   /** ITD values next to the switches. */
   options: z.object({
     awbNoPrefix: z.string().trim().toUpperCase().regex(/^[A-Z0-9-]{0,8}$/, 'Prefix: up to 8 letters / digits').optional().nullable(),
@@ -123,6 +124,13 @@ export function customerSection<K extends CustomerSection>(settings: unknown, k:
   const merged = k === 'portal' ? { showForwardingNo: legacy.showForwardingNo, pickupHubId: legacy.pickupHubId, ...(raw as object) } : k === 'profile' ? { billingEmail: legacy.billingEmail, ...(raw as object) } : raw;
   const r = CUSTOMER_SECTIONS[k].safeParse(merged);
   return (r.success ? r.data : CUSTOMER_SECTIONS[k].parse({})) as any;
+}
+
+/** Switches as the form shows them: older saves show the "applicable" switches ticked, as they still work that way. */
+function switchesForForm(settings: unknown) {
+  const sw = customerSection(settings, 'switches') as Record<string, unknown>;
+  if (switchesRev(settings) && switchesRev(settings) < SWITCHES_REV) for (const k of APPLIES_SWITCHES) sw[k] = true;
+  return sw;
 }
 
 // ---------------------------------------------------------------- service
@@ -234,11 +242,11 @@ export const VendorSettingsSchema = z.object({
 /** Customer + service rules from the forms above, checked on every new AWB. */
 export function checkBookingRules(
   customer: { code: string; settings: unknown },
-  service: { id: string; code: string; settings: unknown },
+  service: { id: string; code: string; settings: unknown; vendor?: { settings: unknown } | null },
   a: {
     referenceNo?: string | null; contents?: string | null; docType?: string; declaredValue?: number; pieces: number; actualWeight: number; chargeableWeight?: number; consigneeLine1?: string | null;
     volumetricWeight?: number; boxes?: { length: number; breadth: number; height: number; weight: number; count?: number }[]; volumetricDivisor?: number;
-    poNumber?: string | null; consigneeState?: string | null; items?: { hsCode?: string | null }[];
+    poNumber?: string | null; consigneeState?: string | null; items?: { hsCode?: string | null }[]; csbForm?: string | null;
   },
 ) {
   const b = customerSection(customer.settings, 'booking');
@@ -260,7 +268,12 @@ export function checkBookingRules(
   if (b.maxDeclaredValue && (a.declaredValue ?? 0) > b.maxDeclaredValue) throw new BadRequestException(`Declared value is above ${b.maxDeclaredValue} allowed for customer ${customer.code}`);
 
   const v = serviceSettings(service.settings);
-  if (v.skipLimitChecks) return checkWords(service.code, v, a);
+  const vs = service.vendor?.settings;
+  // Switches: house no. mandatory and "check max shipment value" also work from the switch screen.
+  if (switchOn(v, 'is_house_mandatory')) v.isHouseNoMandatory = true;
+  if (switchOn(v, 'check_max_shipment_in_docket')) v.checkMaxShipmentValue = true;
+  const csbV = a.csbForm === 'CSB_V' && (switchOn(v, 'csb_v_ignore_val') || switchOn(vs, 'csb_v_ignore_val'));
+  if (v.skipLimitChecks || csbV) return checkWords(service.code, v, a);
   const w = a.actualWeight;
   if (v.maxPiecesPerAwb && a.pieces > v.maxPiecesPerAwb) throw new BadRequestException(`${service.code}: at most ${v.maxPiecesPerAwb} pieces per AWB`);
   if (a.volumetricWeight !== undefined) {
@@ -331,7 +344,7 @@ export class CustomerSettingsController {
       customer: basic,
       main: { accountCode: c.accountCode, customerType: c.customerType, customerCategory: c.customerCategory, parentCustomerId: c.parentCustomerId, originHubId: c.originHubId, salesmanId: c.salesmanId, currency: c.currency },
       profile: customerSection(c.settings, 'profile'), booking: customerSection(c.settings, 'booking'), portal: customerSection(c.settings, 'portal'),
-      switches: customerSection(c.settings, 'switches'), options: customerSection(c.settings, 'options'), schedules: customerSection(c.settings, 'schedules'),
+      switches: switchesForForm(c.settings), options: customerSection(c.settings, 'options'), schedules: customerSection(c.settings, 'schedules'),
     };
   }
 
@@ -351,6 +364,7 @@ export class CustomerSettingsController {
     const parsed = CUSTOMER_SECTIONS[section as CustomerSection].safeParse(raw);
     if (!parsed.success) throw new BadRequestException({ message: 'Validation failed', errors: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })) });
     const b = parsed.data as Record<string, any>;
+    if (section === 'switches') b._rev = SWITCHES_REV;
     const bad = section === 'profile' ? formatIssues(b, { bankIfsc: 'ifsc', phone2: 'phone' }) : [];
     if (bad.length) throw fieldErrors(bad);
     if (section === 'profile') await this.svc.checkIds({ users: [b.salesman2Id, b.salesman3Id, b.csPersonId, b.billingPersonId] });

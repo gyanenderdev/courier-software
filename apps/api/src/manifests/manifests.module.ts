@@ -1,3 +1,4 @@
+import { switchOn } from '../masters/party-settings';
 import { BadRequestException, Controller, Delete, ForbiddenException, Get, Injectable, Module, NotFoundException, Param, Patch, Post, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
@@ -113,6 +114,12 @@ export class ManifestsService {
     return bag;
   }
 
+  /** Service switch "Do not allow manifest": its AWBs cannot be bagged / manifested. */
+  private async noManifest(serviceId: string, awbNo: string) {
+    const sv = await this.prisma.service.findUnique({ where: { id: serviceId }, select: { code: true, settings: true } });
+    if (sv && switchOn(sv.settings, 'do_not_allow_to_create_manifest')) throw new BadRequestException(`AWB ${awbNo}: service ${sv.code} is not manifested`);
+  }
+
   async addToBag(bagId: string, awbNo: string, user: AuthUser) {
     const bag = await this.bag(bagId);
     if (bag.status !== 'OPEN') throw new BadRequestException(`Bag ${bag.bagNo} is ${bag.status}`);
@@ -123,6 +130,7 @@ export class ManifestsService {
     if (s.bagId) throw new BadRequestException(`AWB ${s.awbNo} is already in a bag`);
     if (s.onHold) throw new BadRequestException(`AWB ${s.awbNo} is on hold: ${s.holdReason ?? ''}`);
     if (!s.inScannedAt) throw new BadRequestException(`AWB ${s.awbNo} is not in-scanned yet`);
+    await this.noManifest(s.serviceId, s.awbNo);
     await this.prisma.shipment.update({
       where: { id: s.id },
       data: {
@@ -144,6 +152,7 @@ export class ManifestsService {
     if (part.bagId) throw new BadRequestException(`Part ${part.pcNo} is already in a bag`);
     if (s.onHold) throw new BadRequestException(`AWB ${s.awbNo} is on hold: ${s.holdReason ?? ''}`);
     if (!s.inScannedAt) throw new BadRequestException(`AWB ${s.awbNo} is not in-scanned yet`);
+    await this.noManifest(s.serviceId, s.awbNo);
     const total = await this.prisma.shipmentPart.count({ where: { shipmentId: s.id } });
     await this.prisma.$transaction([
       this.prisma.shipmentPart.update({ where: { id: part.id }, data: { bagId: bag.id } }),
