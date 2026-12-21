@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import Shell from '@/components/Shell';
@@ -11,6 +12,8 @@ export default function InvoicePage() {
   const { id } = useParams<{ id: string }>();
   const { data: inv, error, setData, reload } = useApi<any>(`/invoices/${id}`);
   const act = useAction();
+  const layouts = useApi<any[]>('/custom-invoices');
+  const [layout, setLayout] = useState('');
   if (!inv) return <Shell><ErrorBox error={error} /></Shell>;
   return (
     <Shell title={inv.invoiceNo}>
@@ -28,7 +31,12 @@ export default function InvoicePage() {
             if (reason) void act.run(async () => setData(await api(`/invoices/${inv.id}/unlock`, { body: { reason } })));
           }}>Unlock</button>
         )}
-        <button onClick={() => act.run(() => openFile(`/invoices/${inv.id}/print`))}>Print / PDF</button>
+        <select value={layout} onChange={(e) => setLayout(e.target.value)} title="Print layout (Billing > Custom invoice)" style={{ width: 'auto' }}>
+          <option value="">Customer layout</option>
+          <option value="BUILTIN">Built-in layout</option>
+          {(layouts.data ?? []).filter((l) => l.active).map((l) => <option key={l.code} value={l.code}>{l.code} · {l.name}</option>)}
+        </select>
+        <button onClick={() => act.run(() => openFile(`/invoices/${inv.id}/print${layout ? `?layout=${layout}` : ''}`))}>Print / PDF</button>
         {can('invoice:unlock') && inv.status !== 'CANCELLED' && (
           <button className="danger" disabled={act.busy} onClick={() => {
             const reason = window.prompt('Reason for cancelling this invoice? Its AWBs become unbilled again.');

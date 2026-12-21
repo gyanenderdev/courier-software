@@ -32,6 +32,7 @@ const NAV: { group: string; items: { href: string; label: string; perm: string }
   ] },
   { group: 'Billing', items: [
     { href: '/invoices', label: 'Invoices', perm: 'invoice:view' },
+    { href: '/invoices/layouts', label: 'Custom invoice', perm: 'invoice:view' },
     { href: '/einvoice', label: 'E-invoice (IRN)', perm: 'invoice:view' },
     { href: '/einvoice/settings', label: 'E-invoice settings', perm: 'companies:update' },
     { href: '/rates', label: 'Rate calculator', perm: 'contracts:view' },

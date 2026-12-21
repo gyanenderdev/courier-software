@@ -33,6 +33,7 @@ export default function CustomerForm() {
   const companies = useApi<any[]>(can('companies:view') ? '/companies' : null);
   const parents = useApi<{ items: any[] }>('/customers?pageSize=500');
   const reports = useApi<any[]>(can('reports:view') ? '/report-builder/reports' : null);
+  const layouts = useApi<any[]>('/custom-invoices');
   const [f, setF] = useState<Record<string, string>>({});
   const act = useAction();
   const edit = can(id ? 'customers:update' : 'customers:create');
@@ -120,6 +121,7 @@ export default function CustomerForm() {
   const DAY = o(['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN']);
   const TIME = ['06:00', '08:00', '11:00', '14:00', '16:00', '17:00', '19:00', '23:00'].map((x) => ({ value: x, label: x }));
   const REPORTS = (reports.data ?? []).map((r: any) => ({ value: r.id, label: r.name }));
+  const LAYOUTS = (layouts.data ?? []).filter((l: any) => l.active).map((l: any) => ({ value: l.code, label: `${l.code} · ${l.name}` }));
   const VENDORS = (vendors.data ?? []).map((v) => ({ value: v.id, label: v.code ?? v.name }));
   const sched = (k: string, title: string, extra: Group['fields'] = [], times = true): Group => ({ title, fields: [
     { k: `${k}.cycle`, label: 'Cycle', options: CYCLE }, ...(times ? [{ k: `${k}.time1`, label: 'Time 1', options: TIME }, { k: `${k}.time2`, label: 'Time 2', options: TIME }] : []), { k: `${k}.day`, label: 'Day', options: DAY }, ...extra,
@@ -129,7 +131,7 @@ export default function CustomerForm() {
       { k: 'awbNoPrefix', label: 'AWB no. prefix', hint: 'with "AWB no. auto generate" switch on' }, { k: 'volumetricWtDiscount', label: 'Volumetric wt discount %', type: 'number' },
       { k: 'checkCreditLimitOn', label: 'Check credit limit on', options: o(['BOOKING', 'INSCAN', 'MANIFEST', 'CONNECTION']) },
       { k: 'nonInscanDays', label: 'Non in-scan days', type: 'number' }, { k: 'invoiceCycle', label: 'Invoice cycle', options: o(['DAILY', 'WEEKLY', 'FORTNIGHTLY', 'MONTHLY']) },
-      { k: 'customInvoice', label: 'Custom invoice' }, { k: 'pickupVendorId', label: 'Default pickup vendor', options: VENDORS },
+      { k: 'customInvoice', label: 'Custom invoice', options: LAYOUTS }, { k: 'pickupVendorId', label: 'Default pickup vendor', options: VENDORS },
     ] },
     { title: 'Carrier API rate markup (portal)', fields: [
       { k: 'fedexPercent', label: 'FedEx %', type: 'number' }, { k: 'fedexMin', label: 'FedEx min', type: 'number' }, { k: 'dhlPercent', label: 'DHL %', type: 'number' }, { k: 'dhlMin', label: 'DHL min', type: 'number' },

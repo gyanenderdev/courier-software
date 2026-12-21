@@ -1,3 +1,4 @@
+import { CustomInvoicesController, customInvoiceHtml, layoutFor } from './custom-invoice';
 import { istEnd, istStart, istToday } from '../common/dates';
 import { BadRequestException, Controller, Get, Injectable, Module, NotFoundException, Param, Post, Res } from '@nestjs/common';
 import type { Response } from 'express';
@@ -120,7 +121,14 @@ export class InvoicesService {
         einvoice: { select: { status: true, irn: true, ackNo: true, ackDate: true, mode: true, error: true } },
         shipments: {
           orderBy: { bookingDate: 'asc' },
-          select: { id: true, awbNo: true, bookingDate: true, forwardingNo: true, destCountry: true, destCity: true, pieces: true, chargeableWeight: true, freight: true, fuelSurcharge: true, otherCharges: true, discount: true, nonTaxableAmount: true, taxableAmount: true, service: { select: { code: true, name: true } } },
+          select: {
+            id: true, awbNo: true, bookingDate: true, forwardingNo: true, destCountry: true, destCity: true, pieces: true, chargeableWeight: true, freight: true, fuelSurcharge: true, otherCharges: true, discount: true, nonTaxableAmount: true, taxableAmount: true,
+            service: { select: { code: true, name: true, mode: true, vendor: { select: { code: true } } } },
+            // for custom invoice layouts
+            referenceNo: true, shipper: true, consignee: true, docType: true, productCode: true, contents: true, actualWeight: true, volumetricWeight: true, declaredValue: true, forwardingNo2: true, mawbNo: true,
+            commercialInvoiceNo: true, remarks: true, receiverName: true, deliveredAt: true, inScannedAt: true, originCountry: true, bookingExtra: true, rateBreakup: true,
+            hub: { select: { code: true, name: true } }, boxes: { select: { length: true, breadth: true, height: true, count: true } },
+          },
         },
       },
     });
@@ -234,10 +242,15 @@ export class InvoicesController {
 
   @Get(':id/print')
   @RequirePermission('invoice:view')
-  async print(@Param('id') id: string, @Res() res: Response) {
-    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  async print(@Param('id') id: string, @ZodQuery(z.object({ layout: z.string().trim().max(20).optional() })) q: { layout?: string }, @Res() res: Response) {
     const inv = await this.svc.get(id);
-    res.send(invoiceHtml(inv, await this.einvoice.printBlock('invoice', inv.id)));
+    const irn = await this.einvoice.printBlock('invoice', inv.id);
+    // ITD custom invoice: the customer's layout, else the system default, else the built-in one
+    const layout = q.layout === 'BUILTIN' ? null : await layoutFor(this.prisma, inv.customer.settings, q.layout);
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    if (!layout) return res.send(invoiceHtml(inv, irn));
+    const irnHtml = irn ? `<div class=qr>${irn.qrSvg}</div><div>IRN: <b>${irn.irn}</b><br>Ack no.: ${irn.ackNo} · Ack date: ${irn.ackDate.toISOString().slice(0, 10)}${irn.sandbox ? '<br><b class=cancel>SANDBOX IRN: test only</b>' : ''}</div>` : '';
+    res.send(customInvoiceHtml(inv, layout, irnHtml));
   }
 
   @Post('lock-all')
@@ -265,5 +278,5 @@ export class InvoicesController {
   }
 }
 
-@Module({ imports: [EInvoiceModule], providers: [InvoicesService], controllers: [InvoicesController], exports: [InvoicesService] })
+@Module({ imports: [EInvoiceModule], providers: [InvoicesService], controllers: [CustomInvoicesController, InvoicesController], exports: [InvoicesService] })
 export class InvoicesModule {}
