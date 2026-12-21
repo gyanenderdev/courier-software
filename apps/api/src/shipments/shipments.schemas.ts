@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { EWAY_RE, parseEmailList } from './validation';
 import { CSB_FORMS, EXPORT_TYPES, INCOTERMS } from './export-rules';
 import { BoxSchema, WeightOverrideSchema } from '../rates/rates.module';
+import { BookingExtraSchema, MaterialSchema } from './materials';
 
 export const AddressSchema = z.object({
   name: z.string().trim().min(1).max(120),
@@ -59,6 +60,9 @@ const BookingHeader = {
   codAmount: z.coerce.number().min(0).max(10_000_000).optional(),
   insuredValue: z.coerce.number().min(0).max(100_000_000).optional(),
   pickupAt: z.coerce.date().optional(),
+  appointmentAt: z.coerce.date().nullable().optional(),
+  bookingExtra: BookingExtraSchema.optional(),
+  materials: z.array(MaterialSchema).max(100).optional(),
   pickupRequestId: z.string().optional(),
   alertEmails: z
     .string()

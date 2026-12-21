@@ -76,8 +76,9 @@ export class TallyService {
       })),
       ...receipts.map((r) => ({
         remoteId: `courier-rcpt-${r.id}`, type: t.receipt, date: r.receiptDate, number: r.receiptNo, party: party(r.customer), reference: r.reference ?? undefined,
-        narration: [r.mode, r.reference, D(r.tdsAmount).gt(0) ? `TDS ${D(r.tdsAmount).toFixed(2)}` : null, r.notes].filter(Boolean).join(' · '),
-        lines: receiptLines(s, party(r.customer), s.bankLedgers[r.mode], r.amount, r.tdsAmount, r.allocations.map((a) => ({ invoiceNo: a.invoice.invoiceNo, amount: a.amount }))),
+        narration: [r.mode, r.reference, D(r.tdsAmount).gt(0) ? `TDS ${D(r.tdsAmount).toFixed(2)}` : null, D(r.deductionAmount).gt(0) ? `Deduction ${D(r.deductionAmount).toFixed(2)}` : null, !D(r.roundOff).eq(0) ? `Round off ${D(r.roundOff).toFixed(2)}` : null, r.notes].filter(Boolean).join(' · '),
+        // Deductions and round off settle the bill like TDS, so they go on the same non-bank leg.
+        lines: receiptLines(s, party(r.customer), s.bankLedgers[r.mode], r.amount, D(r.tdsAmount).add(r.deductionAmount).add(r.roundOff), r.allocations.map((a) => ({ invoiceNo: a.invoice.invoiceNo, amount: a.amount }))),
       })),
       ...bills.map((b) => ({
         remoteId: `courier-bill-${b.id}`, type: t.purchase, date: b.billDate, number: b.billNo, party: party(b.vendor), reference: b.billNo,

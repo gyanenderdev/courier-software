@@ -18,6 +18,7 @@ import { csbFor, exportProblems, itemsTotal, valueNeedsConfirm } from './export-
 import { checkBookingRules } from '../masters/party-settings';
 import { applySalesBilling, salesBaseFromQuote, SalesOverride } from '../rates/sales-billing';
 import { CreateShipmentInput, CreateShipmentSchema, UpdateShipmentInput } from './shipments.schemas';
+import { Material, moveStock, priceMaterials } from './materials';
 import { RuleContext, RulesService } from '../masters/rules';
 
 type Tx = Prisma.TransactionClient;
@@ -57,6 +58,15 @@ export function salesData(rateBreakup: any, fallback: { chargeableWeight: unknow
 
 /** Fields hidden from users without awb.vendor:view. */
 const VENDOR_FIELDS = ['purchaseAmount', 'forwardingNo', 'carrierStatus', 'carrierLogs', 'vendorWeight', 'vendorCharges', 'vendorCost', 'vendorCostSource', 'vendorCostAt'] as const;
+
+/** Route and AWB choices the rule masters (rate modifier, TAT, mappings) can match on. */
+function routeRule(shipper: { country?: string; city?: string; state?: string; pincode?: string } | undefined, consignee: { city?: string; state?: string } | undefined, x: { paymentMode?: string | null; insuranceBy?: string | null; dispatchType?: string | null; incoterm?: string | null; csbForm?: string | null }) {
+  return {
+    originCountry: shipper?.country ?? 'IN', originCity: shipper?.city ?? null, originState: shipper?.state ?? null, originPincode: shipper?.pincode ?? null,
+    destCity: consignee?.city ?? null, destState: consignee?.state ?? null,
+    paymentMode: x.paymentMode ?? null, insuranceBy: x.insuranceBy ?? null, dispatchType: x.dispatchType ?? null, incoterm: x.incoterm ?? null, csbForm: x.csbForm ?? null,
+  };
+}
 
 @Injectable()
 export class ShipmentsService {
@@ -135,6 +145,9 @@ export class ShipmentsService {
     const data: Record<string, unknown> = {};
     const pick = ['exportType', 'csbForm', 'incoterm', 'exportReason', 'igstPaid', 'forwardingNo2', 'forwardingNo3', 'mawbNo', 'commercialInvoiceNo', 'commercialInvoiceDate', 'ewayBillNo', 'poNumber', 'projectCode', 'remarks', 'codAmount', 'insuredValue', 'alertEmails'] as const;
     for (const k of pick) if (input[k] !== undefined) data[k] = input[k];
+    if (input.appointmentAt !== undefined) data.appointmentAt = input.appointmentAt;
+    if (input.bookingExtra !== undefined) data.bookingExtra = stripNulls(input.bookingExtra);
+    if (input.materials !== undefined) data.materials = priceMaterials(input.materials);
     // Codes from the simple masters (Master > Product / Dispatch type / Insurance by).
     for (const [k, type, label] of [['productCode', 'product', 'Product'], ['dispatchType', 'dispatch-type', 'Dispatch type'], ['insuranceBy', 'insurance-by', 'Insurance by']] as const) {
       const v = input[k];
@@ -264,6 +277,9 @@ export class ShipmentsService {
     if (salesOverride && !hasPermission(user.permissions, 'awb.sales:edit')) throw new ForbiddenException('Changing sales billing needs awb.sales:edit');
     const spot = input.spotRequestNo ? await this.spotRate(input.spotRequestNo, customer.id, service.id, input.consignee.country) : null;
     if (spot) salesOverride = spot.override;
+    const routeCtx = routeRule(input.shipper, input.consignee, {
+      paymentMode: input.paymentMode, insuranceBy: input.insuranceBy, dispatchType: input.dispatchType, incoterm: input.incoterm, csbForm: exp.csbForm ?? input.csbForm,
+    });
     const priced = await this.price({
       customerId: customer.id,
       serviceId: service.id,
@@ -277,18 +293,20 @@ export class ShipmentsService {
       weightOverride: input.weightOverride,
       rule: {
         productCode: input.productCode, originHubId: input.hubId ?? null, destPincode: input.consignee.pincode ?? null, destOda: !!header.isOda,
-        declaredValue: input.declaredValue, contents: input.contents ?? null, pieces,
+        declaredValue: input.declaredValue, contents: input.contents ?? null, pieces, ...routeCtx,
       },
     }, salesOverride);
     const ruleCtx: RuleContext = {
       at: bookingDate, customerId: customer.id, serviceId: service.id, vendorId: priced.data.costVendorId ?? service.vendorId, productCode: input.productCode,
       originHubId: input.hubId ?? null, destCountry: input.consignee.country, destPincode: input.consignee.pincode ?? null, destOda: !!header.isOda, pieces,
       actualWeight: Number(priced.data.actualWeight), chargeableWeight: Number(priced.data.chargeableWeight), declaredValue: input.declaredValue, contents: input.contents ?? null, docType: input.docType,
+      volumetricWeight: Number(priced.data.volumetricWeight), ...routeCtx,
     };
     await this.rules.checkServiceMapping(ruleCtx);
     checkBookingRules(customer, service, {
       referenceNo: input.referenceNo, contents: input.contents, docType: input.docType, declaredValue: exp.declared,
       pieces, actualWeight: Number(priced.data.actualWeight), chargeableWeight: Number(priced.data.chargeableWeight), consigneeLine1: input.consignee.line1,
+      volumetricWeight: Number(priced.data.volumetricWeight), boxes: input.boxes, volumetricDivisor: service.volumetricDivisor,
     });
     // Salesman 1 of the customer is the AWB's salesman unless one was picked.
     if (!header.salesmanId && customer.salesmanId) header.salesmanId = customer.salesmanId;
@@ -339,6 +357,10 @@ export class ShipmentsService {
           },
         },
       });
+      if (header.materials) {
+        const lines = await moveStock(tx, customer.id, header.materials as Material[], -1);
+        await tx.shipment.update({ where: { id: created.id }, data: { materials: lines as any } });
+      }
       if (paymentMode === 'WALLET') await settleShipment(tx, created.id, user.id, hasPermission(user.permissions, 'accounts:credit_override'));
       return created;
     });
@@ -586,6 +608,10 @@ export class ShipmentsService {
       rule: {
         productCode: input.productCode ?? s.productCode, originHubId: s.hubId, destPincode: consignee.pincode ?? null, destOda: s.isOda,
         declaredValue: input.declaredValue ?? Number(s.declaredValue), contents: input.contents ?? s.contents, pieces,
+        ...routeRule((input.shipper ?? s.shipper) as unknown as Address, consignee, {
+          paymentMode: input.paymentMode ?? s.paymentMode, insuranceBy: input.insuranceBy ?? s.insuranceBy, dispatchType: input.dispatchType ?? s.dispatchType,
+          incoterm: input.incoterm ?? s.incoterm, csbForm: input.csbForm ?? s.csbForm,
+        }),
       },
     }, s.salesOverride as SalesOverride | null);
 
@@ -623,6 +649,10 @@ export class ShipmentsService {
     const updated = await this.prisma.$transaction(async (tx) => {
       if (input.boxes) await tx.shipmentBox.deleteMany({ where: { shipmentId: id } });
       if (input.items) await tx.shipmentItem.deleteMany({ where: { shipmentId: id } });
+      if (header.materials) {
+        await moveStock(tx, s.customerId, ((s.materials ?? []) as Material[]), 1);
+        header.materials = await moveStock(tx, s.customerId, header.materials as Material[], -1);
+      }
       const u = await tx.shipment.update({
         where: { id },
         data: {
@@ -760,6 +790,7 @@ export class ShipmentsService {
         },
       });
       await settleShipment(tx, id, user.id); // wallet money back
+      if (s.materials) await moveStock(tx, s.customerId, s.materials as Material[], 1); // stock back
     });
     await audit(this.prisma, user.id, 'shipment', id, 'cancel', { reason });
     return this.get(id, user);

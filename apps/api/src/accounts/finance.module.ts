@@ -11,7 +11,7 @@ import { audit } from '../common/audit';
 import { csvObjects } from '../common/csv';
 import { D, money } from '../common/money';
 import { nextNumber } from '../common/sequence';
-import { ZodBody, ZodQuery } from '../common/zod';
+import { ZodBody, ZodQuery, patchOf } from '../common/zod';
 import { PrismaService } from '../prisma/prisma.service';
 import { computeGst } from '../rates/rate-engine';
 import { checkBankAccount } from './bank';
@@ -44,6 +44,8 @@ const VendorNoteSchema = z.object({
   kind: z.enum(['CREDIT', 'DEBIT']), vendorId: z.string(), companyId: z.string(), billId: z.string().optional(), noteDate: z.coerce.date(),
   reason: z.string().trim().min(3).max(300), taxableAmount: z.coerce.number().positive(), gstRate: z.coerce.number().min(0).max(28).default(18),
   taxType: z.enum(['IGST', 'CGST_SGST']).default('IGST'),
+  category: z.string().trim().max(80).optional(),
+  awbNo: z.string().trim().max(40).optional(),
 });
 
 @Injectable()
@@ -193,7 +195,7 @@ export class FinanceService {
       const noteNo = await nextNumber(tx, `V${b.kind === 'CREDIT' ? 'CN' : 'DN'}/${company.code}/`, 5);
       return tx.vendorNote.create({
         data: {
-          noteNo, kind: b.kind, noteDate: b.noteDate, vendorId: b.vendorId, companyId: company.id, billId: b.billId ?? null, reason: b.reason,
+          noteNo, kind: b.kind, noteDate: b.noteDate, vendorId: b.vendorId, companyId: company.id, billId: b.billId ?? null, reason: b.reason, category: b.category, awbNo: b.awbNo?.toUpperCase(),
           taxableAmount: money(b.taxableAmount), gstRate: b.gstRate, cgst: gst.cgst, sgst: gst.sgst, igst: gst.igst, total: gst.total, createdById: u.id,
         },
       });
@@ -232,7 +234,7 @@ export class BankAccountsController {
   constructor(private readonly svc: FinanceService) {}
   @Get() @RequirePermission('accounts:view') list() { return this.svc.bankAccounts(); }
   @Post() @RequirePermission('accounts:create') create(@ZodBody(BankSchema) b: z.infer<typeof BankSchema>, @CurrentUser() u: AuthUser) { return this.svc.createBank(b, u); }
-  @Patch(':id') @RequirePermission('accounts:update') update(@Param('id') id: string, @ZodBody(BankSchema.partial()) b: Partial<z.infer<typeof BankSchema>>, @CurrentUser() u: AuthUser) { return this.svc.updateBank(id, b, u); }
+  @Patch(':id') @RequirePermission('accounts:update') update(@Param('id') id: string, @ZodBody(patchOf(BankSchema)) b: Partial<z.infer<typeof BankSchema>>, @CurrentUser() u: AuthUser) { return this.svc.updateBank(id, b, u); }
   @Get(':id/ledger') @RequirePermission('accounts:view') ledger(@Param('id') id: string, @ZodQuery(Range) q: z.infer<typeof Range>) { return this.svc.bankLedger(id, q); }
 }
 

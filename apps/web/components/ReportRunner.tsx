@@ -5,7 +5,7 @@ import { ErrorBox, useAction, useApi } from '@/components/ui';
 import { openFile } from '@/lib/api';
 import { istToday, monthStart, qs } from '@/lib/reports';
 
-const DATE_FIELDS: [string, string][] = [['booking', 'Booking date'], ['invoice', 'Invoice date'], ['delivery', 'Delivery date'], ['inscan', 'In-scan date']];
+const DATE_FIELDS: [string, string][] = [['booking', 'Booking date'], ['invoice', 'Invoice date'], ['delivery', 'Delivery date'], ['inscan', 'In-scan date'], ['appointment', 'Appointment date']];
 
 /**
  * Runs a saved report (ITD custom report page): date range + usual filters, paged table with

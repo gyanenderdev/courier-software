@@ -13,20 +13,47 @@ export default function PartySettings({ kind, id, title, onClose }: { kind: 'ser
   const hubOpts = (hubs.data ?? []).map((h) => ({ value: h.id, label: `${h.code} · ${h.name}` }));
   const staffOpts = (staff.data ?? []).map((u) => ({ value: u.id, label: u.name }));
   const yes = (o: string[]) => o.map((x) => ({ value: x, label: x }));
+  const vendors = useApi<any[]>(kind === 'service' ? '/vendors' : null);
+  const reports = useApi<any[]>(kind === 'vendor' && can('reports:view') ? '/report-builder/reports' : null);
+  const vendorOpts = (vendors.data ?? []).map((x) => ({ value: x.id, label: x.code }));
+  const reportOpts = (Array.isArray(reports.data) ? reports.data : []).map((x) => ({ value: x.id, label: x.name }));
+  const n = (k: string, label: string) => ({ k, label, type: 'number' as const });
+  const limits = [
+    n('minActualWtPerPcs', 'Min actual wt / PCS'), n('maxActualWtPerPcs', 'Max actual wt / PCS'), n('minVolWtPerPcs', 'Min volume wt / PCS'), n('maxVolWtPerPcs', 'Max volume wt / PCS'),
+    n('minActualWtPerAwb', 'Min actual wt / AWB (kg)'), n('maxActualWtPerAwb', 'Max actual wt / AWB (kg)'),
+  ];
 
   const SERVICE: Group[] = [
     { title: 'Booking limits (checked on every new AWB)', fields: [
-      { k: 'minActualWtPerAwb', label: 'Min actual wt / AWB (kg)', type: 'number' }, { k: 'maxActualWtPerAwb', label: 'Max actual wt / AWB (kg)', type: 'number' },
+      ...limits, n('minVolWtPerAwb', 'Min volume wt / AWB'), n('maxVolWtPerAwb', 'Max volume wt / AWB'),
       { k: 'minChargeableWtPerAwb', label: 'Min chargeable wt / AWB', type: 'number' }, { k: 'maxChargeableWtPerAwb', label: 'Max chargeable wt / AWB', type: 'number' },
-      { k: 'minPiecesPerAwb', label: 'Min pieces / AWB', type: 'number' }, { k: 'maxShipmentValue', label: 'Max shipment value', type: 'number' },
+      { k: 'minPiecesPerAwb', label: 'Min pieces / AWB', type: 'number' }, n('maxPiecesPerAwb', 'Max pieces / AWB'), { k: 'maxShipmentValue', label: 'Max shipment value', type: 'number' },
+      n('maxDimPerLine', 'Max dims per line item (cm)'),
       { k: 'checkMaxShipmentValue', label: 'Check max shipment value', type: 'bool' }, { k: 'isHouseNoMandatory', label: 'House no. mandatory in address', type: 'bool' },
+      { k: 'skipLimitChecks', label: 'Do not check weight / dims / value / pcs', type: 'bool' },
       { k: 'blockDescription', label: 'Blocked contents words', hint: 'comma separated, e.g. battery, liquid', wide: true },
     ] },
     { title: 'Service details', fields: [
       { k: 'serviceType', label: 'Service type', options: yes(['Express', 'Economy', 'Cargo', 'Self network', 'Ocean']) }, { k: 'hubId', label: 'Hub', options: hubOpts },
       { k: 'cutoffTime', label: 'Cut-off time', type: 'time' }, { k: 'labelSize', label: 'Label size', options: yes(['A4', '4x6', '4x4', 'A5']) },
       { k: 'currency', label: 'Currency' }, { k: 'trackingWebsite', label: 'Tracking website name' }, { k: 'trackingUrl', label: 'Tracking URL', wide: true },
-      { k: 'hideForwardingNoOnWebsite', label: 'Hide forwarding no. on website', type: 'bool' }, { k: 'sendForwardingNo2', label: 'Send forwarding no. 2', type: 'bool' },
+      { k: 'hideForwardingNoOnWebsite', label: 'Hide forwarding no. on website', type: 'bool' }, { k: 'sendForwardingNo2', label: 'Send forwarding no. 2 instead of 1', type: 'bool' },
+    ] },
+    { title: 'Carrier, label & invoice', fields: [
+      { k: 'serviceCode', label: 'Service code' }, { k: 'receiverServiceCode', label: 'Receiver service code' }, { k: 'licenseLocation', label: 'License location' },
+      { k: 'invoiceHead', label: 'Invoice head' }, { k: 'authLetterHead', label: 'Auth letter head' }, { k: 'packType', label: 'Pack type' },
+      { k: 'apiProfile', label: 'API credentials profile', hint: 'env CARRIER_<PROFILE>_*' }, { k: 'pickupApiProfile', label: 'Pickup API credentials profile' },
+      { k: 'accountNumbers', label: 'Account numbers' }, { k: 'bluedartProductCode', label: 'BlueDart product code' }, { k: 'bluedartSubProductCode', label: 'BlueDart sub-product code' },
+      { k: 'logoUrl', label: 'Service logo URL' },
+      { k: 'supportedVendorIds', label: 'Supported vendors', options: vendorOpts, multi: true, wide: true },
+    ] },
+    { title: 'Weight & zone settings', fields: [
+      { k: 'chargeableWtPerLineSales', label: 'Chargeable weight per line item (sales)', type: 'bool' }, { k: 'chargeableWtPerLinePurchase', label: 'Chargeable weight per line item (purchase)', type: 'bool' },
+      { k: 'roundOffPerLine', label: 'Round off per line item', type: 'bool' }, { k: 'parcelWiseDiscountedChgWt', label: 'Parcel-wise discounted chargeable weight', type: 'bool' },
+      { k: 'skipManifestEventForDrs', label: "Don't check manifesting event for DRS", type: 'bool' },
+      { k: 'zonesFromLocation', label: 'Fetch zones from location master', type: 'bool' }, { k: 'zonesFromState', label: 'Fetch zones from state master', type: 'bool' },
+      { k: 'originZoneFromShipperCountry', label: 'Fetch origin zone from shipper country', type: 'bool' },
+      { k: 'customerOriginZoneBy', label: 'Fetch customer origin zones by', options: [{ value: 'STATE', label: 'State' }, { value: 'PINCODE', label: 'Pincode' }] },
     ] },
     { title: 'GST, people & notes', fields: [
       { k: 'gstApplicable', label: 'GST applicable', type: 'bool' }, { k: 'gstNo', label: 'GST no.' },
@@ -49,9 +76,24 @@ export default function PartySettings({ kind, id, title, onClose }: { kind: 'ser
     { title: 'Bank', fields: [
       { k: 'bankAccountName', label: 'Account name' }, { k: 'bankAccountNo', label: 'Account no.' }, { k: 'bankName', label: 'Bank' }, { k: 'bankIfsc', label: 'IFSC' },
     ] },
-    { title: 'Pre-alert & tracking', fields: [
-      { k: 'preAlertEmail', label: 'Pre-alert email', hint: 'comma for many' }, { k: 'preAlertCc', label: 'Pre-alert CC' }, { k: 'reportHead', label: 'Report head' },
-      { k: 'maxAddressLineLength', label: 'Max address line length', type: 'number' }, { k: 'trackingUrl', label: 'Tracking URL', wide: true }, { k: 'notes', label: 'Notes', type: 'textarea' },
+    { title: 'Booking limits', fields: [
+      ...limits, n('minChargeableWtPerAwb', 'Min chargeable wt / AWB'), n('maxChargeableWtPerAwb', 'Max chargeable wt / AWB'),
+      n('minPiecesPerAwb', 'Min PCS / AWB'), n('maxPiecesPerAwb', 'Max PCS / AWB'), n('maxShipmentValue', 'Max shipment value'),
+      n('maxAddressLineLength', 'Max consignee address line 1 length'), n('maxAddressLine2Length', 'Max address line 2 length'), n('maxAddressLine3Length', 'Max address line 3 length'),
+    ] },
+    { title: 'Carrier & label', fields: [
+      { k: 'vendorHead', label: 'Vendor head' }, { k: 'authLetterHead', label: 'Auth letter head' }, { k: 'receiverVendorCode', label: 'Receiver vendor code' },
+      { k: 'apiProfile', label: 'API credentials profile', hint: 'env CARRIER_<PROFILE>_*' }, { k: 'pickupApiProfile', label: 'Pickup API credentials profile' },
+      { k: 'bluedartProductCode', label: 'BlueDart product code' }, { k: 'bluedartSubProductCode', label: 'BlueDart sub-product code' },
+      n('vatPercentAwb', 'VAT % on AWB'), { k: 'logoUrl', label: 'Vendor logo URL' }, { k: 'trackingUrl', label: 'Tracking URL', wide: true },
+    ] },
+    { title: 'Pre-alert & custom report emails', fields: [
+      { k: 'fromEmail', label: 'From email' }, { k: 'preAlertEmail', label: 'Pre-alert email', hint: 'comma for many' }, { k: 'preAlertCc', label: 'Pre-alert CC' }, { k: 'reportHead', label: 'Report head' },
+      { k: 'sendPreAlertReport', label: 'Send pre-alert custom report auto email', type: 'bool' }, { k: 'preAlertReportId', label: 'Pre-alert report', options: reportOpts },
+      { k: 'preAlertCycle', label: 'Pre-alert email cycle', options: yes(['ON_MANIFEST', 'DAILY', 'WEEKLY']) }, n('preAlertDay', 'Pre-alert day'), { k: 'preAlertTime', label: 'Pre-alert time', type: 'time' },
+      { k: 'sendCustomReport', label: 'Send custom report auto email', type: 'bool' }, { k: 'customReportId', label: 'Custom report', options: reportOpts },
+      { k: 'customEmailCycle', label: 'Custom email cycle', options: yes(['DAILY', 'WEEKLY', 'MONTHLY']) }, n('customEmailDay', 'Custom email day'), { k: 'customEmailTime', label: 'Custom email time', type: 'time' },
+      { k: 'notes', label: 'Notes', type: 'textarea' },
     ] },
   ];
 

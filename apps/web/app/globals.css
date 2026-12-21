@@ -559,3 +559,11 @@ form.booking .inline-check input[type=checkbox] { width: 15px; height: 15px; fle
 .nd-bars { display: flex; align-items: flex-end; gap: 2px; height: 60px; margin-top: 6px; }
 .nd-bars span { flex: 1; background: #9cc3dd; min-height: 1px; border-radius: 2px 2px 0 0; }
 .ok-msg { color: #166534; font-weight: 500; }
+label.check { flex-direction: row; align-items: center; gap: 6px; }
+tr.drill > td { background: var(--bg-soft, #f6f8fb); padding: 6px 10px 10px 28px; }
+tr.drill table { font-size: 12px; }
+/* Booking "Other details": many small ITD fields, label above input, several per row */
+form.booking .addr-grid.dense-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 10px; }
+form.booking .addr-grid.dense-grid > label, form.booking .addr-grid.dense-grid .span2 > label { display: flex; flex-direction: column; align-items: stretch; gap: 2px; }
+form.booking .addr-grid.dense-grid .span2 { grid-column: span 2; }
+form.booking .addr-grid.dense-grid > label.inline-check { flex-direction: row; align-items: center; align-self: end; }

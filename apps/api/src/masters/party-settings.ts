@@ -77,6 +77,13 @@ export const ServiceSettingsSchema = z.object({
   minActualWtPerAwb: n(100_000), maxActualWtPerAwb: n(100_000),
   minChargeableWtPerAwb: n(100_000), maxChargeableWtPerAwb: n(100_000),
   minPiecesPerAwb: z.coerce.number().int().min(0).max(9999).optional().nullable(),
+  maxPiecesPerAwb: z.coerce.number().int().min(0).max(9999).optional().nullable(),
+  minVolWtPerAwb: n(100_000), maxVolWtPerAwb: n(100_000),
+  minActualWtPerPcs: n(100_000), maxActualWtPerPcs: n(100_000), minVolWtPerPcs: n(100_000), maxVolWtPerPcs: n(100_000),
+  /** Longest side allowed for one box / line item (cm). */
+  maxDimPerLine: n(10_000),
+  /** ITD "Do not check weight / dims / value / pcs": skips the limits above. */
+  skipLimitChecks: z.boolean().default(false),
   maxShipmentValue: n(),
   checkMaxShipmentValue: z.boolean().default(false),
   /** Words not allowed in the contents / description (e.g. "battery, liquid"). */
@@ -93,6 +100,16 @@ export const ServiceSettingsSchema = z.object({
   hideForwardingNoOnWebsite: z.boolean().default(false),
   sendForwardingNo2: z.boolean().default(false),
   isHouseNoMandatory: z.boolean().default(false),
+  // Carrier / label details
+  serviceCode: s(40), receiverServiceCode: s(40), licenseLocation: s(60), invoiceHead: s(120), authLetterHead: s(120),
+  apiProfile: s(40), pickupApiProfile: s(40), accountNumbers: s(200),
+  bluedartProductCode: s(10), bluedartSubProductCode: s(10), packType: s(30), logoUrl: s(300),
+  supportedVendorIds: z.array(z.string()).max(50).default([]),
+  // Weight and zone switches
+  chargeableWtPerLineSales: z.boolean().default(false), chargeableWtPerLinePurchase: z.boolean().default(false), roundOffPerLine: z.boolean().default(false),
+  parcelWiseDiscountedChgWt: z.boolean().default(false), skipManifestEventForDrs: z.boolean().default(false),
+  zonesFromLocation: z.boolean().default(false), zonesFromState: z.boolean().default(false), originZoneFromShipperCountry: z.boolean().default(false),
+  customerOriginZoneBy: z.enum(['STATE', 'PINCODE']).optional().nullable(),
   notes: s(1000),
 });
 export type ServiceSettings = z.infer<typeof ServiceSettingsSchema>;
@@ -112,7 +129,23 @@ export const VendorSettingsSchema = z.object({
   bankAccountName: s(120), bankAccountNo: s(30), bankName: s(120), bankIfsc: s(15),
   trackingUrl: z.string().trim().url().optional().nullable().or(z.literal('').transform(() => null)),
   maxAddressLineLength: z.coerce.number().int().min(10).max(200).optional().nullable(),
+  maxAddressLine2Length: z.coerce.number().int().min(10).max(200).optional().nullable(),
+  maxAddressLine3Length: z.coerce.number().int().min(10).max(200).optional().nullable(),
   preAlertEmail: emails, preAlertCc: emails, reportHead: s(120),
+  // Same booking limits as the service form
+  minActualWtPerPcs: n(100_000), maxActualWtPerPcs: n(100_000), minVolWtPerPcs: n(100_000), maxVolWtPerPcs: n(100_000),
+  minActualWtPerAwb: n(100_000), maxActualWtPerAwb: n(100_000), minChargeableWtPerAwb: n(100_000), maxChargeableWtPerAwb: n(100_000),
+  minPiecesPerAwb: z.coerce.number().int().min(0).max(9999).optional().nullable(), maxPiecesPerAwb: z.coerce.number().int().min(0).max(9999).optional().nullable(),
+  maxShipmentValue: n(),
+  // Carrier / label
+  vendorHead: s(120), authLetterHead: s(120), apiProfile: s(40), pickupApiProfile: s(40), receiverVendorCode: s(40),
+  bluedartProductCode: s(10), bluedartSubProductCode: s(10), logoUrl: s(300), vatPercentAwb: pct,
+  // Automatic emails to the vendor
+  fromEmail: email,
+  sendCustomReport: z.boolean().default(false), customReportId: id,
+  customEmailCycle: z.enum(['DAILY', 'WEEKLY', 'MONTHLY']).optional().nullable(), customEmailDay: z.coerce.number().int().min(0).max(31).optional().nullable(), customEmailTime: hhmm,
+  sendPreAlertReport: z.boolean().default(false), preAlertReportId: id,
+  preAlertCycle: z.enum(['ON_MANIFEST', 'DAILY', 'WEEKLY']).optional().nullable(), preAlertDay: z.coerce.number().int().min(0).max(31).optional().nullable(), preAlertTime: hhmm,
   notes: s(1000),
 });
 
@@ -122,7 +155,10 @@ export const VendorSettingsSchema = z.object({
 export function checkBookingRules(
   customer: { code: string; settings: unknown },
   service: { id: string; code: string; settings: unknown },
-  a: { referenceNo?: string | null; contents?: string | null; docType?: string; declaredValue?: number; pieces: number; actualWeight: number; chargeableWeight?: number; consigneeLine1?: string | null },
+  a: {
+    referenceNo?: string | null; contents?: string | null; docType?: string; declaredValue?: number; pieces: number; actualWeight: number; chargeableWeight?: number; consigneeLine1?: string | null;
+    volumetricWeight?: number; boxes?: { length: number; breadth: number; height: number; weight: number; count?: number }[]; volumetricDivisor?: number;
+  },
 ) {
   const b = customerSection(customer.settings, 'booking');
   if (b.allowedServiceIds.length && !b.allowedServiceIds.includes(service.id)) throw new BadRequestException(`${service.code} is not allowed for customer ${customer.code}`);
@@ -132,7 +168,22 @@ export function checkBookingRules(
   if (b.maxDeclaredValue && (a.declaredValue ?? 0) > b.maxDeclaredValue) throw new BadRequestException(`Declared value is above ${b.maxDeclaredValue} allowed for customer ${customer.code}`);
 
   const v = serviceSettings(service.settings);
+  if (v.skipLimitChecks) return checkWords(service.code, v, a);
   const w = a.actualWeight;
+  if (v.maxPiecesPerAwb && a.pieces > v.maxPiecesPerAwb) throw new BadRequestException(`${service.code}: at most ${v.maxPiecesPerAwb} pieces per AWB`);
+  if (a.volumetricWeight !== undefined) {
+    if (v.minVolWtPerAwb && a.volumetricWeight < v.minVolWtPerAwb) throw new BadRequestException(`${service.code}: volumetric weight must be at least ${v.minVolWtPerAwb} kg`);
+    if (v.maxVolWtPerAwb && a.volumetricWeight > v.maxVolWtPerAwb) throw new BadRequestException(`${service.code}: volumetric weight must be at most ${v.maxVolWtPerAwb} kg`);
+  }
+  const div = a.volumetricDivisor || 5000;
+  for (const b of a.boxes ?? []) {
+    const vol = (b.length * b.breadth * b.height) / div;
+    if (v.minActualWtPerPcs && b.weight < v.minActualWtPerPcs) throw new BadRequestException(`${service.code}: each piece must weigh at least ${v.minActualWtPerPcs} kg`);
+    if (v.maxActualWtPerPcs && b.weight > v.maxActualWtPerPcs) throw new BadRequestException(`${service.code}: each piece must weigh at most ${v.maxActualWtPerPcs} kg`);
+    if (v.minVolWtPerPcs && vol < v.minVolWtPerPcs) throw new BadRequestException(`${service.code}: each piece needs volumetric weight of at least ${v.minVolWtPerPcs} kg`);
+    if (v.maxVolWtPerPcs && vol > v.maxVolWtPerPcs) throw new BadRequestException(`${service.code}: each piece can have volumetric weight of at most ${v.maxVolWtPerPcs} kg`);
+    if (v.maxDimPerLine && Math.max(b.length, b.breadth, b.height) > v.maxDimPerLine) throw new BadRequestException(`${service.code}: a box side is over ${v.maxDimPerLine} cm`);
+  }
   if (v.minActualWtPerAwb && w < v.minActualWtPerAwb) throw new BadRequestException(`${service.code}: actual weight must be at least ${v.minActualWtPerAwb} kg`);
   if (v.maxActualWtPerAwb && w > v.maxActualWtPerAwb) throw new BadRequestException(`${service.code}: actual weight must be at most ${v.maxActualWtPerAwb} kg`);
   if (a.chargeableWeight !== undefined) {
@@ -141,6 +192,12 @@ export function checkBookingRules(
   }
   if (v.minPiecesPerAwb && a.pieces < v.minPiecesPerAwb) throw new BadRequestException(`${service.code}: at least ${v.minPiecesPerAwb} pieces per AWB`);
   if (v.checkMaxShipmentValue && v.maxShipmentValue && (a.declaredValue ?? 0) > v.maxShipmentValue) throw new BadRequestException(`${service.code}: shipment value is above ${v.maxShipmentValue}`);
+  checkWords(service.code, v, a);
+}
+
+/** Blocked contents words and house number: checked even when the service skips weight limits. */
+function checkWords(code: string, v: ServiceSettings, a: { contents?: string | null; consigneeLine1?: string | null }) {
+  const service = { code };
   if (v.blockDescription && a.contents) {
     const hit = v.blockDescription.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean).find((word) => a.contents!.toLowerCase().includes(word));
     if (hit) throw new BadRequestException(`${service.code} does not carry "${hit}"`);

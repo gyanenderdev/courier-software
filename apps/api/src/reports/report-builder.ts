@@ -63,6 +63,12 @@ export const REPORT_COLUMNS: ReportColumn[] = [
   C('AWB', 'poNumber', 'PO number', (s) => s.poNumber ?? ''),
   C('AWB', 'projectCode', 'Project', (s) => s.projectCode ?? ''),
   C('AWB', 'remarks', 'Remarks', (s) => s.remarks ?? ''),
+  C('AWB', 'appointmentDate', 'Appointment date', (s) => day(s.appointmentAt)),
+  ...([['tokenNo', 'Token no.'], ['jobNo', 'Job number'], ['shippingBillNo', 'Shipping bill no.'], ['entryNo', 'Entry number'], ['uspsNo', 'USPS number'], ['runNo', 'Run number'], ['forwarder', 'Forwarder'], ['brand', 'Brand'], ['estimateNo', 'Estimate no.'], ['projectName', 'Project name']] as const).map(([k, l]) =>
+    C('AWB', k, l, (s) => String(((s.bookingExtra ?? {}) as Record<string, unknown>)[k] ?? '')),
+  ),
+  C('AWB', 'materials', 'Materials', (s) => ((s.materials ?? []) as { name: string; quantity: number }[]).map((m) => `${m.name} x${m.quantity}`).join('; ')),
+  N('AWB', 'materialAmount', 'Material amount', (s) => ((s.materials ?? []) as { amount: number }[]).reduce((t, m) => t + Number(m.amount || 0), 0)),
   C('AWB', 'csbForm', 'CSB form', (s) => s.csbForm ?? ''),
   C('AWB', 'exportType', 'Export type', (s) => s.exportType ?? ''),
   C('AWB', 'incoterm', 'Incoterm', (s) => s.incoterm ?? ''),
@@ -165,7 +171,7 @@ const SaveSchema = z.object({
 const RunQuery = z.object({
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  dateField: z.enum(['booking', 'invoice', 'delivery', 'inscan']).default('booking'),
+  dateField: z.enum(['booking', 'invoice', 'delivery', 'inscan', 'appointment']).default('booking'),
   customerId: z.string().optional(),
   serviceId: z.string().optional(),
   hubId: z.string().optional(),
@@ -230,7 +236,7 @@ export class ReportBuilderService {
     const f = (r.filters ?? {}) as Record<string, boolean>;
     const range = istRange(q.from, q.to);
     const dateWhere: Prisma.ShipmentWhereInput =
-      q.dateField === 'invoice' ? { invoice: { invoiceDate: range } } : q.dateField === 'delivery' ? { deliveredAt: range } : q.dateField === 'inscan' ? { inScannedAt: range } : { bookingDate: range };
+      q.dateField === 'invoice' ? { invoice: { invoiceDate: range } } : q.dateField === 'delivery' ? { deliveredAt: range } : q.dateField === 'inscan' ? { inScannedAt: range } : q.dateField === 'appointment' ? { appointmentAt: range } : { bookingDate: range };
     const awbs = q.awb?.split(/[\s,]+/).map((x) => x.trim().toUpperCase()).filter(Boolean);
     return {
       AND: [

@@ -346,6 +346,25 @@ model RateContract {
   active        Boolean          @default(true)
   createdAt     DateTime         @default(now())
   updatedAt     DateTime         @updatedAt
+  // ITD contract scope: when set, the AWB must match (more matching fields = more specific contract)
+  productCode   String?
+  originHubId   String?
+  originZoneId  String?
+  originStates  String? // comma separated
+  destStates    String? // comma separated
+  destCities    String? // comma separated
+  destPincodes  String? // comma separated
+  destHubCode   String?
+  // ITD contract details
+  contractType  String? // e.g. NORMAL / SPECIAL / SPOT
+  weightUnit    String  @default("KG") // KG | LB
+  calcMethod    String? // SLAB | PER_KG | FLAT (shown for reference; slabs carry the math)
+  tatDays       Int?
+  airline       String?
+  flightNo      String?
+  incoterm      String?
+  remarks       String?
+  notes         String?
   slabs         RateSlab[]
   charges       ContractCharge[]
 
@@ -430,6 +449,13 @@ model Pincode {
   hubCode     String?
   oda         Boolean  @default(false)
   serviceable Boolean  @default(true)
+  // ITD pincode master extras
+  code             String?
+  district         String?
+  brandingPickup   Boolean @default(false)
+  brandingDelivery Boolean @default(false)
+  zoneCodes        String? // comma separated zone codes
+  active           Boolean @default(true)
   updatedAt   DateTime @updatedAt
 
   @@unique([country, pincode])
@@ -447,6 +473,19 @@ model ChargeMaster {
   active        Boolean  @default(true)
   sortOrder     Int      @default(0)
   createdAt     DateTime @default(now())
+  // ITD Charge master switches
+  sac               String?
+  applyFscPurchase  Boolean @default(false) // applyFsc above is the sales side
+  isManual          Boolean @default(false) // typed by hand on the AWB, never from a rule
+  isDefault         Boolean @default(false) // starts on every AWB's sales billing
+  customerOptional  Boolean @default(false)
+  vendorOptional    Boolean @default(false)
+  specialService    Boolean @default(false)
+  editableName      Boolean @default(false) // name can be changed on the AWB
+  hideInInvoice     Boolean @default(false)
+  showOnAwb         Boolean @default(true) // display in AWB applied charges
+  showInDutyInvoice Boolean @default(false)
+  drsAttemptCharge  Boolean @default(false) // applied per extra delivery attempt
 }
 
 model ContractCharge {
@@ -552,6 +591,12 @@ model Shipment {
   isOda                 Boolean                @default(false) // destination pincode is out of delivery area
   pickupAt              DateTime? // when the parcel is to be picked up (9 AM to 7 PM, later rolls to next day)
   alertEmails           String? // extra emails for alerts, comma separated
+  // ITD appointment delivery date / time
+  appointmentAt         DateTime?
+  // Smaller ITD header fields (token / job / entry / run no., shipping bill, USPS no., draft ...); see shipments/materials.ts
+  bookingExtra          Json?
+  // ITD Inventory / Material grid: [{ inventoryId, inventoryNo, name, hsCode, quantity, unitRate, gstType, taxPercent, igst, cgst, sgst, amount }]
+  materials             Json?
   // Export details (commercial invoice, CSB form)
   exportType            String? // COMMERCIAL | SAMPLE | GIFT | PERSONAL | ECOMMERCE | DOCUMENT
   csbForm               String? // CSB_III | CSB_IV | CSB_V (picked at booking; customs entry starts from it)
@@ -710,6 +755,7 @@ model Bag {
   weight      Decimal?   @db.Decimal(10, 3)
   scaleWeight Decimal?   @db.Decimal(10, 3) // weighed again at the airport / mobile app (ITD Weight Bags)
   scaleAt     DateTime?
+  sortingCode String? // ITD bag sorting code
   manifestId  String?
   manifest    Manifest?  @relation(fields: [manifestId], references: [id])
   createdAt   DateTime   @default(now())
@@ -783,6 +829,18 @@ model Manifest {
   comment          String?
   cdImagePath      String?
   mawbImagePath    String?
+  // More ITD "New Manifest" fields
+  companyId        String?
+  licenseNo        String?
+  manifestType     String? // EXPORT | IMPORT | DOMESTIC | TRANSFER
+  awbServiceType   String?
+  apiManifestId    String?
+  unitValue        Decimal?         @db.Decimal(12, 2)
+  cflTotalWeight   Decimal?         @db.Decimal(12, 3)
+  cflTotalBags     Int?
+  cftEntryDate     DateTime?
+  volumeCapacity   Decimal?         @db.Decimal(12, 3)
+  weightCapacity   Decimal?         @db.Decimal(12, 3)
   charges          ManifestCharge[]
 }
 
@@ -915,6 +973,12 @@ model PickupRequest {
   serviceCode   String?
   // [{ length, breadth, height, weight, count }] in cm / kg
   boxes         Json?
+  // Pickup sheet row (ITD): what came back from the pickup
+  dockets       Int?
+  amount        Decimal?     @db.Decimal(12, 2)
+  awbsReceived  Int?
+  pcsReceived   Int?
+  volWeight     Decimal?     @db.Decimal(10, 3)
   status        PickupStatus @default(PENDING)
   statusReason  String?
   pickupSheetId String?
@@ -938,7 +1002,10 @@ model PickupSheet {
   assignedTo   User            @relation(fields: [assignedToId], references: [id])
   date         DateTime
   routeName    String?
+  routeCode    String? // ITD Route master code
   vehicleNo    String?
+  vehicleDetail String?
+  driverName   String? // pickup driver when it is not the pickup boy
   controllerId String? // staff user who controls the run
   remarks      String?
   closed       Boolean         @default(false)
@@ -1056,6 +1123,12 @@ model Receipt {
   customer        Customer            @relation(fields: [customerId], references: [id])
   amount          Decimal             @db.Decimal(12, 2) // money actually received
   tdsAmount       Decimal             @default(0) @db.Decimal(12, 2) // TDS deducted by the customer
+  // ITD receipt extras: other deductions (bank charges, short payment written off) and round off also settle the bill
+  deductionAmount Decimal             @default(0) @db.Decimal(12, 2)
+  roundOff        Decimal             @default(0) @db.Decimal(12, 2)
+  gatewayType     String? // RAZORPAY / PAYU / CCAVENUE ... for online receipts
+  chequeDate      DateTime?
+  against         String? // INVOICE | OPENING_BALANCE | DEBIT_NOTE | UNBILLED | FUTURE_INVOICES | FUTURE_DEBIT_NOTE
   mode            PaymentMode
   reference       String? // cheque / UTR no.
   notes           String?
@@ -1099,6 +1172,9 @@ model CustomerNote {
   invoiceId       String?
   invoice         Invoice?    @relation(fields: [invoiceId], references: [id])
   reason          String
+  category        String? // note reason master (ITD "Description" / note category)
+  awbNo           String? // note against one AWB (ITD "Tracking No")
+  mailSentAt      DateTime?
   taxableAmount   Decimal     @db.Decimal(12, 2)
   gstRate         Decimal     @db.Decimal(5, 2)
   cgst            Decimal     @db.Decimal(12, 2)
@@ -1129,6 +1205,19 @@ model PurchaseBill {
   gstAmount       Decimal            @db.Decimal(12, 2)
   total           Decimal            @db.Decimal(12, 2)
   notes           String?
+  // ITD purchase invoice header (air / ocean freight bills)
+  dueDate          DateTime?
+  mawbNo           String?
+  grossWeight      Decimal?  @db.Decimal(12, 3)
+  goodsDescription String?
+  jobNo            String?
+  subAgent         String?
+  shipperName      String?
+  flightNo         String?
+  portOfDeparture  String?
+  portOfArrival    String?
+  // Item grid: [{ mawb, description, weight, unitRate, rate, gstType, taxPercent, igst, cgst, sgst, total }]
+  items            Json?
   status          EntryStatus        @default(ACTIVE)
   tallyExportedAt DateTime? // set when included in a Tally export
   createdById     String?
@@ -1790,6 +1879,8 @@ model VendorNote {
   companyId     String
   billId        String?
   reason        String
+  category      String?
+  awbNo         String? // tracking / forwarding no. the note is about
   taxableAmount Decimal     @db.Decimal(12, 2)
   gstRate       Decimal     @db.Decimal(5, 2)
   cgst          Decimal     @db.Decimal(12, 2)

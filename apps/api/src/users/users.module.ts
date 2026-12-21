@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { AuthUser, CurrentUser, RequirePermission } from '../auth/decorators';
 import { allPermissionKeys, effectivePermissions } from '../auth/permissions';
 import { csvCell } from '../common/csv';
-import { ZodQuery } from '../common/zod';
+import { ZodQuery, patchOf } from '../common/zod';
 import { MAX_UPLOAD_BYTES, StorageModule, StorageService } from '../storage/storage.service';
 import { audit } from '../common/audit';
 import { ZodBody } from '../common/zod';
@@ -35,7 +35,7 @@ const UserSchema = z.object({
   extraPermissions: permList.optional(),
   deniedPermissions: permList.optional(),
 });
-const UpdateUserSchema = UserSchema.omit({ password: true }).partial().extend({ password: password.optional() });
+const UpdateUserSchema = patchOf(UserSchema.omit({ password: true })).extend({ password: password.optional() });
 const valid = new Set(allPermissionKeys());
 const RoleSchema = z.object({
   name: z.string().trim().min(1),
@@ -205,7 +205,7 @@ export class RolesController {
   create(@ZodBody(RoleSchema) b: z.infer<typeof RoleSchema>) { return this.prisma.role.create({ data: b }); }
 
   @Patch(':id') @RequirePermission('roles:update')
-  async update(@Param('id') id: string, @ZodBody(RoleSchema.partial()) b: Partial<z.infer<typeof RoleSchema>>, @CurrentUser() u: AuthUser) {
+  async update(@Param('id') id: string, @ZodBody(patchOf(RoleSchema)) b: Partial<z.infer<typeof RoleSchema>>, @CurrentUser() u: AuthUser) {
     const role = await this.prisma.role.findUniqueOrThrow({ where: { id } });
     if (role.name === 'Superadmin' && b.permissions && !b.permissions.includes('*')) throw new BadRequestException('Superadmin must keep all permissions');
     const r = await this.prisma.role.update({ where: { id }, data: b });

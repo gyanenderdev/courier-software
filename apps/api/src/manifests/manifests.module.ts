@@ -8,7 +8,7 @@ import { audit } from '../common/audit';
 import { D } from '../common/money';
 import { csvCell } from '../common/csv';
 import { nextNumber } from '../common/sequence';
-import { ZodBody, ZodQuery } from '../common/zod';
+import { ZodBody, ZodQuery, patchOf } from '../common/zod';
 import { PrismaService } from '../prisma/prisma.service';
 import { ci } from '../common/db';
 import { istEnd, istStart, istToday } from '../common/dates';
@@ -18,7 +18,7 @@ import { SplitAwbController, SplitAwbService, parsePcNo } from './split-awb';
 
 const PART_SHIP = { select: { id: true, awbNo: true, destCountry: true, destCity: true, status: true, serviceId: true, consignee: true, contents: true, currency: true, forwardingNo: true } } as const;
 
-const BagSchema = z.object({ hubId: z.string(), destination: z.string().trim().max(60).optional() });
+const BagSchema = z.object({ hubId: z.string(), destination: z.string().trim().max(60).optional(), sortingCode: z.string().trim().max(30).optional() });
 const ScanSchema = z.object({ awbNo: z.string().trim().min(1) });
 const ManifestSchema = z.object({
   hubId: z.string(),
@@ -45,9 +45,20 @@ const ManifestSchema = z.object({
   dispatchedBy: z.enum(['FLIGHT', 'TRAIN', 'BUS', 'VEHICLE']).optional(),
   transporterCnote: z.string().trim().max(40).optional(),
   comment: z.string().trim().max(500).optional(),
+  companyId: z.string().optional(),
+  licenseNo: z.string().trim().max(40).optional(),
+  manifestType: z.enum(['EXPORT', 'IMPORT', 'DOMESTIC', 'TRANSFER']).optional(),
+  awbServiceType: z.string().trim().max(40).optional(),
+  apiManifestId: z.string().trim().max(60).optional(),
+  unitValue: z.coerce.number().min(0).max(100_000_000).optional(),
+  cflTotalWeight: z.coerce.number().min(0).max(1_000_000).optional(),
+  cflTotalBags: z.coerce.number().int().min(0).max(100_000).optional(),
+  cftEntryDate: z.coerce.date().optional(),
+  volumeCapacity: z.coerce.number().min(0).max(1_000_000).optional(),
+  weightCapacity: z.coerce.number().min(0).max(1_000_000).optional(),
 });
 // Hub and vendor decide which bags fit, so they only change while the manifest is open and empty.
-const ManifestUpdateSchema = ManifestSchema.partial().extend({
+const ManifestUpdateSchema = patchOf(ManifestSchema).extend({
   departureAt: z.coerce.date().nullable().optional(),
   arrivalAt: z.coerce.date().nullable().optional(),
   vendorWeight: z.coerce.number().min(0).max(1_000_000).nullable().optional(),
@@ -84,7 +95,7 @@ export class ManifestsService {
   createBag(b: z.infer<typeof BagSchema>) {
     return this.prisma.$transaction(async (tx) => {
       const bagNo = await nextNumber(tx, `BG${this.yymmdd()}`, 4);
-      return tx.bag.create({ data: { bagNo, hubId: b.hubId, destination: b.destination } });
+      return tx.bag.create({ data: { bagNo, hubId: b.hubId, destination: b.destination, sortingCode: b.sortingCode } });
     });
   }
 
@@ -511,7 +522,7 @@ export class ManifestsController {
   @Post('manifests/:id/charges') @RequirePermission('manifest:update')
   addCharge(@Param('id') id: string, @ZodBody(ChargeSchema) b: z.infer<typeof ChargeSchema>, @CurrentUser() u: AuthUser) { return this.svc.addCharge(id, b, u); }
   @Patch('manifests/:id/charges/:cid') @RequirePermission('manifest:update')
-  updateCharge(@Param('id') id: string, @Param('cid') cid: string, @ZodBody(ChargeSchema.partial()) b: Partial<z.infer<typeof ChargeSchema>>, @CurrentUser() u: AuthUser) { return this.svc.updateCharge(id, cid, b, u); }
+  updateCharge(@Param('id') id: string, @Param('cid') cid: string, @ZodBody(patchOf(ChargeSchema)) b: Partial<z.infer<typeof ChargeSchema>>, @CurrentUser() u: AuthUser) { return this.svc.updateCharge(id, cid, b, u); }
   @Delete('manifests/:id/charges/:cid') @RequirePermission('manifest:update')
   removeCharge(@Param('id') id: string, @Param('cid') cid: string, @CurrentUser() u: AuthUser) { return this.svc.removeCharge(id, cid, u); }
   @Post('manifests/:id/images/:kind') @RequirePermission('manifest:update')

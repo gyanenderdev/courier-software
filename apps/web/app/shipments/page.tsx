@@ -59,6 +59,8 @@ function List() {
   const [f, setF] = useState<Record<string, string>>(() => Object.fromEntries([...BASIC, ...MORE.map((m) => m[0])].map((k) => [k, sp.get(k) ?? ''])));
   const [more, setMore] = useState(() => MORE.some(([k]) => sp.get(k)));
   const [exporting, setExporting] = useState(false);
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const toggle = (id: string) => setSel((old) => { const n = new Set(old); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const services = useApi<any[]>(more ? '/services' : null);
   const vendors = useApi<any[]>(more && showVendorCols() ? '/vendors' : null);
   const companies = useApi<any[]>(more && can('companies:view') ? '/companies' : null);
@@ -143,15 +145,17 @@ function List() {
         <div className="row" style={{ marginBottom: 8 }}>
           <span className="muted">{loading ? 'Loading…' : `${data?.total ?? 0} shipments`}</span>
           <div className="spacer" />
+          <button type="button" disabled={!sel.size} onClick={() => openFile(`/shipments/awb-labels?ids=${[...sel].join(',')}`)}>Print labels{sel.size ? ` (${sel.size})` : ''}</button>
           {can('awb:export') && <button type="button" disabled={exporting} onClick={exportCsv}>{exporting ? 'Exporting…' : 'Export CSV'}</button>}
         </div>
         <table>
           <thead>
-            <tr><th>AWB</th><th>Date</th><th>Customer</th><th>Service</th>{showVendor && <th>Forwarding no.</th>}<th>Consignee</th><th>Dest.</th><th className="r">Pcs</th><th className="r">Chg Wt</th><th className="r">Amount</th><th>Invoice</th><th>Status</th></tr>
+            <tr><th><input type="checkbox" aria-label="Select all" checked={!!data?.items.length && data.items.every((x) => sel.has(x.id))} onChange={(e) => setSel(e.target.checked ? new Set(data?.items.map((x) => x.id)) : new Set())} /></th><th>AWB</th><th>Date</th><th>Customer</th><th>Service</th>{showVendor && <th>Forwarding no.</th>}<th>Consignee</th><th>Dest.</th><th className="r">Pcs</th><th className="r">Chg Wt</th><th className="r">Amount</th><th>Invoice</th><th>Status</th></tr>
           </thead>
           <tbody>
             {data?.items.map((s) => (
               <tr key={s.id}>
+                <td><input type="checkbox" aria-label={`Select ${s.awbNo}`} checked={sel.has(s.id)} onChange={() => toggle(s.id)} /></td>
                 <td><Link href={`/shipments/${s.awbNo}`}>{s.awbNo}</Link></td>
                 <td>{fmt.date(s.bookingDate)}</td>
                 <td>{s.customer.code}</td>
