@@ -39,6 +39,11 @@ run('booking and billing switches (e2e)', () => {
     await app?.close();
   });
 
+  it('a customer whose switches were never saved sees GST / FSC applicable ticked', async () => {
+    const form = (await h.api('get', `/customers/${ids.customer}/form`)).body;
+    expect(form.switches).toMatchObject({ is_gst_apply: true, is_fsc_apply: true, customer_booking_sms: false });
+  });
+
   it('GST and FSC applicable: off means no GST on the invoice and no FSC on the AWB', async () => {
     const before = (await book()).body;
     expect(Number(before.fuelSurcharge)).toBeGreaterThan(0);
