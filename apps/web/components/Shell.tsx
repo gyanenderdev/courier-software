@@ -122,8 +122,10 @@ export default function Shell({ children, title }: { children: React.ReactNode; 
   const hydrated = useSyncExternalStore(noop, () => true, () => false);
   const allowed = !!user && !isPortalUser() && !isFieldUser();
 
+  // Reads storage itself: on a full page load the first render uses the server's
+  // empty session, and that must not send a signed-in user to the login page.
   useEffect(() => {
-    if (!user || !session.token()) router.replace('/login');
+    if (!session.user() || !session.token()) router.replace('/login');
     else if (isPortalUser()) router.replace('/portal');
     else if (isFieldUser()) router.replace('/field');
   }, [router, user]);
