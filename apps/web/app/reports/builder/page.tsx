@@ -9,8 +9,9 @@ import { api, can } from '@/lib/api';
 
 type Col = { key: string; label: string; group: string; cost: boolean; num: boolean };
 type Catalog = { roles: string[]; columns: Col[]; filters: { key: string; label: string }[] };
-type Form = { id?: string; name: string; columns: string[]; filters: Record<string, boolean>; roles: string[]; portal: boolean; active: boolean };
-const EMPTY: Form = { name: '', columns: ['awbNo', 'bookingDate', 'customerName', 'destination', 'chargeableWeight', 'taxableAmount'], filters: {}, roles: [], portal: false, active: true };
+type Fixed = { name: string; value: string };
+type Form = { id?: string; name: string; columns: string[]; filters: Record<string, boolean>; roles: string[]; portal: boolean; active: boolean; settings: { fixedColumns: Fixed[] } };
+const EMPTY: Form = { name: '', columns: ['awbNo', 'bookingDate', 'customerName', 'destination', 'chargeableWeight', 'taxableAmount'], filters: {}, roles: [], portal: false, active: true, settings: { fixedColumns: [] } };
 
 /** ITD Master > Report Master: design a report once (columns + switches + who may run it), run it from Reports. */
 export default function ReportBuilder() {
@@ -27,7 +28,7 @@ export default function ReportBuilder() {
 
   const open = (r?: any) => {
     setMsg('');
-    setF(r ? { id: r.id, name: r.name, columns: r.columns, filters: r.filters ?? {}, roles: r.roles ?? [], portal: r.portal, active: r.active } : { ...EMPTY, columns: EMPTY.columns.filter((k) => byKey.has(k)) });
+    setF(r ? { id: r.id, name: r.name, columns: r.columns, filters: r.filters ?? {}, roles: r.roles ?? [], portal: r.portal, active: r.active, settings: { fixedColumns: r.settings?.fixedColumns ?? [] } } : { ...EMPTY, columns: EMPTY.columns.filter((k) => byKey.has(k)) });
   };
   const toggleCol = (k: string) => f && setF({ ...f, columns: f.columns.includes(k) ? f.columns.filter((x) => x !== k) : [...f.columns, k] });
   const move = (i: number, d: number) => {
@@ -127,6 +128,15 @@ export default function ReportBuilder() {
                     <label key={x.key} className="check-inline"><input type="checkbox" checked={!!f.filters[x.key]} onChange={(e) => setF({ ...f, filters: { ...f.filters, [x.key]: e.target.checked } })} />{x.label}</label>
                   ))}
                 </div>
+                <h3>Fixed columns <span className="muted">(same value on every row, at the end)</span></h3>
+                {f.settings.fixedColumns.map((c, i) => (
+                  <div key={i} className="row" style={{ gap: 6, marginBottom: 4 }}>
+                    <input placeholder="Column name" value={c.name} onChange={(e) => setF({ ...f, settings: { fixedColumns: f.settings.fixedColumns.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)) } })} />
+                    <input placeholder="Value" value={c.value} onChange={(e) => setF({ ...f, settings: { fixedColumns: f.settings.fixedColumns.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)) } })} />
+                    <button type="button" className="link" onClick={() => setF({ ...f, settings: { fixedColumns: f.settings.fixedColumns.filter((_, j) => j !== i) } })}>✕</button>
+                  </div>
+                ))}
+                {f.settings.fixedColumns.length < 10 && <button type="button" className="link" onClick={() => setF({ ...f, settings: { fixedColumns: [...f.settings.fixedColumns, { name: '', value: '' }] } })}>+ Add fixed column</button>}
                 <h3>Who can run it <span className="muted">(none ticked = every role with Reports)</span></h3>
                 <div className="rb-switches">
                   {cat.data.roles.map((r) => (

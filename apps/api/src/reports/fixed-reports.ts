@@ -4,6 +4,7 @@
  * Each report declares the filters it takes; the web builds the filter bar from that,
  * so one page and one CSV export serve every report here.
  */
+import { EMPTY_CTX } from './itd-columns';
 import { BadRequestException, Controller, ForbiddenException, Get, Injectable, Module, NotFoundException, Param, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { z } from 'zod';
@@ -511,7 +512,7 @@ const DEFS: Def[] = [
         },
         orderBy: [{ bookingDate: 'asc' }], take: Math.min(c.limit, 20_000),
       });
-      return { columns: cols.map((x) => ({ label: x.label, num: x.num })), rows: rows.map((s) => cols.map((x) => x.get(s as any))) };
+      return { columns: cols.map((x) => ({ label: x.label, num: x.num })), rows: rows.map((s) => cols.map((x) => x.get(s as any, EMPTY_CTX))) };
     },
   },
 

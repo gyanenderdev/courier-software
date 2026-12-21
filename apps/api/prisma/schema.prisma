@@ -1907,6 +1907,8 @@ model SavedReport {
   roles       Json     @default("[]") // role names allowed to run it; [] = everyone with reports:view
   portal      Boolean  @default(false) // customers can run it on the portal (own AWBs, no cost columns)
   active      Boolean  @default(true)
+  // ITD extras: { fixedColumns: [{ name, value }] } (constant columns at the end of the export)
+  settings    Json     @default("{}")
   createdById String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
