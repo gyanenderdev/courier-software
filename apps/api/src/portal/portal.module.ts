@@ -1,3 +1,4 @@
+import { applies } from '../notifications/switch-map';
 import { fmtRequired, fmtU } from '../common/validators';
 import { istEndOpt, istStartOpt } from '../common/dates';
 import { BadRequestException, CanActivate, Controller, ExecutionContext, ForbiddenException, Get, Injectable, Module, NotFoundException, Param, Patch, Post, Res, UseGuards } from '@nestjs/common';
@@ -136,7 +137,9 @@ export class PortalService {
       },
     });
     if (!s) throw new NotFoundException('AWB not found');
-    const { podPath, service: { settings: svSettings, vendor, ...service }, ...rest } = s;
+    const { podPath, service: { settings: svSettings, vendor, ...svc }, ...rest } = s;
+    // Service switch "Show service field in portal" off: the customer does not see the service.
+    const service = applies(svSettings, 'show_service_field_from_portal') ? svc : null;
     // Service / vendor switch "Hide API POD image from portal".
     const podHidden = switchOn(svSettings, 'hide_pod_image_from_portal') || switchOn(vendor.settings, 'hide_pod_image_from_portal');
     return { ...rest, service, hasPod: !!podPath && !podHidden, labelAllowed: await portalLabelAllowed(this.prisma, s.id) };

@@ -1,3 +1,4 @@
+import { applies } from '../notifications/switch-map';
 import { BadRequestException, Controller, Delete, Get, Injectable, Module, NotFoundException, Param, Patch, Post } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
 import { istDay, istEnd, istStart } from '../common/dates';
@@ -449,7 +450,8 @@ export class RatesController {
     const at = b.date ?? new Date();
     const serviceIds = b.serviceId
       ? [b.serviceId]
-      : (await this.prisma.service.findMany({ where: { active: true }, select: { id: true } })).map((s) => s.id);
+      // Service switch "Show service in rate calculator / rate API".
+      : (await this.prisma.service.findMany({ where: { active: true }, select: { id: true, settings: true } })).filter((s) => applies(s.settings, 'show_in_rate_cal_rate_api')).map((s) => s.id);
     const quotes = await Promise.all(serviceIds.map((serviceId) => this.rates.quoteService({ ...b, serviceId, at })));
     const showPurchase = hasPermission(u.permissions, 'awb.vendor:view');
     return quotes
