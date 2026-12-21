@@ -20,6 +20,7 @@ import { ShipmentsModule } from '../shipments/shipments.module';
 import { ShipmentsService } from '../shipments/shipments.service';
 import { ci, jsonNameContains } from '../common/db';
 import { switchOn, customerSection } from '../masters/party-settings';
+import { laneIssue } from '../masters/route-switches';
 
 /**
  * Portal label print: service / vendor switches "Hide label print option / label
@@ -199,7 +200,10 @@ export class PortalController {
 
   @Post('quote') @RequirePermission('portal:use')
   async quote(@ZodBody(QuoteSchema) b: z.infer<typeof QuoteSchema>, @CurrentUser() u: AuthUser) {
-    const allowed = (await this.services(u)).map((s) => s.id);
+    const c = await this.portal.customer(u);
+    // Lane switches: only services that run from the customer's country to the destination.
+    const list = await this.prisma.service.findMany({ where: { id: { in: (await this.services(u)).map((s) => s.id) } }, select: { id: true, code: true, settings: true } });
+    const allowed = list.filter((s) => !laneIssue(s.settings, s.code, c.country || 'IN', b.destCountry)).map((s) => s.id);
     const serviceIds = b.serviceId ? allowed.filter((x) => x === b.serviceId) : allowed;
     const at = new Date();
     const showRates = (await this.portal.features(u)).showRates;

@@ -6,6 +6,8 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { D, Decimal, money } from '../common/money';
 import { PrismaService } from '../prisma/prisma.service';
+import { switchOn } from './party-settings';
+import { isLocationRule, isPincodeRule, isZoneRule, laneIssue, pincodeVendorSwitch } from './route-switches';
 
 export interface RuleContext {
   at: Date;
@@ -250,10 +252,48 @@ export class RulesService {
 
   /** Vendor for the purchase side when a vendor mapping fits, else null (service's own vendor). */
   async mappedVendor(ctx: RuleContext): Promise<string | null> {
-    const all = (await this.rules('vendor-mapping')).filter((r) => r.data.service === ctx.serviceId);
+    return (await this.vendorRule(ctx))?.data.vendor ?? null;
+  }
+
+  /**
+   * The vendor-mapping rule for a booking. Service switch "Give priority to zone for
+   * vendor mapping": a rule with a zone beats a more detailed rule without one.
+   */
+  async vendorRule(ctx: RuleContext, only?: (d: Record<string, any>) => boolean): Promise<Rule | null> {
+    const all = (await this.rules('vendor-mapping')).filter((r) => r.data.service === ctx.serviceId && (!only || only(r.data)));
     if (!all.length) return null;
-    const hit = this.best(all.map((r) => ({ ...r, data: { ...r.data, vendor: undefined } })), ctx, await this.extra(ctx));
-    return hit ? all.find((r) => r.id === hit.id)!.data.vendor : null;
+    const extra = await this.extra(ctx);
+    const svc = ctx.serviceId ? await this.prisma.service.findUnique({ where: { id: ctx.serviceId }, select: { settings: true } }) : null;
+    const zoneFirst = switchOn(svc?.settings, 'vendor_map_zone_priority');
+    let top: { rule: Rule; score: number } | null = null;
+    for (const rule of all) {
+      const m = matchRule({ ...rule.data, vendor: undefined }, ctx, extra);
+      if (m === null) continue;
+      const score = m + (zoneFirst && isZoneRule(rule.data) ? 1000 : 0);
+      if (!top || score > top.score) top = { rule, score };
+    }
+    return top?.rule ?? null;
+  }
+
+  /**
+   * Route switches of a service at booking: lanes, "postal code wise service",
+   * "vendor from pincode weight wise" (CLVS / domestic / e-commerce) and "location wise vendor".
+   */
+  async checkRouteSwitches(ctx: RuleContext, service: { code: string; settings: unknown }, codAmount?: number | null) {
+    const lane = laneIssue(service.settings, service.code, ctx.originCountry, ctx.destCountry);
+    if (lane) throw new BadRequestException(lane);
+    if (switchOn(service.settings, 'postal_code_wise_service')) {
+      const extra = await this.extra(ctx);
+      const ok = (await this.rules('service-mapping')).some((r) => r.data.service === ctx.serviceId && isPincodeRule(r.data) && matchRule(r.data, ctx, extra) !== null);
+      if (!ok) throw new BadRequestException(`Service ${service.code} does not deliver to postal code ${ctx.destPincode || '(none)'} (Service mapping master, destination pincodes)`);
+    }
+    const kind = pincodeVendorSwitch(service.settings, ctx.originCountry, ctx.destCountry, codAmount);
+    if (kind && !(await this.vendorRule(ctx, isPincodeRule))) {
+      throw new BadRequestException(`No vendor for postal code ${ctx.destPincode || '(none)'} and this weight (${kind} vendor mapping by pincode)`);
+    }
+    if (switchOn(service.settings, 'get_locationwise_vendor') && !(await this.vendorRule(ctx, isLocationRule))) {
+      throw new BadRequestException('No vendor for this pickup location (Vendor mapping master, origin)');
+    }
   }
 
   /** Expected delivery date from the best TAT rule, or null when none fits. */

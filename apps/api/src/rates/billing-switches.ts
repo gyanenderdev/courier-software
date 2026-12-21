@@ -73,6 +73,22 @@ export function zoneByFor(side: 'CUSTOMER' | 'VENDOR', service: unknown, vendor:
   return 'COUNTRY';
 }
 
+/**
+ * Origin zone source for a side: service switch "Customer / vendor origin zones by
+ * state / pincode" (then the same vendor switch) with the basis on the form.
+ * Otherwise the origin zone comes from the shipper country.
+ */
+export function originZoneByFor(side: 'CUSTOMER' | 'VENDOR', service: unknown, vendor: unknown): ZoneBy {
+  const pick = (settings: unknown, sw: string, field: string): ZoneBy | null => {
+    if (!switchOn(settings, sw)) return null;
+    const by = (settings as Record<string, unknown> | null)?.[field];
+    return by === 'STATE' || by === 'PINCODE' ? by : null;
+  };
+  return (side === 'CUSTOMER'
+    ? pick(service, 'fetch_customer_ori_zone', 'customerOriginZoneBy') ?? pick(vendor, 'fetch_customer_ori_zone', 'customerOriginZoneBy')
+    : pick(service, 'fetch_vendor_ori_zone', 'vendorOriginZoneBy') ?? pick(vendor, 'fetch_vendor_ori_zone', 'vendorOriginZoneBy')) ?? 'COUNTRY';
+}
+
 /** Zone codes from a list field or a comma separated string. */
 export const splitCodes = (v: unknown): string[] =>
   (Array.isArray(v) ? v.map(String) : typeof v === 'string' ? v.split(/[,;\s]+/) : []).map((x) => x.trim().toUpperCase()).filter(Boolean);

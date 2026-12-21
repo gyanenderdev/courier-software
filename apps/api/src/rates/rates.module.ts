@@ -11,7 +11,9 @@ import { PrismaService } from '../prisma/prisma.service';
 import { D, Decimal, money } from '../common/money';
 import { RuleContext, RulesService } from '../masters/rules';
 import { Box, computeRate, computeWeights, RateError, RateResult, WeightResult } from './rate-engine';
-import { billingSwitches, changesWeights, SideRules, splitCodes, ZoneBy, zoneByFor } from './billing-switches';
+import { billingSwitches, changesWeights, originZoneByFor, SideRules, splitCodes, ZoneBy, zoneByFor } from './billing-switches';
+import { switchOn } from '../masters/party-settings';
+import { laneIssue } from '../masters/route-switches';
 
 export const BoxSchema = z.object({
   length: z.coerce.number().min(0),
@@ -39,6 +41,7 @@ const QuoteSchema = z.object({
   consignerWeight: z.coerce.number().min(0).optional(),
   addWeight: z.coerce.number().min(0).optional(),
   date: z.coerce.date().optional(),
+  originCountry: z.string().length(2).transform((s) => s.toUpperCase()).optional(),
 });
 
 const VendorCompareSchema = QuoteSchema.omit({ customerId: true, serviceId: true }).extend({ serviceId: z.string().optional(), vendorId: z.string().optional() });
@@ -144,6 +147,7 @@ export interface ContractScope {
   originHubId?: string | null;
   originCountry?: string | null;
   originState?: string | null;
+  originPincode?: string | null;
   destState?: string | null;
   destCity?: string | null;
   destPincode?: string | null;
@@ -274,9 +278,12 @@ export class RatesService {
    */
   async findContract(
     kind: 'CUSTOMER' | 'VENDOR',
-    opts: { customerId?: string; vendorId?: string; serviceId: string; destCountry: string; docType: string; at: Date; scope?: ContractScope; zoneBy?: ZoneBy },
+    opts: { customerId?: string; vendorId?: string; serviceId: string; destCountry: string; docType: string; at: Date; scope?: ContractScope; zoneBy?: ZoneBy; originZoneBy?: ZoneBy; zoneFromShipper?: boolean },
   ) {
-    const zones = await this.destZones(opts.zoneBy ?? 'COUNTRY', opts.destCountry, opts.scope?.destState, opts.scope?.destPincode);
+    // Service switch "Zones from location master by shipper country": the rate zone is the shipper's country (import lanes).
+    const zones = opts.zoneFromShipper && opts.scope?.originCountry
+      ? await this.destZones('COUNTRY', opts.scope.originCountry.toUpperCase(), null, null)
+      : await this.destZones(opts.zoneBy ?? 'COUNTRY', opts.destCountry, opts.scope?.destState, opts.scope?.destPincode);
     if (!zones.length) return null;
     const base = {
       kind,
@@ -290,7 +297,7 @@ export class RatesService {
     const include = { slabs: true, charges: true } as const;
     const orderBy = { effectiveFrom: 'desc' } as const;
     const originZones = opts.scope
-      ? (await this.prisma.zoneCountry.findMany({ where: { countryCode: (opts.scope.originCountry ?? 'IN').toUpperCase() }, select: { zoneId: true } })).map((z) => z.zoneId)
+      ? (await this.destZones(opts.originZoneBy ?? 'COUNTRY', (opts.scope.originCountry ?? 'IN').toUpperCase(), opts.scope.originState, opts.scope.originPincode)).map((z) => z.zoneId)
       : [];
     const pick = async (where: Prisma.RateContractWhereInput) => bestContract(await this.prisma.rateContract.findMany({ where, include, orderBy, take: 200 }), opts.scope ?? {}, originZones);
     if (kind === 'VENDOR') return pick({ ...base, vendorId: opts.vendorId });
@@ -415,15 +422,15 @@ export class RatesService {
     ctx.vendorId = vendorId;
     result.vendorId = vendorId;
     const r = input.rule ?? {};
-    const scope: ContractScope = { productCode: r.productCode, originHubId: r.originHubId, originCountry: r.originCountry, originState: r.originState, destState: r.destState, destCity: r.destCity, destPincode: r.destPincode };
-    const q = { serviceId: service.id, destCountry: input.destCountry, docType: input.docType, at: input.at, scope };
+    const scope: ContractScope = { productCode: r.productCode, originHubId: r.originHubId, originCountry: r.originCountry, originState: r.originState, originPincode: r.originPincode, destState: r.destState, destCity: r.destCity, destPincode: r.destPincode };
+    const q = { serviceId: service.id, destCountry: input.destCountry, docType: input.docType, at: input.at, scope, zoneFromShipper: switchOn(service.settings, 'fetch_zone_from_shipper') };
     try {
-      const sale = await this.findContract('CUSTOMER', { ...q, customerId: input.customerId, zoneBy: zoneByFor('CUSTOMER', service.settings, vend?.settings) });
+      const sale = await this.findContract('CUSTOMER', { ...q, customerId: input.customerId, zoneBy: zoneByFor('CUSTOMER', service.settings, vend?.settings), originZoneBy: originZoneByFor('CUSTOMER', service.settings, vend?.settings) });
       if (sale) {
         const fsc = sw.saleFsc ? await this.fscPercent('SALES', sale, { customerId: input.customerId, serviceId: service.id, vendorId: service.vendorId, at: input.at }) : D(0);
         result.sale = await this.withModifiers({ ...computeRate({ ...(sale as any), fscPercent: fsc }, weights, 0, sw.saleRate), contractId: sale.id }, ctx, 'SALES');
       } else result.error = 'No sale rate contract for this customer, service and destination';
-      const purchase = await this.findContract('VENDOR', { ...q, vendorId, zoneBy: zoneByFor('VENDOR', service.settings, vend?.settings) });
+      const purchase = await this.findContract('VENDOR', { ...q, vendorId, zoneBy: zoneByFor('VENDOR', service.settings, vend?.settings), originZoneBy: originZoneByFor('VENDOR', service.settings, vend?.settings) });
       if (purchase) {
         const fsc = await this.fscPercent('PURCHASE', purchase, { serviceId: service.id, vendorId, at: input.at });
         result.purchase = await this.withModifiers({ ...computeRate({ ...(purchase as any), fscPercent: fsc }, purchaseWeights, 0, sw.purchaseRate), contractId: purchase.id }, ctx, 'PURCHASE');
@@ -451,7 +458,10 @@ export class RatesController {
     const serviceIds = b.serviceId
       ? [b.serviceId]
       // Service switch "Show service in rate calculator / rate API".
-      : (await this.prisma.service.findMany({ where: { active: true }, select: { id: true, settings: true } })).filter((s) => applies(s.settings, 'show_in_rate_cal_rate_api')).map((s) => s.id);
+      // Lane switches: only services that run this lane.
+      : (await this.prisma.service.findMany({ where: { active: true }, select: { id: true, code: true, settings: true } }))
+          .filter((s) => applies(s.settings, 'show_in_rate_cal_rate_api') && !laneIssue(s.settings, s.code, b.originCountry ?? 'IN', b.destCountry))
+          .map((s) => s.id);
     const quotes = await Promise.all(serviceIds.map((serviceId) => this.rates.quoteService({ ...b, serviceId, at })));
     const showPurchase = hasPermission(u.permissions, 'awb.vendor:view');
     return quotes
