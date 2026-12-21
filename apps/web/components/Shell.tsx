@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { api, can, session, SessionUser } from '@/lib/api';
 import { isPortalUser } from '@/lib/portal';
 import { isFieldUser } from '@/lib/field';
@@ -100,37 +100,65 @@ const NAV: { group: string; items: { href: string; label: string; perm: string }
   ] },
 ];
 
+const groupOf = (path: string) => NAV.find((x) => x.items.some((i) => path === i.href || path.startsWith(i.href + '/')))?.group ?? null;
+const SCROLL_KEY = 'courier.navScroll';
+
+// The signed-in user, read straight from storage. On a page change inside the app the
+// shell renders at once with the menu (no blank frame); only the very first load waits
+// for hydration, as the server has no session.
+const noop = () => () => undefined;
+const userRaw = () => localStorage.getItem('courier.user');
+const serverRaw = () => null;
+let cached: { raw: string | null; user: SessionUser | null } = { raw: null, user: null };
+const parseUser = (raw: string | null) => {
+  if (raw !== cached.raw) cached = { raw, user: raw && session.token() ? (JSON.parse(raw) as SessionUser) : null };
+  return cached.user;
+};
+
 export default function Shell({ children, title }: { children: React.ReactNode; title?: string }) {
   const path = usePathname();
   const router = useRouter();
-  const [user, setUser] = useState<SessionUser | null>(null);
+  const user = parseUser(useSyncExternalStore(noop, userRaw, serverRaw));
+  const hydrated = useSyncExternalStore(noop, () => true, () => false);
+  const allowed = !!user && !isPortalUser() && !isFieldUser();
 
   useEffect(() => {
-    const u = session.user();
-    if (!u || !session.token()) router.replace('/login');
+    if (!user || !session.token()) router.replace('/login');
     else if (isPortalUser()) router.replace('/portal');
     else if (isFieldUser()) router.replace('/field');
-    else setUser(u);
-  }, [router]);
+  }, [router, user]);
 
   useEffect(() => {
     if (title) document.title = `${title} · Courier Admin`;
   }, [title]);
 
-  const [openGroup, setOpenGroup] = useState<string | null>(null);
+  // open the group of the page you are on (one group open at a time), from the first frame
+  const [openGroup, setOpenGroup] = useState<string | null>(() => groupOf(path) ?? (hydrated ? localStorage.getItem(OPEN_KEY) : null));
   const [q, setQ] = useState('');
-  // open the group of the page you are on (one group open at a time)
   useEffect(() => {
-    const g = NAV.find((x) => x.items.some((i) => path === i.href || path.startsWith(i.href + '/')));
-    setOpenGroup(g?.group ?? localStorage.getItem(OPEN_KEY));
+    const g = groupOf(path);
+    if (g) setOpenGroup(g);
+    else if (openGroup === null) setOpenGroup(localStorage.getItem(OPEN_KEY));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path]);
 
-  if (!user) return null;
+  // keep the menu's scroll position across pages, so it doesn't jump to the top
+  const side = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const el = side.current;
+    if (!el) return;
+    el.scrollTop = Number(sessionStorage.getItem(SCROLL_KEY) ?? 0);
+    const save = () => sessionStorage.setItem(SCROLL_KEY, String(el.scrollTop));
+    el.addEventListener('scroll', save, { passive: true });
+    return () => el.removeEventListener('scroll', save);
+  }, [allowed]);
+
+  if (!user || !allowed) return null;
   const active = (href: string) => (href === '/' ? path === '/' : path === href || (path.startsWith(href + '/') && href !== '/shipments' && href !== '/reports' && href !== '/alerts' && href !== '/customs' && href !== '/tally' && href !== '/einvoice' && !(href === '/purchase' && path.startsWith('/purchase/vendor-costs'))) || (href === '/shipments' && /^\/shipments\/(?!new|import)/.test(path)));
 
   return (
     <div className="shell">
-      <nav className="side">
+      <nav className="side" ref={side}>
         <div className="brand">Courier Admin</div>
         <input className="nav-search" placeholder="Find a menu…" value={q} onChange={(e) => setQ(e.target.value)} />
         {!q && QUICK.filter((i) => can(i.perm)).map((i) => (
