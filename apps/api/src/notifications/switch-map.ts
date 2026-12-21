@@ -165,6 +165,8 @@ export const switchesRev = (settings: unknown) => (switchesSaved(settings) ? Num
 export const applies = (settings: unknown, key: string) => switchesRev(settings) < SWITCHES_REV || swOn(settings, key);
 /** Service switches that say something "applies" / "shows" (same rule as the customer's). */
 export const SERVICE_APPLIES_SWITCHES = ['is_gst_apply', 'show_service_field_from_portal', 'show_in_rate_cal_rate_api'] as const;
+/** Vendor switches that say something "applies". */
+export const VENDOR_APPLIES_SWITCHES = ['is_gst_apply'] as const;
 
 /**
  * null: no switch decides it (use the template's own on / off).

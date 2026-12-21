@@ -1,4 +1,4 @@
-import { applies } from '../notifications/switch-map';
+import { applies, swOn } from '../notifications/switch-map';
 import { fmtRequired, fmtU } from '../common/validators';
 import { istEndOpt, istStartOpt } from '../common/dates';
 import { BadRequestException, Controller, ForbiddenException, Get, Injectable, Module, NotFoundException, Param, Patch, Post, Res, UseGuards } from '@nestjs/common';
@@ -52,6 +52,18 @@ const shipmentSelect = (showForwarding: boolean) =>
     service: { select: { code: true, name: true } },
     invoice: { select: { id: true, invoiceNo: true } },
   }) satisfies Prisma.ShipmentSelect;
+
+const CHARGES = ['freight', 'fuelSurcharge', 'otherCharges', 'taxableAmount'] as const;
+/**
+ * Service switches on what a customer sees of an AWB: "Do not show billing history"
+ * hides its charges, "Show service field in portal" off hides the service.
+ */
+export function portalView<T extends Record<string, any>>(row: T, serviceSettings: unknown): T {
+  const out: Record<string, any> = { ...row };
+  if (switchOn(serviceSettings, 'do_not_show_billing_history')) for (const k of CHARGES) if (k in out) out[k] = null;
+  if (!applies(serviceSettings, 'show_service_field_from_portal')) out.service = null;
+  return out as T;
+}
 
 const ListQuery = z.object({
   page: z.coerce.number().int().min(1).default(1),
@@ -132,11 +144,10 @@ export class PortalService {
     });
     if (!s) throw new NotFoundException('AWB not found');
     const { podPath, service: { settings: svSettings, vendor, ...svc }, ...rest } = s;
-    // Service switch "Show service field in portal" off: the customer does not see the service.
-    const service = applies(svSettings, 'show_service_field_from_portal') ? svc : null;
+    const view = portalView({ ...rest, service: svc as typeof svc | null }, svSettings);
     // Service / vendor switch "Hide API POD image from portal".
     const podHidden = switchOn(svSettings, 'hide_pod_image_from_portal') || switchOn(vendor.settings, 'hide_pod_image_from_portal');
-    return { ...rest, service, hasPod: !!podPath && !podHidden, labelAllowed: await portalLabelAllowed(this.prisma, s.id) };
+    return { ...view, hasPod: !!podPath && !podHidden, labelAllowed: await portalLabelAllowed(this.prisma, s.id) };
   }
 }
 
@@ -165,6 +176,10 @@ export class PortalController {
     ]);
     const row = o.rows[0];
     const { settings, active, ...customer } = c;
+    // Customer switch "Enable total count report in dashboard": all-time totals by status.
+    const totals = swOn(settings, 'enable_total_docket_report')
+      ? Object.fromEntries((await this.prisma.shipment.groupBy({ by: ['status'], where: { customerId: c.id }, _count: true })).map((r) => [r.status, r._count]))
+      : null;
     const p = customerSection(settings, 'portal');
     return {
       user: { name: u.name, email: u.email },
@@ -174,6 +189,7 @@ export class PortalController {
       kycRequired: kycRequired(settings),
       account: row ? { balance: row.balance, unbilled: row.unbilled, exposure: row.exposure, overLimit: row.overLimit, ageing: row.ageing } : null,
       last30: Object.fromEntries(byStatus.map((r) => [r.status, r._count])),
+      totals,
       openTickets,
       pendingPickups,
     };
@@ -228,10 +244,10 @@ export class PortalController {
         : undefined,
     };
     const [items, total] = await Promise.all([
-      this.prisma.shipment.findMany({ where, orderBy: { bookingDate: 'desc' }, skip: (q.page - 1) * q.pageSize, take: q.pageSize, select: shipmentSelect(this.portal.showForwarding(c)) }),
+      this.prisma.shipment.findMany({ where, orderBy: { bookingDate: 'desc' }, skip: (q.page - 1) * q.pageSize, take: q.pageSize, select: { ...shipmentSelect(this.portal.showForwarding(c)), service: { select: { code: true, name: true, settings: true } } } }),
       this.prisma.shipment.count({ where }),
     ]);
-    return { items, total, page: q.page, pageSize: q.pageSize };
+    return { items: items.map(({ service: { settings, ...service }, ...s }) => portalView({ ...s, service }, settings)), total, page: q.page, pageSize: q.pageSize };
   }
 
   @Post('shipments') @RequirePermission('portal:use')

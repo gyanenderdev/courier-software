@@ -1,3 +1,4 @@
+import { codDue } from '../drs/drs.module';
 import { swOn } from '../notifications/switch-map';
 import { Controller, Get, Injectable, Module } from '@nestjs/common';
 import { AuthUser, CurrentUser } from '../auth/decorators';
@@ -47,7 +48,7 @@ export class FieldService {
                 orderBy: { shipment: { awbNo: 'asc' } },
                 select: {
                   id: true, result: true, receiverName: true, relation: true, reason: true, podPath: true, resultAt: true, otp: true,
-                  shipment: { select: { awbNo: true, consignee: true, pieces: true, actualWeight: true, paymentMode: true, taxableAmount: true, contents: true, customer: { select: { settings: true } } } },
+                  shipment: { select: { id: true, awbNo: true, consignee: true, pieces: true, actualWeight: true, paymentMode: true, taxableAmount: true, contents: true, customer: { select: { settings: true } } } },
                 },
               },
             },
@@ -58,6 +59,7 @@ export class FieldService {
     const items = runs.flatMap((r) => r.items);
     const cash = items.length ? await this.prisma.fieldCash.findMany({ where: { drsItemId: { in: items.map((i) => i.id) } }, select: { drsItemId: true, amount: true, mode: true } }) : [];
     const cashBy = new Map(cash.map((c) => [c.drsItemId, { amount: c.amount, mode: c.mode }]));
+    const cod = await codDue(this.prisma, items.map((i) => i.shipment.id));
     const inHand = await this.prisma.fieldCash.aggregate({ where: { userId: user.id, mode: 'CASH', handoverId: null }, _sum: { amount: true } });
     return {
       user: { name: user.name, role: user.role },
@@ -75,7 +77,7 @@ export class FieldService {
         cashInHand: inHand._sum.amount ?? 0,
       },
       sheets: sheets.map((s) => ({ id: s.id, sheetNo: s.sheetNo, date: s.date, hub: s.hub, pickups: s.pickups })),
-      runs: runs.map((r) => ({ id: r.id, drsNo: r.drsNo, date: r.date, vehicleNo: r.vehicleNo, hub: r.hub, items: r.items.map(({ otp, shipment: { customer, ...shipment }, ...i }) => ({ ...i, shipment, otpRequired: !!otp && swOn(customer.settings, 'verify_delivery_otp'), hasPod: !!i.podPath, podPath: undefined, cash: cashBy.get(i.id) ?? null })) })),
+      runs: runs.map((r) => ({ id: r.id, drsNo: r.drsNo, date: r.date, vehicleNo: r.vehicleNo, hub: r.hub, items: r.items.map(({ otp, shipment: { customer, id: sid, ...shipment }, ...i }) => ({ ...i, shipment, otpRequired: !!otp && swOn(customer.settings, 'verify_delivery_otp'), codDue: cod.get(sid) ?? null, hasPod: !!i.podPath, podPath: undefined, cash: cashBy.get(i.id) ?? null })) })),
     };
   }
 }

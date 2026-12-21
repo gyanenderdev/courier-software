@@ -15,6 +15,7 @@ export default function FieldDelivery() {
   const [receiver, setReceiver] = useState('');
   const [relation, setRelation] = useState('Self');
   const [otp, setOtp] = useState('');
+  const [codOk, setCodOk] = useState(false);
   const [reason, setReason] = useState('');
   const [photo, setPhoto] = useState<string | null>(null);
   const [cashAmt, setCashAmt] = useState('');
@@ -51,7 +52,8 @@ export default function FieldDelivery() {
       if (mode === 'delivered') {
         if (receiver.trim().length < 2) return setErr('Enter who received it');
         if (it.otpRequired && !/^\d{4}$/.test(otp.trim())) return setErr('Enter the 4-digit OTP the receiver got');
-        queue.add({ kind: 'delivery', ref: it.id, path: `${base}/result`, body: { result: 'DELIVERED', receiverName: receiver.trim(), relation, ...(it.otpRequired ? { otp: otp.trim() } : {}) }, label: `${s.awbNo} delivered` });
+        if (it.codDue && !codOk) return setErr(`Collect the COD of ${inr(Number(it.codDue))} and tick "COD received"`);
+        queue.add({ kind: 'delivery', ref: it.id, path: `${base}/result`, body: { result: 'DELIVERED', receiverName: receiver.trim(), relation, ...(it.otpRequired ? { otp: otp.trim() } : {}), ...(it.codDue ? { codCollected: true } : {}) }, label: `${s.awbNo} delivered` });
       } else if (mode === 'failed') {
         if (reason.trim().length < 3) return setErr('Pick or type a reason');
         queue.add({ kind: 'delivery', ref: it.id, path: `${base}/result`, body: { result: 'UNDELIVERED', reason: reason.trim() }, label: `${s.awbNo} not delivered` });
@@ -136,6 +138,7 @@ export default function FieldDelivery() {
         <div className="f-card static">
           <label>Received by<input value={receiver} onChange={(e) => setReceiver(e.target.value)} /></label>
           {it.otpRequired && <label>Delivery OTP (ask the receiver)<input inputMode="numeric" maxLength={4} value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))} /></label>}
+          {it.codDue && <label className="inline-check"><input type="checkbox" checked={codOk} onChange={(e) => setCodOk(e.target.checked)} /> COD received: {inr(Number(it.codDue))}</label>}
           <div className="f-chips" style={{ marginTop: 8 }}>{RELATIONS.map((r) => <button key={r} type="button" className={`f-chip ${relation === r ? 'on' : ''}`} onClick={() => setRelation(r)}>{r}</button>)}</div>
           {toPay && cashInput}
           {f.work.canUploadPod && photoInput}

@@ -37,6 +37,17 @@ export default function PortalHome() {
             <div className="panel kpi"><span className="muted">Open complaints</span><b>{m.openTickets}</b></div>
             <div className="panel kpi"><span className="muted">Pickups pending</span><b>{m.pendingPickups}</b></div>
           </div>
+          {m.totals && (
+            <>
+              <h2>All time</h2>
+              <div className="tiles">
+                <Link href="/portal/shipments" className="panel tile"><div className="muted">Total AWBs</div><div className="stat">{Object.entries(m.totals).filter(([k]) => k !== 'CANCELLED').reduce((a, [, n]) => a + Number(n), 0)}</div></Link>
+                {STATUS_TILES.map(([s, l]) => (
+                  <Link key={s} href={`/portal/shipments?status=${s}`} className={`panel tile ${s}`}><div className="muted">{l}</div><div className="stat">{m.totals[s] ?? 0}</div></Link>
+                ))}
+              </div>
+            </>
+          )}
           <h2>Last 30 days</h2>
           <div className="tiles">
             {STATUS_TILES.map(([s, l]) => (

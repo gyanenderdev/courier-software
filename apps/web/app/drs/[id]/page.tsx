@@ -29,7 +29,8 @@ export default function DrsPage() {
     if (!receiverName) return;
     const otp = it.otpRequired ? window.prompt(`Delivery OTP the receiver got for ${it.shipment.awbNo}?`) : undefined;
     if (it.otpRequired && !otp) return;
-    void call(`/items/${it.id}/result`, { result: 'DELIVERED', receiverName, ...(otp ? { otp: otp.trim() } : {}) });
+    if (it.codDue && !window.confirm(`COD of ₹ ${Number(it.codDue).toFixed(2)} received for ${it.shipment.awbNo}?`)) return;
+    void call(`/items/${it.id}/result`, { result: 'DELIVERED', receiverName, ...(otp ? { otp: otp.trim() } : {}), ...(it.codDue ? { codCollected: true } : {}) });
   };
   const undelivered = (it: any) => {
     const reason = window.prompt(`Why was ${it.shipment.awbNo} not delivered?`);
