@@ -294,8 +294,9 @@ export default function NewBooking() {
         </div>
         <div className="panel sec tone-green a-i">
           <h2>Contents</h2>
-          <table>
-            <thead><tr><th>Box</th><th>Description</th><th>HS code</th><th>Commodity</th><th>COO</th><th>Qty</th><th>Unit wt</th><th>Unit value</th><th>GST %</th><th></th></tr></thead>
+          <table className="items-grid">
+            <colgroup><col style={{ width: '8%' }} /><col style={{ width: '15%' }} /><col style={{ width: '10%' }} /><col style={{ width: '12%' }} /><col style={{ width: '10%' }} /><col style={{ width: '8%' }} /><col style={{ width: '8%' }} /><col style={{ width: '12%' }} /><col style={{ width: '9%' }} /><col style={{ width: '8%' }} /></colgroup>
+            <thead><tr><th title="Box no.">Box</th><th title="Description">Item</th><th title="HS code">HS</th><th title="Commodity code">Code</th><th title="Country of origin">COO</th><th>Qty</th><th title="Unit weight (kg)">Wt</th><th title="Unit value">Value</th><th title="GST %">GST</th><th></th></tr></thead>
             <tbody>
               {items.map((it, i) => (
                 <tr key={i}>
@@ -308,7 +309,7 @@ export default function NewBooking() {
                   <td><input type="number" min="0" step="0.001" value={it.weight ?? ''} onChange={(e) => setItem(i, 'weight', e.target.value)} style={{ width: 70 }} /></td>
                   <td><input type="number" min="0" step="0.01" value={it.unitValue} onChange={(e) => setItem(i, 'unitValue', e.target.value)} style={{ width: 100 }} /></td>
                   <td><input type="number" min="0" max="28" step="0.01" value={it.gstRate ?? ''} onChange={(e) => setItem(i, 'gstRate', e.target.value)} style={{ width: 56 }} /></td>
-                  <td>{items.length > 1 && <button type="button" className="link" onClick={() => setItems(items.filter((_, j) => j !== i))}>Remove</button>}</td>
+                  <td>{items.length > 1 && <button type="button" className="link" title="Remove item" aria-label="Remove item" onClick={() => setItems(items.filter((_, j) => j !== i))}>✕</button>}</td>
                 </tr>
               ))}
             </tbody>
