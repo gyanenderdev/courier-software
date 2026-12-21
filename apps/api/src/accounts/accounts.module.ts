@@ -16,6 +16,7 @@ import { computeGst } from '../rates/rate-engine';
 import { moveWallet } from '../wallet/ledger';
 import { ageing, LedgerEntry, statement } from './ledger';
 import { checkBankAccount } from './bank';
+import { switchOn } from '../masters/party-settings';
 
 const amount = z.coerce.number().positive().max(1e10);
 const PaymentModeEnum = z.enum(['CASH', 'CHEQUE', 'NEFT', 'UPI', 'CARD', 'OTHER']);
@@ -291,7 +292,7 @@ export class AccountsService {
     };
     const customers = await this.prisma.customer.findMany({
       where: customerId ? { id: customerId } : { AND: [scope, { OR: [{ invoices: { some: {} } }, { receipts: { some: {} } }, { notes: { some: {} } }, { id: { in: await this.partiesWithOpening() } }, { shipments: { some: { invoiceId: null, status: { not: 'CANCELLED' } } } }] }] },
-      select: { id: true, code: true, name: true, creditLimit: true, customerType: true, salesmanId: true },
+      select: { id: true, code: true, name: true, creditLimit: true, customerType: true, salesmanId: true, settings: true },
       orderBy: { code: 'asc' },
     });
     const salesmen = new Map((await this.prisma.user.findMany({ where: { id: { in: [...new Set(customers.map((c) => c.salesmanId).filter(Boolean) as string[])] } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
@@ -326,9 +327,11 @@ export class AccountsService {
         };
       }),
     );
+    // ITD customer switches "Don't show in outstanding report" / "... in unbilled or outstanding"
+    const hidden = new Set(customers.filter((c) => switchOn(c.settings, 'dont_show_this_customer_in_outstanding_report') || switchOn(c.settings, 'dont_show_it_in_unbilled_or_outstanding')).map((c) => c.id));
     const rows = customerId
       ? all
-      : all.filter((r) => !(q.excludeZero && r.balance.eq(0) && r.unbilled.eq(0)) && !(q.excludeNegative && r.exposure.lt(0)));
+      : all.filter((r) => !hidden.has(r.customer.id) && !(q.excludeZero && r.balance.eq(0) && r.unbilled.eq(0)) && !(q.excludeNegative && r.exposure.lt(0)));
     const total = (k: 'balance' | 'unbilled' | 'exposure' | 'debit' | 'credit') => money(rows.reduce((s, r) => s.add(r[k]), D(0)));
     return {
       asOf: until ?? asOf, rows,

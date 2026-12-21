@@ -15,7 +15,7 @@ import { RatesService, WeightOverride } from '../rates/rates.module';
 import { RateError } from '../rates/rate-engine';
 import { EWAY_LIMIT, pickupSlot } from './validation';
 import { csbFor, exportProblems, itemsTotal, valueNeedsConfirm } from './export-rules';
-import { checkBookingRules } from '../masters/party-settings';
+import { checkBookingRules, customerSection, switchOn } from '../masters/party-settings';
 import { applySalesBilling, salesBaseFromQuote, SalesOverride } from '../rates/sales-billing';
 import { CreateShipmentInput, CreateShipmentSchema, UpdateShipmentInput } from './shipments.schemas';
 import { Material, moveStock, priceMaterials } from './materials';
@@ -307,6 +307,7 @@ export class ShipmentsService {
       referenceNo: input.referenceNo, contents: input.contents, docType: input.docType, declaredValue: exp.declared,
       pieces, actualWeight: Number(priced.data.actualWeight), chargeableWeight: Number(priced.data.chargeableWeight), consigneeLine1: input.consignee.line1,
       volumetricWeight: Number(priced.data.volumetricWeight), boxes: input.boxes, volumetricDivisor: service.volumetricDivisor,
+      poNumber: input.poNumber, consigneeState: input.consignee.state, items: input.items,
     });
     // Salesman 1 of the customer is the AWB's salesman unless one was picked.
     if (!header.salesmanId && customer.salesmanId) header.salesmanId = customer.salesmanId;
@@ -318,13 +319,17 @@ export class ShipmentsService {
     const holdReason = await this.checkLimits(customer, paymentMode, priced.data.taxableAmount, user, priced.data.nonTaxableAmount, input.confirmOverLimit);
 
     const shipment = await this.prisma.$transaction(async (tx) => {
-      const awbNo = input.awbNo?.toUpperCase() ?? (await this.nextAwbNo(tx));
+      // ITD customer "AWB no. auto generate" with its own prefix
+      const opts = customerSection(customer.settings, 'options');
+      const awbNo = input.awbNo?.toUpperCase() ?? (await this.nextAwbNo(tx, switchOn(customer.settings, 'is_awb_auto_generate') && opts.awbNoPrefix ? opts.awbNoPrefix : undefined));
       if (input.awbNo && (await tx.shipment.findUnique({ where: { awbNo } }))) {
         throw new BadRequestException(`AWB ${awbNo} already exists`);
       }
       const created = await tx.shipment.create({
         data: {
           awbNo,
+          // ITD service switch: the AWB no. is also the forwarding no. (own network services)
+          ...(switchOn(service.settings, 'copy_awb_on_forwording_no_awb_entry') ? { forwardingNo: awbNo } : {}),
           bookingDate,
           customerId: customer.id,
           serviceId: service.id,
@@ -482,6 +487,10 @@ export class ShipmentsService {
     if (on && s.onHold) throw new BadRequestException(`Already on hold: ${s.holdReason ?? ''}`);
     if (!on && !s.onHold) throw new BadRequestException('Not on hold');
     if (on && s.invoiceId) throw new BadRequestException('Already invoiced; cancel the invoice first');
+    if (!on && !hasPermission(user.permissions, 'customers:update')) {
+      const c = await this.prisma.customer.findUnique({ where: { id: s.customerId }, select: { code: true, settings: true } });
+      if (c && switchOn(c.settings, 'do_not_allow_unhold')) throw new BadRequestException(`Hold on ${c.code} AWBs can only be released by an admin`);
+    }
     await this.prisma.shipment.update({
       where: { id: s.id },
       data: on

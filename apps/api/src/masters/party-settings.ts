@@ -9,6 +9,7 @@ import { AuthUser, CurrentUser, RequirePermission } from '../auth/decorators';
 import { audit } from '../common/audit';
 import { ZodBody } from '../common/zod';
 import { PrismaService } from '../prisma/prisma.service';
+import { CUSTOMER_SWITCHES, SERVICE_SWITCHES, Switch, VENDOR_SWITCHES } from './itd-switches';
 
 const s = (n = 200) => z.string().trim().max(n).optional().nullable().or(z.literal('').transform(() => null));
 const email = z.string().trim().email().optional().nullable().or(z.literal('').transform(() => null));
@@ -19,6 +20,22 @@ const n = (max = 100_000_000) => z.coerce.number().min(0).max(max).optional().nu
 const pct = z.coerce.number().min(0).max(100).optional().nullable();
 const id = z.string().optional().nullable().or(z.literal('').transform(() => null));
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM').optional().nullable().or(z.literal('').transform(() => null));
+
+/** On/off switches keyed by the ITD field name; unknown keys are dropped. */
+const switchesOf = (list: readonly Switch[]) => z.object(Object.fromEntries(list.map(([, k]) => [k, z.boolean().default(false)]))).default({} as any);
+export const switchOn = (settings: unknown, key: string, section = 'switches') =>
+  !!(settings && typeof settings === 'object' && ((settings as any)[section] ?? {})[key] === true);
+const cycle = z.enum(['MANUALLY', 'DAILY', 'WEEKLY', 'MONTHLY', 'TWICE_A_DAY']).optional().nullable();
+const weekday = z.enum(['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN']).optional().nullable();
+const time = z.enum(['06:00', '08:00', '11:00', '14:00', '16:00', '17:00', '19:00', '23:00']).optional().nullable();
+const zoneBy = z.enum(['STATE', 'PINCODE', 'VENDOR']).optional().nullable();
+const side = z.enum(['SALES', 'PURCHASE', 'BOTH']).optional().nullable();
+const attach = z.enum(['BOTH', 'PDF', 'EXCEL', 'PDF_FLAT']).optional().nullable();
+const docAttach = z.enum(['SHIPPER_COPY', 'BOX_LABEL', 'SHIPMENT_INVOICE']).optional().nullable();
+const wtChange = z.enum(['BOTH', 'HIGHER', 'LOWER']).optional().nullable();
+/** ITD "default shipper" block on service / vendor (used by carrier APIs when the AWB has none). */
+const defaultShipper = z.object({ name: s(120), company: s(120), address1: s(60), address2: s(60), address3: s(60), pincode: s(12), city: s(60), state: s(60), countryCode: s(2), phone: s(20), email, consigneeEmail: email }).partial().default({});
+const mail = z.object({ to: emails, subject: s(200), body: s(4000), cc: emails, config: z.enum(['BILLING', 'OPERATIONS']).optional().nullable() }).partial().default({});
 
 // ---------------------------------------------------------------- customer
 
@@ -57,6 +74,43 @@ export const CUSTOMER_SECTIONS = {
     showRates: z.boolean().default(true),
     showInvoices: z.boolean().default(true),
   }),
+  /** ITD SMS / Other / WhatsApp / OTP / Email switches. */
+  switches: switchesOf(CUSTOMER_SWITCHES),
+  /** ITD values next to the switches. */
+  options: z.object({
+    awbNoPrefix: z.string().trim().toUpperCase().regex(/^[A-Z0-9-]{0,8}$/, 'Prefix: up to 8 letters / digits').optional().nullable(),
+    volumetricWtDiscount: pct,
+    nimbuspostPercent: pct, hyperglobalPercent: pct, fedexPercent: pct, fedexMin: n(), dhlPercent: pct, dhlMin: n(), upsPercent: pct, upsMin: n(), inexpressPercent: pct, inexpressMin: n(),
+    portalInvoiceView: z.enum(['BOTH', 'EXCEL', 'PDF']).optional().nullable(),
+    checkCreditLimitOn: z.enum(['BOOKING', 'INSCAN', 'MANIFEST', 'CONNECTION']).optional().nullable(),
+    showInvoice: z.enum(['BOTH', 'PDF', 'EXCEL']).optional().nullable(),
+    pickupVendorId: id,
+    whatsappAttachment: z.enum(['PDF1', 'PDF2', 'SHIPMENT_INVOICE', 'ESTIMATE']).optional().nullable(),
+    ledgerWhatsappAttachment: z.enum(['PDF']).optional().nullable(),
+    weightChangePerAwb: wtChange, weightChangeDaily: wtChange, weightChangeTwiceDaily: wtChange,
+    outstandingEmailAttachment: attach, invoiceEmailAttachment: attach,
+    shipperBookingAttachment: docAttach, consigneeBookingAttachment: docAttach, customerBookingAttachment: docAttach,
+    nonInscanDays: z.coerce.number().int().min(0).max(365).optional().nullable(),
+    yesterdayInscanReportId: id,
+    invoiceCycle: z.enum(['DAILY', 'WEEKLY', 'FORTNIGHTLY', 'MONTHLY']).optional().nullable(),
+    customInvoice: s(60),
+    placeOfSupplyName: s(120), placeOfSupplyAddress: s(500), placeOfSupplyState: s(60),
+  }).default({} as any),
+  /** ITD automatic SMS / WhatsApp / email schedules and the billing (auto invoice) cycle. */
+  schedules: z.object({
+    outstandingSms: z.object({ cycle, day: weekday }).partial().default({}),
+    outstandingWhatsapp: z.object({ cycle, day: weekday }).partial().default({}),
+    agingEmail: z.object({ cycle, day: weekday }).partial().default({}),
+    agingWhatsapp: z.object({ cycle, day: weekday }).partial().default({}),
+    misEmail: z.object({ reportId: id, cycle, time1: time, time2: time, day: weekday, range: z.enum(['MONTHLY', 'LAST_TWO_MONTHS']).optional().nullable(), onceIfDelivered: z.boolean(), skipIfAllDelivered: z.boolean() }).partial().default({}),
+    outstandingEmail: z.object({ cycle, time1: time, time2: time, day: weekday, range: z.enum(['LAST_TWO_MONTHS', 'LAST_MONTH', 'DAYS']).optional().nullable(), days: z.coerce.number().int().min(1).max(3650).optional().nullable(), ifNegative: z.boolean(), ifPositive: z.boolean(), ifZero: z.boolean() }).partial().default({}),
+    awbLedgerEmail: z.object({ cycle, time1: time, time2: time, day: weekday, range: z.enum(['LAST_TWO_MONTHS', 'LAST_MONTH']).optional().nullable() }).partial().default({}),
+    inventoryEmail: z.object({ cycle, time1: time, time2: time, day: weekday }).partial().default({}),
+    billing: z.object({
+      cycle: z.enum(['MANUALLY', 'DAILY', 'WEEKLY', 'MONTHLY', 'FORTNIGHT', 'THRICE_A_MONTH']).optional().nullable(),
+      time: z.string().regex(/^([01]\d|2[0-3]):00$/).optional().nullable(), everyWeekday: z.boolean(), weekDay: weekday, monthDay: z.coerce.number().int().min(1).max(28).optional().nullable(),
+    }).partial().default({}),
+  }).default({} as any),
 } as const;
 export type CustomerSection = keyof typeof CUSTOMER_SECTIONS;
 
@@ -109,7 +163,20 @@ export const ServiceSettingsSchema = z.object({
   chargeableWtPerLineSales: z.boolean().default(false), chargeableWtPerLinePurchase: z.boolean().default(false), roundOffPerLine: z.boolean().default(false),
   parcelWiseDiscountedChgWt: z.boolean().default(false), skipManifestEventForDrs: z.boolean().default(false),
   zonesFromLocation: z.boolean().default(false), zonesFromState: z.boolean().default(false), originZoneFromShipperCountry: z.boolean().default(false),
-  customerOriginZoneBy: z.enum(['STATE', 'PINCODE']).optional().nullable(),
+  customerOriginZoneBy: z.enum(['STATE', 'PINCODE', 'VENDOR']).optional().nullable(),
+  vendorOriginZoneBy: zoneBy, customerDestZoneBy: zoneBy, vendorDestZoneBy: zoneBy,
+  parcelWiseFreightFor: side, averageWtFreightFor: side, pincodeZonesFor: side, singlePcRateWise: side, rateOriginPriorityCity: side, rateDestPriorityCity: side,
+  masterServiceType: z.enum(['COMMERCIAL', 'COMMITTED', 'DUTY', 'IMPORT', 'OCEAN_FREIGHT', 'SELF']).optional().nullable(),
+  internalApiServiceCode: s(40), bluedartPrinterLabelSize: z.enum(['1', '2', '3']).optional().nullable(),
+  trackingDaysOnWebsite: z.coerce.number().int().min(0).max(3650).optional().nullable(),
+  labelApiCurrency: z.string().trim().length(3).optional().nullable().or(z.literal('').transform(() => null)),
+  defaultNote: s(60), defaultIncoterm: s(10), referenceName: s(120),
+  /** States where this service cannot be booked (consignee state). */
+  blockedStates: z.preprocess((v) => (typeof v === 'string' ? v.split(',').map((x) => x.trim()).filter(Boolean) : v ?? []), z.array(z.string().trim().max(60)).max(100)).default([]),
+  apiEnvelopeCode: s(20), apiDoxCode: s(20), apiNonDoxCode: s(20),
+  coVendorIds: z.array(z.string()).max(50).default([]),
+  defaultShipper,
+  switches: switchesOf(SERVICE_SWITCHES),
   notes: s(1000),
 });
 export type ServiceSettings = z.infer<typeof ServiceSettingsSchema>;
@@ -146,6 +213,17 @@ export const VendorSettingsSchema = z.object({
   customEmailCycle: z.enum(['DAILY', 'WEEKLY', 'MONTHLY']).optional().nullable(), customEmailDay: z.coerce.number().int().min(0).max(31).optional().nullable(), customEmailTime: hhmm,
   sendPreAlertReport: z.boolean().default(false), preAlertReportId: id,
   preAlertCycle: z.enum(['ON_MANIFEST', 'DAILY', 'WEEKLY']).optional().nullable(), preAlertDay: z.coerce.number().int().min(0).max(31).optional().nullable(), preAlertTime: hhmm,
+  reportEmailConfig: z.enum(['BILLING', 'OPERATIONS']).optional().nullable(), reportRange: z.enum(['MONTHLY', 'LAST_TWO_MONTHS']).optional().nullable(),
+  /** Where the TAT comes from and which date it counts from. */
+  tatSource: z.enum(['CUSTOMER_CONTRACT', 'VENDOR_CONTRACT', 'TAT_MASTER', 'EXPECTED_DELIVERY']).optional().nullable(),
+  tatFrom: z.enum(['BOOKING', 'DISPATCH', 'CO_COURIER_DISPATCH', 'INSCAN', 'FIRST_MANIFEST', 'CONNECTION']).optional().nullable(),
+  pickupEmail: mail, cancelPickupEmail: mail,
+  minVolWtPerAwb: n(100_000), maxVolWtPerAwb: n(100_000), maxDimPerLine: n(10_000),
+  customerOriginZoneBy: zoneBy, vendorOriginZoneBy: zoneBy, customerDestZoneBy: zoneBy, vendorDestZoneBy: zoneBy,
+  averageWtFreightFor: side, singlePcRateWise: side, bluedartPackType: s(5), bluedartPrinterLabelSize: z.enum(['1', '2', '3']).optional().nullable(),
+  apiEnvelopeCode: s(20), apiDoxCode: s(20), apiNonDoxCode: s(20), referenceName: s(120),
+  defaultShipper,
+  switches: switchesOf(VENDOR_SWITCHES),
   notes: s(1000),
 });
 
@@ -158,9 +236,21 @@ export function checkBookingRules(
   a: {
     referenceNo?: string | null; contents?: string | null; docType?: string; declaredValue?: number; pieces: number; actualWeight: number; chargeableWeight?: number; consigneeLine1?: string | null;
     volumetricWeight?: number; boxes?: { length: number; breadth: number; height: number; weight: number; count?: number }[]; volumetricDivisor?: number;
+    poNumber?: string | null; consigneeState?: string | null; items?: { hsCode?: string | null }[];
   },
 ) {
   const b = customerSection(customer.settings, 'booking');
+  if (switchOn(customer.settings, 'dont_allow_po_number_in_docket_entry_page') && !a.poNumber?.trim()) throw new BadRequestException(`PO number is required for customer ${customer.code}`);
+  const sv = serviceSettings(service.settings);
+  if (a.consigneeState && sv.blockedStates.some((x) => x.toLowerCase() === a.consigneeState!.trim().toLowerCase())) throw new BadRequestException(`${service.code} cannot be booked to ${a.consigneeState}`);
+  if (a.docType !== 'DOX' && a.items) {
+    const ten = switchOn(sv, 'mandate_10_digits_hs_code_for_this_service');
+    if (ten || switchOn(sv, 'mandate_hs_code_for_this_service')) {
+      if (!a.items.length) throw new BadRequestException(`${service.code}: add the items with HS codes`);
+      const bad = a.items.find((i) => !i.hsCode?.trim() || (ten && !/^\d{10}$/.test(i.hsCode.trim())));
+      if (bad) throw new BadRequestException(`${service.code}: every item needs ${ten ? 'a 10-digit' : 'an'} HS code`);
+    }
+  }
   if (b.allowedServiceIds.length && !b.allowedServiceIds.includes(service.id)) throw new BadRequestException(`${service.code} is not allowed for customer ${customer.code}`);
   if (b.requireReferenceNo && !a.referenceNo?.trim()) throw new BadRequestException(`Reference no. is required for customer ${customer.code}`);
   if (b.requireContents && !a.contents?.trim()) throw new BadRequestException(`Contents are required for customer ${customer.code}`);
@@ -239,6 +329,7 @@ export class CustomerSettingsController {
       customer: basic,
       main: { accountCode: c.accountCode, customerType: c.customerType, customerCategory: c.customerCategory, parentCustomerId: c.parentCustomerId, originHubId: c.originHubId, salesmanId: c.salesmanId, currency: c.currency },
       profile: customerSection(c.settings, 'profile'), booking: customerSection(c.settings, 'booking'), portal: customerSection(c.settings, 'portal'),
+      switches: customerSection(c.settings, 'switches'), options: customerSection(c.settings, 'options'), schedules: customerSection(c.settings, 'schedules'),
     };
   }
 
@@ -261,6 +352,7 @@ export class CustomerSettingsController {
     if (section === 'profile') await this.svc.checkIds({ users: [b.salesman2Id, b.salesman3Id, b.csPersonId, b.billingPersonId] });
     if (section === 'booking') await this.svc.checkIds({ services: [...b.allowedServiceIds, b.defaultServiceId] });
     if (section === 'portal') await this.svc.checkIds({ hubs: [b.pickupHubId] });
+    if (section === 'options' && b.pickupVendorId && !(await this.prisma.vendor.count({ where: { id: b.pickupVendorId } }))) throw new BadRequestException('Unknown vendor');
     const c = await this.svc.customer(id);
     const old = (c.settings as Record<string, unknown>) ?? {};
     const next: Record<string, unknown> = { ...old, [section]: b };
@@ -270,6 +362,16 @@ export class CustomerSettingsController {
     await this.prisma.customer.update({ where: { id }, data: { settings: next as any } });
     await audit(this.prisma, u.id, 'customer', id, `form_${section}`, b);
     return this.form(id);
+  }
+}
+
+/** Switch lists for the web forms (grouped like the ITD form). */
+@Controller('party-settings')
+export class SwitchCatalogController {
+  @Get('switches') @RequirePermission('customers:view')
+  switches() {
+    const g = (l: readonly Switch[]) => l.map(([group, key, label]) => ({ group, key, label }));
+    return { customer: g(CUSTOMER_SWITCHES), service: g(SERVICE_SWITCHES), vendor: g(VENDOR_SWITCHES) };
   }
 }
 
@@ -283,14 +385,24 @@ export class ServiceSettingsController {
     return serviceSettings(x.settings);
   }
   @Put(':id/settings') @RequirePermission('services:update')
-  async put(@Param('id') id: string, @ZodBody(ServiceSettingsSchema) b: z.infer<typeof ServiceSettingsSchema>, @CurrentUser() u: AuthUser) {
-    await this.get(id);
+  async put(@Param('id') id: string, @ZodBody(ServiceSettingsSchema) b: z.infer<typeof ServiceSettingsSchema>, @CurrentUser() u: AuthUser, @Body() raw?: Record<string, unknown>) {
+    const old = await this.get(id);
+    // The switches have their own screen: a settings save without them keeps them.
+    if (!raw || !('switches' in raw)) b.switches = old.switches;
     if (b.minActualWtPerAwb && b.maxActualWtPerAwb && b.minActualWtPerAwb > b.maxActualWtPerAwb) throw new BadRequestException('Min actual weight is above max');
     if (b.minChargeableWtPerAwb && b.maxChargeableWtPerAwb && b.minChargeableWtPerAwb > b.maxChargeableWtPerAwb) throw new BadRequestException('Min chargeable weight is above max');
     await this.svc.checkIds({ hubs: [b.hubId], users: [b.csPersonId, b.billingPersonId] });
     await this.prisma.service.update({ where: { id }, data: { settings: b as any } });
     await audit(this.prisma, u.id, 'service', id, 'settings', b);
     return b;
+  }
+  @Put(':id/switches') @RequirePermission('services:update')
+  async switches(@Param('id') id: string, @Body() raw: unknown, @CurrentUser() u: AuthUser) {
+    const old = await this.get(id);
+    const sw = ServiceSettingsSchema.shape.switches.parse(raw ?? {});
+    await this.prisma.service.update({ where: { id }, data: { settings: { ...old, switches: sw } as any } });
+    await audit(this.prisma, u.id, 'service', id, 'switches', sw);
+    return { ...old, switches: sw };
   }
 }
 
@@ -305,14 +417,23 @@ export class VendorSettingsController {
     return r.success ? r.data : VendorSettingsSchema.parse({});
   }
   @Put(':id/settings') @RequirePermission('vendors:update')
-  async put(@Param('id') id: string, @ZodBody(VendorSettingsSchema) b: z.infer<typeof VendorSettingsSchema>, @CurrentUser() u: AuthUser) {
-    await this.get(id);
+  async put(@Param('id') id: string, @ZodBody(VendorSettingsSchema) b: z.infer<typeof VendorSettingsSchema>, @CurrentUser() u: AuthUser, @Body() raw?: Record<string, unknown>) {
+    const old = await this.get(id);
+    if (!raw || !('switches' in raw)) b.switches = old.switches;
     await this.svc.checkIds({ hubs: [b.destinationHubId] });
     await this.prisma.vendor.update({ where: { id }, data: { settings: b as any } });
     await audit(this.prisma, u.id, 'vendor', id, 'settings', b);
     return b;
   }
+  @Put(':id/switches') @RequirePermission('vendors:update')
+  async switches(@Param('id') id: string, @Body() raw: unknown, @CurrentUser() u: AuthUser) {
+    const old = await this.get(id);
+    const sw = VendorSettingsSchema.shape.switches.parse(raw ?? {});
+    await this.prisma.vendor.update({ where: { id }, data: { settings: { ...old, switches: sw } as any } });
+    await audit(this.prisma, u.id, 'vendor', id, 'switches', sw);
+    return { ...old, switches: sw };
+  }
 }
 
-@Module({ providers: [PartySettingsService], controllers: [CustomerSettingsController, ServiceSettingsController, VendorSettingsController] })
+@Module({ providers: [PartySettingsService], controllers: [CustomerSettingsController, ServiceSettingsController, VendorSettingsController, SwitchCatalogController] })
 export class PartySettingsModule {}
