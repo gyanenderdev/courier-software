@@ -14,6 +14,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { RatesModule } from '../rates/rates.module';
 import { commercialInvoiceHtml } from './commercial-invoice';
 import { awbLabelHtml } from './awb-label';
+import { bookingFieldCatalog } from './booking-fields';
 import { CreateShipmentInput, CreateShipmentSchema, ListShipmentsSchema, UpdateShipmentInput, UpdateShipmentSchema, SalesBillingInput, SalesBillingSchema } from './shipments.schemas';
 import { ShipmentsService } from './shipments.service';
 import { ci, jsonKeyContains, jsonNameContains } from '../common/db';
@@ -151,6 +152,13 @@ export class ShipmentsController {
   @RequirePermission('awb:create')
   create(@ZodBody(CreateShipmentSchema) body: CreateShipmentInput, @CurrentUser() user: AuthUser) {
     return this.shipments.create(body, user);
+  }
+
+  /** ITD booking form sections (extra fields and carrier API blocks) for the web form. */
+  @Get('booking-fields')
+  @RequirePermission('awb:view')
+  bookingFields() {
+    return bookingFieldCatalog();
   }
 
   /** Own AWB labels, one 4x6 page each (ITD bulk label print). ids: AWB nos. or ids, comma separated. */

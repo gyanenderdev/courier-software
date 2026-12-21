@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useParams, useSearchParams } from 'next/navigation';
 import { FormEvent, Suspense, useState } from 'react';
 import Shell from '@/components/Shell';
+import { ExtrasView } from '@/components/BookingExtras';
 import PurchaseBilling from '@/components/PurchaseBilling';
 import SalesBilling from '@/components/SalesBilling';
 import ShipmentAlerts from '@/components/ShipmentAlerts';
@@ -177,6 +178,7 @@ function Detail() {
             {s.pickupAt && <><div>Pickup</div><div>{fmt.dateTime(s.pickupAt)}</div></>}
             {s.appointmentAt && <><div>Appointment delivery</div><div>{fmt.dateTime(s.appointmentAt)}</div></>}
             {s.bookingExtra && Object.keys(s.bookingExtra).length > 0 && <><div>More details</div><div>{Object.entries(EXTRA_LABELS).filter(([k]) => s.bookingExtra[k] !== undefined && s.bookingExtra[k] !== '').map(([k, l]) => `${l}: ${s.bookingExtra[k] === true ? 'Yes' : /Date|From/.test(k) ? fmt.date(s.bookingExtra[k]) : s.bookingExtra[k]}`).join(' · ')}</div></>}
+            {s.bookingExtra && <ExtrasView extra={s.bookingExtra} />}
             {s.isOda && <><div>Delivery area</div><div><span className="badge ON_HOLD">ODA</span> out of delivery area pincode</div></>}
             {s.alertEmails && <><div>Alert emails</div><div>{s.alertEmails}</div></>}
             {s.remarks && <><div>Remarks</div><div>{s.remarks}</div></>}

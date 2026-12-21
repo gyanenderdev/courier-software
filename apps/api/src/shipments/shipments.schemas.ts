@@ -17,6 +17,20 @@ export const AddressSchema = z.object({
   pincode: z.string().trim().max(20).optional(),
   country: z.string().trim().length(2).transform((s) => s.toUpperCase()),
   taxId: z.string().trim().max(40).optional(),
+  // ITD shipper / consignee extras
+  line3: z.string().trim().max(60, 'Address line can be at most 60 characters').optional(),
+  houseNumber: z.string().trim().max(20).optional(),
+  dialCode: z.string().trim().max(6).optional(),
+  phone2: z.string().trim().max(30).optional(),
+  whatsapp: z.string().trim().max(30).optional(),
+  dob: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  partyType: z.enum(['INDIVIDUAL', 'BUSINESS', 'GOVERNMENT']).optional(),
+  gstinType: z.string().trim().max(30).optional(),
+  taxId2Type: z.string().trim().max(30).optional(),
+  taxId2: z.string().trim().max(40).optional(),
+  iec: z.string().trim().max(20).optional(),
+  eori: z.string().trim().max(20).optional(),
+  vatNo: z.string().trim().max(30).optional(),
 });
 
 export const ItemSchema = z.object({
@@ -29,6 +43,10 @@ export const ItemSchema = z.object({
   countryOfOrigin: z.string().trim().length(2).transform((x) => x.toUpperCase()).optional(),
   igstRate: z.coerce.number().min(0).max(28).optional(),
   igstAmount: z.coerce.number().min(0).optional(),
+  // ITD free-form invoice line extras
+  boxNo: z.coerce.number().int().min(1).max(999).optional(),
+  commodityCode: z.string().trim().max(20).optional(),
+  gstRate: z.coerce.number().min(0).max(28).optional(),
 });
 
 const opt = (max: number) => z.string().trim().max(max).optional();
