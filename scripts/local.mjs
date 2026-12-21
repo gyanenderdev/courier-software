@@ -69,6 +69,7 @@ function apiEnv() {
     'NOTIFY_SMS_DRIVER=log',
     'NOTIFY_WHATSAPP_DRIVER=log',
     `PUBLIC_WEB_URL=http://localhost:${WEB_PORT}`,
+    `PUBLIC_API_URL=http://localhost:${API_PORT}/api`,
     'PAYMENT_TEST_MODE=true',
     'EINVOICE_MODE=sandbox',
   ];

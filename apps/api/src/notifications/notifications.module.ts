@@ -9,7 +9,11 @@ import { invoiceOutstanding } from '../accounts/accounts.module';
 import { PrismaService } from '../prisma/prisma.service';
 import { providersFromEnv, Provider, SendError } from './providers';
 import { isEmail, MAX_ATTEMPTS, normalizePhone, orderedParams, placeholders, render, RETRY_MINUTES } from './render';
-import { Channel, DEFAULT_TEMPLATES, EVENT_VARS, EVENTS, EventKey, Recipient, TRACKING_EVENTS } from './templates';
+import { Channel, DEFAULT_TEMPLATES, EVENT_TEXT, EVENT_VARS, EVENTS, EventKey, Recipient, TRACKING_EVENTS } from './templates';
+import { switchesFor, switchesSaved, swOn, SWITCHED_COMBOS } from './switch-map';
+import { customerSelect, fromAccounts, fromDailyChecks, fromDigests, fromPickups, fromShipmentChanges, link, shipmentHappening, shipmentSelect } from './sources';
+import { dueAt, Schedule } from './schedule';
+import { customerSection } from '../masters/party-settings';
 import { ci, isSqlite, settingOn } from '../common/db';
 import { istDay, istEnd, istStart } from '../common/dates';
 
@@ -18,7 +22,7 @@ type Address = { name?: string; company?: string; phone?: string; email?: string
 type NotifySettings = { email?: string; phone?: string; off?: string[] };
 
 /** One thing that happened, ready to be turned into messages. */
-interface Happening {
+export interface Happening {
   event: EventKey;
   /** dedupe base: same event on the same object is sent once per template */
   key: string;
@@ -29,6 +33,15 @@ interface Happening {
   shipper?: Address;
   /** complaint contact, used before the customer's own address */
   contact?: { email?: string | null; phone?: string | null };
+  /** only these channels / recipients */
+  channels?: Channel[];
+  recipients?: Recipient[];
+  /** "CHANNEL:RECIPIENT" pairs not to send */
+  skip?: string[];
+  /** only these of the governing switches count for this happening */
+  switchKeys?: string[];
+  /** staff asked for it: send whatever the switches and template say */
+  bypass?: boolean;
 }
 
 const LOOKBACK_MS = 10_000; // re-read a little behind the cursor; dedupe keeps it safe
@@ -47,6 +60,46 @@ export function weeklyMoment(since: Date, until: Date): Date | null {
   t.setUTCDate(t.getUTCDate() - back);
   if (t > until) t.setUTCDate(t.getUTCDate() - 7);
   return t > since ? t : null;
+}
+
+const BOOKING_DOC_SWITCHES = [
+  'customer_booking_email_with_attachment', 'shipper_booking_with_attachment_email', 'consignee_booking_email_with_attachment',
+  'send_booking_whatsapp_with_attachment_customer', 'send_booking_whatsapp_with_attachment_shipper', 'send_booking_whatsapp_with_attachment_consignee',
+  'send_awb_pdf_on_whatsapp_to_customer', 'send_awb_pdf_on_whatsapp_to_shipper', 'send_awb_pdf_on_whatsapp_to_consignee',
+];
+const DOCKET_PDF_SWITCHES = ['customer_docket_pdf_email', 'shipper_docket_pdf_email', 'consignee_docket_pdf_email'];
+
+/**
+ * The hand-written defaults plus a starting text for every channel / recipient
+ * that a customer switch can send (off until a switch or staff turns it on).
+ */
+export function allDefaultTemplates() {
+  const have = new Set(DEFAULT_TEMPLATES.map((t) => `${t.event}|${t.channel}|${t.recipient}`));
+  const extra = SWITCHED_COMBOS.filter(([e, c, r]) => !have.has(`${e}|${c}|${r}`)).map(([event, channel, recipient]) => {
+    const t = EVENT_TEXT[event];
+    const hello = recipient === 'CUSTOMER' ? 'Dear {{customerName}},' : 'Hello,';
+    return channel === 'EMAIL'
+      ? { event, channel, recipient, active: false, subject: t.subject, body: `${hello}\n\n${t.body}\n\nRegards,\n{{companyName}}` }
+      : { event, channel, recipient, active: false, body: t.short };
+  });
+  return [...DEFAULT_TEMPLATES, ...extra];
+}
+
+/**
+ * Whether this template goes out for this happening: a customer's switches
+ * decide the alerts they govern (once the customer has saved switches);
+ * everything else follows the template's own on / off.
+ */
+export function wanted(h: Pick<Happening, 'event' | 'customer' | 'channels' | 'recipients' | 'skip' | 'switchKeys' | 'bypass'>, t: { channel: string; recipient: string; active: boolean }): boolean {
+  if (h.channels && !h.channels.includes(t.channel as Channel)) return false;
+  if (h.recipients && !h.recipients.includes(t.recipient as Recipient)) return false;
+  if (h.skip?.includes(`${t.channel}:${t.recipient}`)) return false;
+  if (h.bypass) return true;
+  const governed = switchesFor(h.event, t.channel, t.recipient);
+  const st = h.customer?.settings;
+  if (!governed.length || !switchesSaved(st)) return t.active;
+  const keys = h.switchKeys ? governed.filter((k) => h.switchKeys!.includes(k)) : governed;
+  return keys.some((k) => swOn(st, k));
 }
 
 export function isMuted(settings: unknown, event: string, channel: string): boolean {
@@ -78,7 +131,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
 
   /** Adds any missing default template; never overwrites staff edits. */
   ensureTemplates() {
-    const data = DEFAULT_TEMPLATES.map((t) => ({ ...t, subject: t.subject ?? null }));
+    const data = allDefaultTemplates().map((t) => ({ ...t, subject: t.subject ?? null }));
     if (!isSqlite()) return this.prisma.notificationTemplate.createMany({ data, ...({ skipDuplicates: true } as object) });
     return this.createMissing(data, async () => new Set((await this.prisma.notificationTemplate.findMany({ select: { event: true, channel: true, recipient: true } })).map((t) => `${t.event}|${t.channel}|${t.recipient}`)), (t) => `${t.event}|${t.channel}|${t.recipient}`, (d) => this.prisma.notificationTemplate.createMany({ data: d as any }));
   }
@@ -122,8 +175,14 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       ['ticket', (a, b) => this.fromTickets(a, b)],
       ['wallet', (a, b) => this.fromWallet(a, b)],
       ['outstanding', (a, b) => this.fromOutstanding(a, b)],
+      ['pickup', (a, b) => fromPickups(this.ctx, a, b)],
+      ['awb-change', (a, b) => fromShipmentChanges(this.ctx, a, b)],
+      ['accounts', (a, b) => fromAccounts(this.ctx, a, b)],
+      ['daily-check', (a, b) => fromDailyChecks(this.ctx, a, b)],
+      ['digest', (a, b) => fromDigests(this.ctx, a, b)],
     ];
-    const templates = await this.prisma.notificationTemplate.findMany({ where: { active: true } });
+    // Inactive templates too: a customer switch can send one that is off for everybody else.
+    const templates = await this.prisma.notificationTemplate.findMany();
     let queued = 0;
     for (const [key, read] of sources) {
       const at = cursors.get(key);
@@ -134,6 +193,10 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     return queued;
   }
 
+  private get ctx() {
+    return { prisma: this.prisma, company: () => this.companyFallback() };
+  }
+
   private async companyFallback() {
     return (await this.prisma.company.findFirst({ where: { active: true }, orderBy: { code: 'asc' }, select: { name: true } }))?.name ?? '';
   }
@@ -142,43 +205,59 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
 
   private async fromTracking(since: Date, until: Date): Promise<Happening[]> {
     const events = await this.prisma.trackingEvent.findMany({
-      where: { createdAt: { gt: since, lte: until }, code: { in: Object.keys(TRACKING_EVENTS) } },
+      where: { createdAt: { gt: since, lte: until } },
       orderBy: { createdAt: 'asc' },
       take: 5000,
       include: {
-        shipment: {
-          select: {
-            id: true, awbNo: true, referenceNo: true, shipper: true, consignee: true, destCity: true, destCountry: true, pieces: true, chargeableWeight: true, receiverName: true, status: true,
-            service: { select: { name: true } }, customer: { select: this.customerSelect },
-          },
-        },
+        shipment: { select: { ...shipmentSelect, drsItems: { where: { otp: { not: null }, result: 'PENDING' }, select: { id: true, otp: true }, orderBy: { id: 'desc' }, take: 1 } } },
       },
     });
     const fallback = await this.companyFallback();
-    const web = (process.env.PUBLIC_WEB_URL ?? '').replace(/\/$/, '');
-    return events
-      .filter((e) => e.shipment.status !== 'CANCELLED')
-      .map((e) => {
-        const s = e.shipment;
-        const shipper = s.shipper as Address;
-        const consignee = s.consignee as Address;
-        const event = TRACKING_EVENTS[e.code];
-        return {
-          event,
-          // One alert per AWB per event, even if a carrier sends the same status twice.
-          key: `${event}:${s.id}`,
-          shipmentId: s.id,
-          customer: s.customer,
-          shipper,
-          consignee,
-          vars: {
-            awbNo: s.awbNo, referenceNo: s.referenceNo ?? '', customerName: s.customer.name, shipperName: shipper?.company || shipper?.name || s.customer.name,
-            consigneeName: consignee?.name ?? '', destCity: s.destCity ?? '', destCountry: s.destCountry, service: s.service.name, pieces: s.pieces, weight: Number(s.chargeableWeight),
-            status: nice(e.code), update: e.description, location: e.location ?? '', eventTime: istTime(e.eventAt), receiverName: s.receiverName ?? '',
-            trackUrl: web ? `${web}/track/${s.awbNo}` : s.awbNo, companyName: s.customer.billingCompany?.name ?? fallback,
-          },
-        };
-      });
+    const out: Happening[] = [];
+    for (const e of events) {
+      const s = e.shipment;
+      if (s.status === 'CANCELLED') continue;
+      const st = s.customer.settings;
+      const extra = { status: nice(e.code), update: e.description, location: e.location ?? '', eventTime: istTime(e.eventAt) };
+      const event = TRACKING_EVENTS[e.code];
+      if (event) {
+        // "Do not send hold AWB email to customer"
+        const skip = e.code === 'ON_HOLD' && swOn(st, 'do_not_send_hold_awb_email_to_customer') ? ['EMAIL:CUSTOMER'] : undefined;
+        // One alert per AWB per event, even if a carrier sends the same status twice.
+        out.push(shipmentHappening(event, `${event}:${s.id}`, s, fallback, extra, { skip }));
+        if (event === 'AWB_BOOKED') {
+          // AWB PDF at booking: "with attachment" / WhatsApp PDF switches always; the AWB PDF email
+          // switches only when "AWB PDF email: automatic" is on (manual ones go from the AWB page).
+          const auto = swOn(st, 'automatic_docket_pdf_email');
+          out.push(shipmentHappening('AWB_DOCUMENTS', `AWB_DOCUMENTS:${s.id}`, s, fallback, extra, {
+            switchKeys: [...BOOKING_DOC_SWITCHES, ...(auto ? DOCKET_PDF_SWITCHES : [])],
+          }));
+          // Default (contract) charges at booking, unless "Don't send extra charge email for default charges".
+          if (Number(s.otherCharges) > 0 && swOn(st, 'extra_charge_email') && !swOn(st, 'dont_send_default_charge_mail')) {
+            out.push(shipmentHappening('EXTRA_CHARGES', `EXTRA_CHARGES:booking:${s.id}`, s, fallback, { ...extra, charges: `charges at booking Rs ${Number(s.otherCharges).toFixed(2)}`, amount: Number(s.otherCharges).toFixed(2) }));
+          }
+        }
+        const drs = s.drsItems[0];
+        if (event === 'OUT_FOR_DELIVERY' && drs?.otp) out.push(shipmentHappening('DELIVERY_OTP', `DELIVERY_OTP:${drs.id}`, s, fallback, { ...extra, otp: drs.otp }));
+      }
+      // "Send tracking email to customer": every tracking update.
+      if (swOn(st, 'tracking_email_sent_per_import_to_customer') && e.code !== 'BOOKED') out.push(shipmentHappening('TRACKING_UPDATE', `TRACKING_UPDATE:${e.id}`, s, fallback, extra));
+    }
+    return out;
+  }
+
+  /** Staff "Email AWB PDF" on the AWB page (customer switch "AWB PDF email: manual"). */
+  async sendAwbPdf(shipmentId: string, recipients: Recipient[]) {
+    const s = await this.prisma.shipment.findUnique({ where: { id: shipmentId }, select: shipmentSelect });
+    if (!s) throw new NotFoundException('Shipment not found');
+    if (!swOn(s.customer.settings, 'manual_docket_pdf_email')) throw new BadRequestException('Switch on "AWB PDF email: manual" for this customer first');
+    if (!this.providers.EMAIL) throw new BadRequestException('Email alerts are switched off on the server');
+    const h = shipmentHappening('AWB_DOCUMENTS', `AWB_DOCUMENTS:manual:${s.id}:${Date.now()}`, s, await this.companyFallback(), {}, { channels: ['EMAIL'], recipients, bypass: true });
+    const templates = await this.prisma.notificationTemplate.findMany({ where: { event: 'AWB_DOCUMENTS', channel: 'EMAIL' } });
+    const queued = await this.queue([h], templates);
+    if (!queued) throw new BadRequestException('No email address on file for the chosen people');
+    await this.dispatch();
+    return { queued };
   }
 
   private async fromInvoices(since: Date, until: Date): Promise<Happening[]> {
@@ -200,12 +279,14 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
   private async fromReceipts(since: Date, until: Date): Promise<Happening[]> {
     const list = await this.prisma.receipt.findMany({
       where: { createdAt: { gt: since, lte: until }, status: 'ACTIVE' },
-      select: { id: true, receiptNo: true, receiptDate: true, amount: true, tdsAmount: true, mode: true, reference: true, company: { select: { name: true } }, customer: { select: this.customerSelect } },
+      select: { id: true, receiptNo: true, receiptDate: true, amount: true, tdsAmount: true, mode: true, reference: true, company: { select: { name: true } }, customer: { select: this.customerSelect }, _count: { select: { allocations: true } } },
     });
     return list.map((r) => ({
       event: 'PAYMENT_RECEIVED' as const,
       key: `PAYMENT_RECEIVED:${r.id}`,
       customer: r.customer,
+      // Misc (on-account) receipt: no invoice adjusted against it.
+      skip: !r._count.allocations && swOn(r.customer.settings, 'dont_send_email_after_misc_receipt_creation') ? ['EMAIL:CUSTOMER'] : undefined,
       vars: {
         receiptNo: r.receiptNo, date: istDate(r.receiptDate), amount: money(r.amount).toFixed(2), tds: money(r.tdsAmount).toFixed(2), mode: r.mode, reference: r.reference ?? '',
         customerName: r.customer.name, companyName: r.company.name,
@@ -228,32 +309,52 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Weekly statement, Monday 10:00 India time, for customers who switched on
-   * "email outstanding" in their billing settings and owe something.
+   * Outstanding statement / ledger. Email: billing setting "email outstanding" or the
+   * switches "Send outstanding email" / "Send AWB-wise ledger email"; SMS and WhatsApp:
+   * their switches. Each channel runs on the customer's own schedule, Monday 10:00
+   * India time when none is set. Only customers who owe something get it.
    */
   private async fromOutstanding(since: Date, until: Date): Promise<Happening[]> {
-    const run = weeklyMoment(since, until);
-    if (!run) return [];
-    const customers = (
-      await this.prisma.customer.findMany({ where: { active: true, ...(isSqlite() ? {} : ({ settings: { path: ['billing', 'emailOutstanding'], equals: true } } as any)) }, select: { ...this.customerSelect, settings: true } })
-    ).filter((c) => settingOn(c.settings, ['billing', 'emailOutstanding']));
-    if (!customers.length) return [];
-    const open = (await invoiceOutstanding(this.prisma, { customerId: { in: customers.map((c) => c.id) } })).filter((i) => i.outstanding.gt(0));
+    const customers = await this.prisma.customer.findMany({ where: { active: true }, select: this.customerSelect });
+    const runs: { c: (typeof customers)[number]; ch: Channel; at: Date }[] = [];
+    for (const c of customers) {
+      const st = c.settings;
+      const sch = customerSection(st, 'schedules');
+      const plan: [Channel, boolean, Schedule | undefined][] = [
+        ['EMAIL', settingOn(st, ['billing', 'emailOutstanding']) || swOn(st, 'send_outstanding_email') || swOn(st, 'send_awbwise_ledger_email'), sch.outstandingEmail as Schedule],
+        ['SMS', swOn(st, 'customer_outstanding_sms'), sch.outstandingSms as Schedule],
+        ['WHATSAPP', swOn(st, 'customer_outstanding_whatsapp_to_customer') || swOn(st, 'send_ledger_on_whatsapp'), sch.outstandingWhatsapp as Schedule],
+      ];
+      for (const [ch, want, sc] of plan) {
+        const at = want ? dueAt(sc, since, until) : null;
+        if (at) runs.push({ c, ch, at });
+      }
+    }
+    if (!runs.length) return [];
+    const ids = [...new Set(runs.map((r) => r.c.id))];
+    const open = (await invoiceOutstanding(this.prisma, { customerId: { in: ids } })).filter((i) => i.outstanding.gt(0));
     const fallback = await this.companyFallback();
-    const week = run.toISOString().slice(0, 10);
-    return customers.flatMap((c) => {
+    // On-account (not adjusted) receipts, shown unless "Don't send misc include email daily".
+    const receipts = await this.prisma.receipt.findMany({ where: { customerId: { in: ids }, status: 'ACTIVE' }, select: { customerId: true, amount: true, allocations: { select: { amount: true } } } });
+    return runs.flatMap(({ c, ch, at }) => {
       const mine = open.filter((i) => i.customerId === c.id);
       if (!mine.length) return [];
       const total = mine.reduce((s, i) => s.add(i.outstanding), money(0));
       const oldest = mine[0];
+      const onAccount = receipts.filter((r) => r.customerId === c.id).reduce((s, r) => s.add(money(r.amount).sub(r.allocations.reduce((t, a) => t.add(a.amount), money(0)))), money(0));
+      const misc = onAccount.gt(0) && !swOn(c.settings, 'dont_send_misc_include_email_to_customer_daily') ? `\nOn-account receipts not yet adjusted: Rs ${onAccount.toFixed(2)}` : '';
+      const ledger = swOn(c.settings, ch === 'EMAIL' ? 'send_awbwise_ledger_email' : 'send_ledger_on_whatsapp');
+      const from = new Date(at.getTime() - 61 * 86_400_000).toISOString().slice(0, 10);
       return [{
         event: 'OUTSTANDING_STATEMENT' as const,
-        key: `OUTSTANDING_STATEMENT:${c.id}:${week}`,
+        key: `OUTSTANDING_STATEMENT:${c.id}:${ch}:${at.toISOString()}`,
         customer: c,
+        channels: [ch],
         vars: {
-          asOn: istDate(run), outstanding: total.toFixed(2), invoiceCount: mine.length, oldestInvoice: oldest.invoiceNo,
-          oldestDays: Math.floor((run.getTime() - oldest.invoiceDate.getTime()) / 86_400_000),
-          invoiceList: mine.slice(0, 30).map((i) => `${i.invoiceNo}  ${istDate(i.invoiceDate)}  Rs ${i.outstanding.toFixed(2)}`).join('\n'),
+          asOn: istDate(at), outstanding: total.toFixed(2), invoiceCount: mine.length, oldestInvoice: oldest.invoiceNo,
+          oldestDays: Math.floor((at.getTime() - oldest.invoiceDate.getTime()) / 86_400_000),
+          invoiceList: mine.slice(0, 30).map((i) => `${i.invoiceNo}  ${istDate(i.invoiceDate)}  Rs ${i.outstanding.toFixed(2)}`).join('\n') + misc,
+          ledgerUrl: ledger ? link({ k: 'ledger', i: c.id, f: from, t: at.toISOString().slice(0, 10) }) : '',
           customerName: c.name, companyName: c.billingCompany?.name ?? fallback,
         },
       }];
@@ -320,7 +421,8 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       for (const t of templates.filter((x) => x.event === h.event)) {
         const channel = t.channel as Channel;
         if (!this.providers[channel]) continue; // channel switched off
-        if (!h.shipmentId && t.recipient !== 'CUSTOMER') continue;
+        if (t.recipient !== 'CUSTOMER' && !(t.recipient === 'SHIPPER' ? h.shipper : h.consignee)) continue;
+        if (!wanted(h, t)) continue;
         if (h.customer && isMuted(h.customer.settings, h.event, channel)) continue;
         const { to, raw } = this.address(h, t.recipient as Recipient, channel);
         if (!to && !raw) continue; // nothing on file: nothing to report
@@ -556,6 +658,12 @@ export class NotificationsController {
   async run() {
     const queued = await this.svc.scan();
     return { queued, ...(await this.svc.dispatch()) };
+  }
+
+  /** Email the AWB PDF now (customer switch "AWB PDF email: manual"). */
+  @Post('awb-pdf/:shipmentId') @RequirePermission('awb:view')
+  awbPdf(@Param('shipmentId') id: string, @ZodBody(z.object({ recipients: z.array(z.enum(['CUSTOMER', 'SHIPPER', 'CONSIGNEE'])).min(1).max(3) })) b: { recipients: Recipient[] }) {
+    return this.svc.sendAwbPdf(id, b.recipients);
   }
 
   // A customer's own alert settings: extra email / mobile and what to switch off.

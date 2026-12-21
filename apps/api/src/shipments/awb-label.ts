@@ -39,7 +39,13 @@ const block = (a: Addr) =>
     .filter(Boolean)
     .join('<br>');
 
-export function awbLabelHtml(list: any[], companyName = '') {
+const amountRow = (s: any) => {
+  const n = (v: unknown) => Number(v ?? 0).toFixed(2);
+  const total = Number(s.taxableAmount ?? 0) + Number(s.nonTaxableAmount ?? 0);
+  return `<table><tr><td>Freight<br><b>${n(s.freight)}</b></td><td>FSC<br><b>${n(s.fuelSurcharge)}</b></td><td>Other<br><b>${n(s.otherCharges)}</b></td><td>Taxable<br><b>${n(s.taxableAmount)}</b></td><td>Total (before GST)<br><b>${n(total)}</b></td></tr></table>`;
+};
+
+export function awbLabelHtml(list: any[], companyName = '', opts: { amounts?: boolean } = {}) {
   const page = (s: any) => {
     const shipper = (s.shipper ?? {}) as Addr;
     const consignee = (s.consignee ?? {}) as Addr;
@@ -49,6 +55,7 @@ export function awbLabelHtml(list: any[], companyName = '') {
   <div class="grid"><div><i>From</i>${block(shipper)}</div><div><i>To</i>${block(consignee)}</div></div>
   <table><tr><td>Date<br><b>${esc(new Date(s.bookingDate).toISOString().slice(0, 10))}</b></td><td>PCS<br><b>${esc(s.pieces)}</b></td><td>Act. wt<br><b>${Number(s.actualWeight)} kg</b></td><td>Chg. wt<br><b>${Number(s.chargeableWeight)} kg</b></td><td>Type<br><b>${esc(s.docType)}</b></td></tr>
   <tr><td colspan="2">Ref<br><b>${esc(s.referenceNo ?? '')}</b></td><td colspan="2">Payment<br><b>${esc(s.paymentMode)}${Number(s.codAmount) > 0 ? ` COD ${Number(s.codAmount)}` : ''}</b></td><td>Hub<br><b>${esc(s.hub?.code ?? '')}</b></td></tr></table>
+  ${opts.amounts ? amountRow(s) : ''}
   <div class="cont"><i>Contents</i> ${esc(s.contents ?? '')}${s.forwardingNo ? ` &middot; Fwd: ${esc(s.forwardingNo)}` : ''}</div>
 </section>`;
   };

@@ -168,13 +168,21 @@ export class ShipmentsController {
     const keys = [...new Set(q.ids.split(/[\s,]+/).filter(Boolean))].slice(0, 500);
     const list = [];
     for (const k of keys) list.push(await this.shipments.get(k, user));
+    await this.printed(list.map((s) => s.id), user, 'awb');
     this.sendLabels(res, list);
+  }
+
+  /** Every label print is logged: it drives the "label printed / printed again" alerts. */
+  private async printed(ids: string[], user: AuthUser, kind: 'awb' | 'carrier') {
+    if (ids.length) await this.prisma.auditLog.createMany({ data: ids.map((entityId) => ({ userId: user.id, entity: 'shipment', entityId, action: 'label_print', data: { kind } })) });
   }
 
   @Get(':id/awb-label')
   @RequirePermission('awb:view')
   async awbLabel(@Param('id') id: string, @CurrentUser() user: AuthUser, @Res() res: Response) {
-    this.sendLabels(res, [await this.shipments.get(id, user)]);
+    const s = await this.shipments.get(id, user);
+    await this.printed([s.id], user, 'awb');
+    this.sendLabels(res, [s]);
   }
 
   private sendLabels(res: Response, list: any[]) {
@@ -218,6 +226,7 @@ export class ShipmentsController {
   @RequirePermission('awb:view')
   async label(@Param('id') id: string, @CurrentUser() user: AuthUser, @Res() res: Response) {
     const l = await this.shipments.label(id, user);
+    await this.printed([l.id], user, 'carrier');
     const type = l.format === 'PNG' ? 'image/png' : l.format === 'ZPL' ? 'text/plain' : 'application/pdf';
     res.setHeader('Content-Type', type);
     res.setHeader('Content-Disposition', `inline; filename="${l.awbNo}.${l.format.toLowerCase()}"`);

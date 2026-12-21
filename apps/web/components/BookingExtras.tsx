@@ -51,7 +51,7 @@ export default function BookingExtras({ value, onChange, exporting }: { value: E
 
   return (
     <div className="panel sec tone-blue itd-extras">
-      <h2>ITD booking details</h2>
+      <h2>More booking details</h2>
       {groups.map((g) => {
         const fs = cat.data!.fields.filter((f) => f.group === g);
         const n = filled(value, fs.map((f) => f.key));

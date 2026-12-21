@@ -1,0 +1,1 @@
+ALTER TABLE "DrsItem" ADD COLUMN "otp" TEXT;

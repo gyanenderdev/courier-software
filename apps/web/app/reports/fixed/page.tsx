@@ -60,7 +60,7 @@ export default function FixedReports() {
             <div key={g}>
               <div className="fr-group">{g}</div>
               {defs.data!.filter((x) => x.group === g).map((x) => (
-                <button key={x.key} type="button" className={x.key === key ? 'on' : ''} onClick={() => pick(x.key)} title={x.itd ? `ITD: ${x.itd}` : undefined}>{x.title}</button>
+                <button key={x.key} type="button" className={x.key === key ? 'on' : ''} onClick={() => pick(x.key)} title={x.itd ? `Also called: ${x.itd}` : undefined}>{x.title}</button>
               ))}
             </div>
           ))}
@@ -68,7 +68,7 @@ export default function FixedReports() {
         <div style={{ minWidth: 0 }}>
           {def && (
             <form className="panel row compact" onSubmit={show}>
-              <div style={{ width: '100%' }}><b>{def.title}</b>{def.itd && <span className="muted"> · ITD: {def.itd}</span>}</div>
+              <div style={{ width: '100%' }}><b>{def.title}</b>{def.itd && <span className="muted"> · also called: {def.itd}</span>}</div>
               {has('dates') && <><label>From<input type="date" value={f.from} onChange={set('from')} required /></label><label>To<input type="date" value={f.to} onChange={set('to')} required /></label></>}
               {has('asOf') && <label>As of<input type="date" value={f.to} onChange={set('to')} required /></label>}
               {has('year') && <label>{def.key.includes('quarterly') ? 'FY starting' : 'Year'}<input type="number" min={2000} max={2100} value={f.year} onChange={set('year')} style={{ width: 90 }} /></label>}

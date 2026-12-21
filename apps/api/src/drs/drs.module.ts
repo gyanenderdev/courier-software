@@ -5,6 +5,8 @@ import { z } from 'zod';
 import { AuthUser, CurrentUser, RequirePermission } from '../auth/decorators';
 import { hasPermission } from '../auth/permissions';
 import { audit } from '../common/audit';
+import { randomInt } from 'node:crypto';
+import { swOn } from '../notifications/switch-map';
 import { assertHub, onlyOwn, yymmdd } from '../common/scope';
 import { nextNumber } from '../common/sequence';
 import { ZodBody, ZodQuery } from '../common/zod';
@@ -14,9 +16,13 @@ import { MAX_UPLOAD_BYTES, StorageService } from '../storage/storage.service';
 
 const DrsSchema = z.object({ hubId: z.string(), deliveryBoyId: z.string(), date: z.coerce.date(), vehicleNo: z.string().trim().max(20).optional() });
 const ResultSchema = z.discriminatedUnion('result', [
-  z.object({ result: z.literal('DELIVERED'), receiverName: z.string().trim().min(2).max(120), relation: z.string().trim().max(40).optional() }),
+  z.object({ result: z.literal('DELIVERED'), receiverName: z.string().trim().min(2).max(120), relation: z.string().trim().max(40).optional(), otp: z.string().trim().max(10).optional() }),
   z.object({ result: z.literal('UNDELIVERED'), reason: z.string().trim().min(3).max(200) }),
 ]);
+
+/** Customer switches that need a delivery OTP when the AWB goes out. */
+export const OTP_SWITCHES = ['verify_delivery_otp', 'customer_drs_otp_sms', 'send_customer_otp_whatsapp', 'send_customer_otp_email', 'send_consignee_otp_sms', 'send_consignee_otp_whatsapp', 'send_consignee_otp_email'];
+export const otpOn = (settings: unknown) => OTP_SWITCHES.some((k) => swOn(settings, k));
 
 /** Statuses from which a shipment can go out for delivery. */
 const DELIVERABLE = ['IN_SCANNED', 'IN_TRANSIT', 'ON_HOLD', 'BOOKED', 'PICKED_UP'] as const;
@@ -57,13 +63,16 @@ export class DrsService {
         deliveryBoy: { select: { id: true, name: true, phone: true } },
         items: {
           orderBy: { shipment: { awbNo: 'asc' } },
+          // The OTP goes only to the customer / consignee, never to the screen.
+          omit: { otp: true },
           include: { shipment: { select: { id: true, awbNo: true, consignee: true, pieces: true, actualWeight: true, paymentMode: true, taxableAmount: true, status: true } } },
         },
       },
     });
     if (!d) throw new NotFoundException('DRS not found');
     if (onlyOwn(user, 'drs:create') && d.deliveryBoyId !== user.id) throw new NotFoundException('DRS not found');
-    return d;
+    const needOtp = new Set((await this.prisma.drsItem.findMany({ where: { drsId: d.id, otp: { not: null } }, select: { id: true, shipment: { select: { customer: { select: { settings: true } } } } } })).filter((i) => swOn(i.shipment.customer.settings, 'verify_delivery_otp')).map((i) => i.id));
+    return { ...d, items: d.items.map((i) => ({ ...i, otpRequired: needOtp.has(i.id) })) };
   }
 
   async addAwb(id: string, awbNo: string, user: AuthUser) {
@@ -94,9 +103,12 @@ export class DrsService {
     if (d.status !== 'OPEN') throw new BadRequestException(`DRS is ${d.status}`);
     if (!d.items.length) throw new BadRequestException('DRS has no AWBs');
     const now = new Date();
+    const settings = new Map((await this.prisma.shipment.findMany({ where: { id: { in: d.items.map((i) => i.shipmentId) } }, select: { id: true, customer: { select: { settings: true } } } })).map((s) => [s.id, s.customer.settings]));
     await this.prisma.$transaction(async (tx) => {
       await tx.drs.update({ where: { id: d.id }, data: { status: 'OUT' } });
       for (const it of d.items) {
+        // Delivery OTP switches: a fresh 4-digit OTP, sent by the alerts with "out for delivery".
+        if (otpOn(settings.get(it.shipmentId))) await tx.drsItem.update({ where: { id: it.id }, data: { otp: String(randomInt(1000, 10000)) } });
         await tx.shipment.update({
           where: { id: it.shipmentId },
           data: {
@@ -115,6 +127,11 @@ export class DrsService {
     const item = d.items.find((i) => i.id === itemId);
     if (!item) throw new NotFoundException('Item not on this DRS');
     if (item.result !== 'PENDING' && !hasPermission(user.permissions, 'drs:create')) throw new BadRequestException('Result already entered');
+    if (r.result === 'DELIVERED') {
+      const row = await this.prisma.drsItem.findUniqueOrThrow({ where: { id: item.id }, select: { otp: true, shipment: { select: { customer: { select: { settings: true } } } } } });
+      // "Verify OTP for delivery": the receiver's OTP must match.
+      if (row.otp && swOn(row.shipment.customer.settings, 'verify_delivery_otp') && r.otp !== row.otp) throw new BadRequestException(r.otp ? 'Wrong delivery OTP' : 'Enter the delivery OTP the receiver got');
+    }
     const now = new Date();
     await this.prisma.$transaction(async (tx) => {
       if (r.result === 'DELIVERED') {
@@ -139,7 +156,8 @@ export class DrsService {
         });
       }
     });
-    await audit(this.prisma, user.id, 'drs', d.id, 'result', { awbNo: item.shipment.awbNo, ...r });
+    const { otp: _otp, ...logged } = r as typeof r & { otp?: string };
+    await audit(this.prisma, user.id, 'drs', d.id, 'result', { awbNo: item.shipment.awbNo, ...logged });
     return this.get(d.id, user);
   }
 

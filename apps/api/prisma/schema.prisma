@@ -1057,6 +1057,8 @@ model DrsItem {
   relation     String?
   reason       String? // why it was not delivered
   podPath      String?
+  // Delivery OTP sent to the customer / consignee when the AWB goes out (customer switch "Verify OTP for delivery").
+  otp          String?
   updatedById  String?
   resultAt     DateTime?
 

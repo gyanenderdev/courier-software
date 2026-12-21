@@ -72,7 +72,7 @@ export function AddressFields({ title, value, onChange, tone, customerId, kind, 
         {f('country', 'Country *', { required: true, maxLength: 2, minLength: 2, placeholder: '2-letter code', title: '2-letter country code, e.g. AU, US, GB' })}
         <div className="span2">{f('taxId', 'GSTIN / KYC / VAT no.', { 'data-rule': value.country === 'IN' && value.taxId.trim().length === 15 ? 'gstin' : 'none' })}</div>
         <details className="addr-more span2">
-          <summary>More details (ITD)</summary>
+          <summary>More details</summary>
           <div className="addr-grid dense-grid">
             {ADDR_EXTRA.map(([k, label]) =>
               k === 'partyType' ? (

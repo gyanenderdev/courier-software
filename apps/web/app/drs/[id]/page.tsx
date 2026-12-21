@@ -26,7 +26,10 @@ export default function DrsPage() {
   const call = (path: string, body: unknown = {}) => act.run(async () => setData(await api(`/drs/${d.id}${path}`, { body })));
   const delivered = (it: any) => {
     const receiverName = window.prompt(`Received by (name) for ${it.shipment.awbNo}?`);
-    if (receiverName) void call(`/items/${it.id}/result`, { result: 'DELIVERED', receiverName });
+    if (!receiverName) return;
+    const otp = it.otpRequired ? window.prompt(`Delivery OTP the receiver got for ${it.shipment.awbNo}?`) : undefined;
+    if (it.otpRequired && !otp) return;
+    void call(`/items/${it.id}/result`, { result: 'DELIVERED', receiverName, ...(otp ? { otp: otp.trim() } : {}) });
   };
   const undelivered = (it: any) => {
     const reason = window.prompt(`Why was ${it.shipment.awbNo} not delivered?`);
