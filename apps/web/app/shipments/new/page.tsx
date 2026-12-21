@@ -295,8 +295,8 @@ export default function NewBooking() {
         <div className="panel sec tone-green a-i">
           <h2>Contents</h2>
           <table className="items-grid">
-            <colgroup><col style={{ width: '8%' }} /><col style={{ width: '15%' }} /><col style={{ width: '10%' }} /><col style={{ width: '12%' }} /><col style={{ width: '10%' }} /><col style={{ width: '8%' }} /><col style={{ width: '8%' }} /><col style={{ width: '12%' }} /><col style={{ width: '9%' }} /><col style={{ width: '8%' }} /></colgroup>
-            <thead><tr><th title="Box no.">Box</th><th title="Description">Item</th><th title="HS code">HS</th><th title="Commodity code">Code</th><th title="Country of origin">COO</th><th>Qty</th><th title="Unit weight (kg)">Wt</th><th title="Unit value">Value</th><th title="GST %">GST</th><th></th></tr></thead>
+            <colgroup><col style={{ width: '6%' }} /><col style={{ width: '30%' }} /><col style={{ width: '10%' }} /><col style={{ width: '10%' }} /><col style={{ width: '6%' }} /><col style={{ width: '7%' }} /><col style={{ width: '8%' }} /><col style={{ width: '10%' }} /><col style={{ width: '8%' }} /><col style={{ width: '5%' }} /></colgroup>
+            <thead><tr><th title="Box no.">Box</th><th>Description</th><th>HS code</th><th>Commodity code</th><th title="Country of origin">COO</th><th>Qty</th><th title="Unit weight (kg)">Unit wt</th><th>Unit value</th><th>GST %</th><th></th></tr></thead>
             <tbody>
               {items.map((it, i) => (
                 <tr key={i}>
