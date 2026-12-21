@@ -16,6 +16,17 @@ export type Field = {
 };
 export type Group = { title: string; fields: Field[] };
 
+/** Dotted keys ("misEmail.cycle") read and write nested objects. */
+const getIn = (o: Record<string, any>, k: string) => k.split('.').reduce<any>((a, p) => (a == null ? undefined : a[p]), o);
+function setIn(o: Record<string, any>, k: string, v: any) {
+  const parts = k.split('.');
+  const copy = { ...o };
+  let cur: Record<string, any> = copy;
+  parts.slice(0, -1).forEach((p) => { cur[p] = { ...(cur[p] ?? {}) }; cur = cur[p]; });
+  cur[parts[parts.length - 1]] = v;
+  return copy;
+}
+
 /** Loads nothing itself: give it the current values and the PUT path; it saves and shows "Saved". */
 export default function SettingsForm({ groups, value, path, canEdit, onSaved, method = 'PUT' }: { groups: Group[]; value: Record<string, any> | null; path: string; canEdit: boolean; onSaved?: (v: any) => void; method?: 'PUT' | 'PATCH' }) {
   const [f, setF] = useState<Record<string, any>>({});
@@ -26,18 +37,16 @@ export default function SettingsForm({ groups, value, path, canEdit, onSaved, me
   const fields = groups.flatMap((g) => g.fields);
   async function save(e: FormEvent) {
     e.preventDefault();
-    const body: Record<string, any> = {};
+    let body: Record<string, any> = {};
     for (const x of fields) {
-      const v = f[x.k];
-      if (x.type === 'bool') body[x.k] = !!v;
-      else if (x.multi) body[x.k] = Array.isArray(v) ? v : [];
-      else if (x.type === 'number') body[x.k] = v === '' || v === null || v === undefined ? null : Number(v);
-      else body[x.k] = v === undefined ? null : v;
+      const v = getIn(f, x.k);
+      const out = x.type === 'bool' ? !!v : x.multi ? (Array.isArray(v) ? v : []) : x.type === 'number' ? (v === '' || v === null || v === undefined ? null : Number(v)) : v === undefined || (x.options && v === '') ? null : v;
+      body = setIn(body, x.k, out);
     }
     const r = await act.run(() => api(path, { method, body }));
     if (r !== undefined) { setSaved(true); onSaved?.(r); }
   }
-  const set = (k: string, v: any) => { setF({ ...f, [k]: v }); setSaved(false); };
+  const set = (k: string, v: any) => { setF(setIn(f, k, v)); setSaved(false); };
 
   return (
     <form onSubmit={save} className="sf">
@@ -46,7 +55,7 @@ export default function SettingsForm({ groups, value, path, canEdit, onSaved, me
           <legend>{g.title}</legend>
           <div className="form-grid">
             {g.fields.map((x) => {
-              const v = f[x.k];
+              const v = getIn(f, x.k);
               if (x.type === 'bool') return <label key={x.k} className="sf-check"><input type="checkbox" checked={!!v} onChange={(e) => set(x.k, e.target.checked)} />{x.label}</label>;
               if (x.multi) {
                 const arr: string[] = Array.isArray(v) ? v : [];

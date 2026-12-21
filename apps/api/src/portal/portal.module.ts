@@ -17,7 +17,7 @@ import { PortalBookingSchema } from '../shipments/shipments.schemas';
 import { ShipmentsModule } from '../shipments/shipments.module';
 import { ShipmentsService } from '../shipments/shipments.service';
 import { ci, jsonNameContains } from '../common/db';
-import { customerSection } from '../masters/party-settings';
+import { switchOn, customerSection } from '../masters/party-settings';
 
 /**
  * Customer portal API. Every route here is for a login tied to one customer
@@ -171,11 +171,16 @@ export class PortalController {
     // Only services this customer has a sale rate for (own or general tariff).
     const contracts = await this.prisma.rateContract.findMany({
       where: { kind: 'CUSTOMER', OR: [{ customerId: u.customerId }, { customerId: null }], service: { active: true } },
-      select: { service: { select: { id: true, code: true, name: true, mode: true } } },
+      select: { service: { select: { id: true, code: true, name: true, mode: true, settings: true } } },
       distinct: ['serviceId'],
     });
     const allowed = customerSection((await this.portal.customer(u)).settings, 'booking').allowedServiceIds;
-    return contracts.map((c) => c.service).filter((s) => !allowed.length || allowed.includes(s.id)).sort((a, b) => a.code.localeCompare(b.code));
+    // ITD service switch "Hide service in portal"
+    return contracts
+      .map((c) => c.service)
+      .filter((s) => (!allowed.length || allowed.includes(s.id)) && !switchOn(s.settings, 'hide_this_service_in_portal'))
+      .map(({ settings: _s, ...s }) => s)
+      .sort((a, b) => a.code.localeCompare(b.code));
   }
 
   @Post('quote') @RequirePermission('portal:use')

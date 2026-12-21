@@ -8,6 +8,7 @@ import CustomerBilling from '@/components/CustomerBilling';
 import PortalLogins from '@/components/PortalLogins';
 import SettingsForm, { Group } from '@/components/SettingsForm';
 import Shell from '@/components/Shell';
+import SwitchGrid from '@/components/SwitchGrid';
 import { ErrorBox, useAction, useApi } from '@/components/ui';
 import { api, can } from '@/lib/api';
 
@@ -17,7 +18,7 @@ const BASIC = [
   ['address', 'Address'], ['city', 'City'], ['state', 'State (for GST)'], ['pincode', 'Pincode'], ['country', 'Country (ISO)'], ['gstin', 'GSTIN'],
   ['pan', 'PAN'], ['iec', 'IEC'], ['adCode', 'AD code (export bank)'], ['lutNo', 'LUT no.'], ['lutValidTill', 'LUT valid till'], ['creditLimit', 'Credit limit'],
 ] as const;
-const TABS = ['General', 'Contacts & billing', 'Booking rules', 'Portal', 'Rates & charges', 'Alerts', 'Portal logins'] as const;
+const TABS = ['General', 'Contacts & billing', 'Booking rules', 'Portal', 'SMS / WhatsApp / email / other', 'Options & schedules', 'Rates & charges', 'Alerts', 'Portal logins'] as const;
 type Tab = (typeof TABS)[number];
 
 export default function CustomerForm() {
@@ -31,6 +32,7 @@ export default function CustomerForm() {
   const vendors = useApi<any[]>(can('services:view') ? '/vendors' : null);
   const companies = useApi<any[]>(can('companies:view') ? '/companies' : null);
   const parents = useApi<{ items: any[] }>('/customers?pageSize=500');
+  const reports = useApi<any[]>(can('reports:view') ? '/report-builder/reports' : null);
   const [f, setF] = useState<Record<string, string>>({});
   const act = useAction();
   const edit = can(id ? 'customers:update' : 'customers:create');
@@ -113,6 +115,53 @@ export default function CustomerForm() {
     ] },
   ];
 
+  const o = (v: string[]) => v.map((x) => ({ value: x, label: x.replace(/_/g, ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase()) }));
+  const CYCLE = o(['MANUALLY', 'DAILY', 'WEEKLY', 'MONTHLY', 'TWICE_A_DAY']);
+  const DAY = o(['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN']);
+  const TIME = ['06:00', '08:00', '11:00', '14:00', '16:00', '17:00', '19:00', '23:00'].map((x) => ({ value: x, label: x }));
+  const REPORTS = (reports.data ?? []).map((r: any) => ({ value: r.id, label: r.name }));
+  const VENDORS = (vendors.data ?? []).map((v) => ({ value: v.id, label: v.code ?? v.name }));
+  const sched = (k: string, title: string, extra: Group['fields'] = [], times = true): Group => ({ title, fields: [
+    { k: `${k}.cycle`, label: 'Cycle', options: CYCLE }, ...(times ? [{ k: `${k}.time1`, label: 'Time 1', options: TIME }, { k: `${k}.time2`, label: 'Time 2', options: TIME }] : []), { k: `${k}.day`, label: 'Day', options: DAY }, ...extra,
+  ] });
+  const OPTIONS: Group[] = [
+    { title: 'AWB and weight', fields: [
+      { k: 'awbNoPrefix', label: 'AWB no. prefix', hint: 'with "AWB no. auto generate" switch on' }, { k: 'volumetricWtDiscount', label: 'Volumetric wt discount %', type: 'number' },
+      { k: 'checkCreditLimitOn', label: 'Check credit limit on', options: o(['BOOKING', 'INSCAN', 'MANIFEST', 'CONNECTION']) },
+      { k: 'nonInscanDays', label: 'Non in-scan days', type: 'number' }, { k: 'invoiceCycle', label: 'Invoice cycle', options: o(['DAILY', 'WEEKLY', 'FORTNIGHTLY', 'MONTHLY']) },
+      { k: 'customInvoice', label: 'Custom invoice' }, { k: 'pickupVendorId', label: 'Default pickup vendor', options: VENDORS },
+    ] },
+    { title: 'Carrier API rate markup (portal)', fields: [
+      { k: 'fedexPercent', label: 'FedEx %', type: 'number' }, { k: 'fedexMin', label: 'FedEx min', type: 'number' }, { k: 'dhlPercent', label: 'DHL %', type: 'number' }, { k: 'dhlMin', label: 'DHL min', type: 'number' },
+      { k: 'upsPercent', label: 'UPS %', type: 'number' }, { k: 'upsMin', label: 'UPS min', type: 'number' }, { k: 'inexpressPercent', label: 'Inexpress %', type: 'number' }, { k: 'inexpressMin', label: 'Inexpress min', type: 'number' },
+      { k: 'nimbuspostPercent', label: 'Nimbuspost %', type: 'number' }, { k: 'hyperglobalPercent', label: 'Hyperglobal %', type: 'number' },
+    ] },
+    { title: 'Attachments and views', fields: [
+      { k: 'portalInvoiceView', label: 'Portal invoice grid', options: o(['BOTH', 'EXCEL', 'PDF']) }, { k: 'showInvoice', label: 'Show invoice as', options: o(['BOTH', 'PDF', 'EXCEL']) },
+      { k: 'whatsappAttachment', label: 'WhatsApp attachment', options: o(['PDF1', 'PDF2', 'SHIPMENT_INVOICE', 'ESTIMATE']) }, { k: 'ledgerWhatsappAttachment', label: 'Ledger on WhatsApp', options: o(['PDF']) },
+      { k: 'outstandingEmailAttachment', label: 'Outstanding email', options: o(['BOTH', 'PDF', 'EXCEL', 'PDF_FLAT']) }, { k: 'invoiceEmailAttachment', label: 'Invoice email', options: o(['BOTH', 'PDF', 'EXCEL', 'PDF_FLAT']) },
+      { k: 'shipperBookingAttachment', label: 'Booking email to shipper', options: o(['SHIPPER_COPY', 'BOX_LABEL', 'SHIPMENT_INVOICE']) },
+      { k: 'consigneeBookingAttachment', label: 'Booking email to consignee', options: o(['SHIPPER_COPY', 'BOX_LABEL', 'SHIPMENT_INVOICE']) },
+      { k: 'customerBookingAttachment', label: 'Booking email to customer', options: o(['SHIPPER_COPY', 'BOX_LABEL', 'SHIPMENT_INVOICE']) },
+      { k: 'weightChangePerAwb', label: 'Weight change per AWB', options: o(['BOTH', 'HIGHER', 'LOWER']) }, { k: 'weightChangeDaily', label: 'Weight change daily', options: o(['BOTH', 'HIGHER', 'LOWER']) },
+      { k: 'weightChangeTwiceDaily', label: 'Weight change twice daily', options: o(['BOTH', 'HIGHER', 'LOWER']) }, { k: 'yesterdayInscanReportId', label: 'Yesterday in-scan report', options: REPORTS },
+    ] },
+    { title: 'Place of supply (when different)', fields: [{ k: 'placeOfSupplyName', label: 'Name' }, { k: 'placeOfSupplyState', label: 'State' }, { k: 'placeOfSupplyAddress', label: 'Address', type: 'textarea' }] },
+  ];
+  const SCHEDULES: Group[] = [
+    sched('misEmail', 'MIS email', [{ k: 'misEmail.reportId', label: 'Report', options: REPORTS }, { k: 'misEmail.range', label: 'Shipments', options: o(['MONTHLY', 'LAST_TWO_MONTHS']) }, { k: 'misEmail.onceIfDelivered', label: 'Only once if delivered', type: 'bool' }, { k: 'misEmail.skipIfAllDelivered', label: "Skip if last month's all delivered", type: 'bool' }]),
+    sched('outstandingEmail', 'Outstanding email', [{ k: 'outstandingEmail.range', label: 'Range', options: o(['LAST_TWO_MONTHS', 'LAST_MONTH', 'DAYS']) }, { k: 'outstandingEmail.days', label: 'No. of days', type: 'number' }, { k: 'outstandingEmail.ifNegative', label: 'If negative', type: 'bool' }, { k: 'outstandingEmail.ifPositive', label: 'If positive', type: 'bool' }, { k: 'outstandingEmail.ifZero', label: 'If zero', type: 'bool' }]),
+    sched('awbLedgerEmail', 'AWB-wise ledger email', [{ k: 'awbLedgerEmail.range', label: 'Range', options: o(['LAST_TWO_MONTHS', 'LAST_MONTH']) }]),
+    sched('inventoryEmail', 'Inventory email'),
+    sched('outstandingSms', 'Outstanding SMS', [], false), sched('outstandingWhatsapp', 'Outstanding WhatsApp', [], false),
+    sched('agingEmail', 'Aging limit email', [], false), sched('agingWhatsapp', 'Aging limit WhatsApp', [], false),
+    { title: 'Billing (auto invoice)', fields: [
+      { k: 'billing.cycle', label: 'Cycle', options: o(['MANUALLY', 'DAILY', 'WEEKLY', 'MONTHLY', 'FORTNIGHT', 'THRICE_A_MONTH']) },
+      { k: 'billing.time', label: 'Time', options: Array.from({ length: 24 }, (_, h) => ({ value: `${String(h).padStart(2, '0')}:00`, label: `${String(h).padStart(2, '0')}:00` })) },
+      { k: 'billing.everyWeekday', label: 'Every weekday', type: 'bool' }, { k: 'billing.weekDay', label: 'Week day', options: DAY }, { k: 'billing.monthDay', label: 'Day of month', type: 'number' },
+    ] },
+  ];
+
   const customer = form.data?.customer;
   return (
     <Shell title="Customer">
@@ -147,6 +196,13 @@ export default function CustomerForm() {
       {id && tab === 'Contacts & billing' && <div className="panel compact"><SettingsForm groups={PROFILE} value={form.data?.profile ?? null} path={`/customers/${id}/form/profile`} canEdit={can('customers:update')} /></div>}
       {id && tab === 'Booking rules' && <div className="panel compact"><SettingsForm groups={BOOKING} value={form.data?.booking ?? null} path={`/customers/${id}/form/booking`} canEdit={can('customers:update')} /></div>}
       {id && tab === 'Portal' && <div className="panel compact"><SettingsForm groups={PORTAL} value={form.data?.portal ?? null} path={`/customers/${id}/form/portal`} canEdit={can('customers:update')} /></div>}
+      {id && tab === 'SMS / WhatsApp / email / other' && <div className="panel compact"><SwitchGrid kind="customer" value={form.data?.switches} canEdit={can('customers:update')} save={async (v) => { const r = await api(`/customers/${id}/form/switches`, { method: 'PUT', body: v }); await form.reload(); return r; }} /></div>}
+      {id && tab === 'Options & schedules' && (
+        <div className="panel compact">
+          <SettingsForm groups={OPTIONS} value={form.data?.options ?? null} path={`/customers/${id}/form/options`} canEdit={can('customers:update')} />
+          <SettingsForm groups={SCHEDULES} value={form.data?.schedules ?? null} path={`/customers/${id}/form/schedules`} canEdit={can('customers:update')} />
+        </div>
+      )}
       {id && customer && tab === 'Rates & charges' && <CustomerBilling customer={customer} onClose={() => setTab('General')} />}
       {id && customer && tab === 'Alerts' && <CustomerAlerts customer={customer} onClose={() => setTab('General')} />}
       {id && customer && tab === 'Portal logins' && <PortalLogins customer={customer} onClose={() => setTab('General')} />}

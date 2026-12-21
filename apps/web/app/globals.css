@@ -567,3 +567,10 @@ form.booking .addr-grid.dense-grid { grid-template-columns: repeat(auto-fill, mi
 form.booking .addr-grid.dense-grid > label, form.booking .addr-grid.dense-grid .span2 > label { display: flex; flex-direction: column; align-items: stretch; gap: 2px; }
 form.booking .addr-grid.dense-grid .span2 { grid-column: span 2; }
 form.booking .addr-grid.dense-grid > label.inline-check { flex-direction: row; align-items: center; align-self: end; }
+/* ITD switch grids (customer / service / vendor settings) */
+.sw fieldset { border: 1px solid var(--border, #e3e8ef); border-radius: 6px; padding: 4px 10px 8px; margin: 0 0 8px; }
+.sw legend { font-size: 12px; font-weight: 600; padding: 0 4px; }
+.sw-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 2px 14px; }
+.sw-grid .sf-check { font-size: 12px; line-height: 1.3; }
+.sw .sw-grid label.sf-check { display: flex; flex-direction: row; align-items: center; gap: 6px; margin: 0; padding: 1px 0; text-transform: none; letter-spacing: 0; }
+.sw .sw-grid label.sf-check input { width: auto; height: auto; margin: 0; flex: none; }
