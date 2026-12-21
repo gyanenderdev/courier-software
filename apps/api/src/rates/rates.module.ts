@@ -10,7 +10,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { D, Decimal, money } from '../common/money';
 import { RuleContext, RulesService } from '../masters/rules';
 import { Box, computeRate, computeWeights, RateError, RateResult, WeightResult } from './rate-engine';
-import { billingSwitches, changesWeights, SideRules } from './billing-switches';
+import { billingSwitches, changesWeights, SideRules, splitCodes, ZoneBy, zoneByFor } from './billing-switches';
 
 export const BoxSchema = z.object({
   length: z.coerce.number().min(0),
@@ -273,9 +273,9 @@ export class RatesService {
    */
   async findContract(
     kind: 'CUSTOMER' | 'VENDOR',
-    opts: { customerId?: string; vendorId?: string; serviceId: string; destCountry: string; docType: string; at: Date; scope?: ContractScope },
+    opts: { customerId?: string; vendorId?: string; serviceId: string; destCountry: string; docType: string; at: Date; scope?: ContractScope; zoneBy?: ZoneBy },
   ) {
-    const zones = await this.prisma.zoneCountry.findMany({ where: { countryCode: opts.destCountry }, select: { zoneId: true } });
+    const zones = await this.destZones(opts.zoneBy ?? 'COUNTRY', opts.destCountry, opts.scope?.destState, opts.scope?.destPincode);
     if (!zones.length) return null;
     const base = {
       kind,
@@ -294,6 +294,29 @@ export class RatesService {
     const pick = async (where: Prisma.RateContractWhereInput) => bestContract(await this.prisma.rateContract.findMany({ where, include, orderBy, take: 200 }), opts.scope ?? {}, originZones);
     if (kind === 'VENDOR') return pick({ ...base, vendorId: opts.vendorId });
     return (await pick({ ...base, customerId: opts.customerId })) ?? (await pick({ ...base, customerId: null }));
+  }
+
+  /**
+   * Destination zones of an AWB. COUNTRY: zone master by country. PINCODE: the
+   * pincode master's zone codes. STATE: the state master's zones. Falls back to the
+   * country when the pincode / state has no zones.
+   */
+  async destZones(by: ZoneBy, country: string, state?: string | null, pincode?: string | null): Promise<{ zoneId: string }[]> {
+    let codes: string[] = [];
+    if (by === 'PINCODE' && pincode) {
+      const p = await this.prisma.pincode.findUnique({ where: { country_pincode: { country: country.toUpperCase(), pincode: pincode.trim().toUpperCase() } }, select: { zoneCodes: true } });
+      codes = splitCodes(p?.zoneCodes);
+    } else if (by === 'STATE' && state) {
+      const recs = await this.prisma.masterRecord.findMany({ where: { type: 'state', active: true }, select: { code: true, name: true, data: true } });
+      const st = state.trim().toLowerCase();
+      const hit = recs.find((r) => r.name.toLowerCase() === st || r.code?.toLowerCase() === st);
+      codes = splitCodes((hit?.data as { zones?: unknown } | null)?.zones);
+    }
+    if (codes.length) {
+      const z = await this.prisma.zone.findMany({ where: { code: { in: codes } }, select: { id: true } });
+      if (z.length) return z.map((x) => ({ zoneId: x.id }));
+    }
+    return this.prisma.zoneCountry.findMany({ where: { countryCode: country }, select: { zoneId: true } });
   }
 
   /** The most specific active weight rule: customer + service > customer > service; a DOX/NDOX rule beats ALL. */
@@ -394,12 +417,12 @@ export class RatesService {
     const scope: ContractScope = { productCode: r.productCode, originHubId: r.originHubId, originCountry: r.originCountry, originState: r.originState, destState: r.destState, destCity: r.destCity, destPincode: r.destPincode };
     const q = { serviceId: service.id, destCountry: input.destCountry, docType: input.docType, at: input.at, scope };
     try {
-      const sale = await this.findContract('CUSTOMER', { ...q, customerId: input.customerId });
+      const sale = await this.findContract('CUSTOMER', { ...q, customerId: input.customerId, zoneBy: zoneByFor('CUSTOMER', service.settings, vend?.settings) });
       if (sale) {
         const fsc = sw.saleFsc ? await this.fscPercent('SALES', sale, { customerId: input.customerId, serviceId: service.id, vendorId: service.vendorId, at: input.at }) : D(0);
         result.sale = await this.withModifiers({ ...computeRate({ ...(sale as any), fscPercent: fsc }, weights, 0, sw.saleRate), contractId: sale.id }, ctx, 'SALES');
       } else result.error = 'No sale rate contract for this customer, service and destination';
-      const purchase = await this.findContract('VENDOR', { ...q, vendorId });
+      const purchase = await this.findContract('VENDOR', { ...q, vendorId, zoneBy: zoneByFor('VENDOR', service.settings, vend?.settings) });
       if (purchase) {
         const fsc = await this.fscPercent('PURCHASE', purchase, { serviceId: service.id, vendorId, at: input.at });
         result.purchase = await this.withModifiers({ ...computeRate({ ...(purchase as any), fscPercent: fsc }, purchaseWeights, 0, sw.purchaseRate), contractId: purchase.id }, ctx, 'PURCHASE');

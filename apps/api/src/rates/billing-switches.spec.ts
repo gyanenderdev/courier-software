@@ -71,3 +71,32 @@ describe('invoice tax switches', () => {
     expect(taxModeOf(cust({ is_gst_apply: true, dont_round_invoice_total: true })).roundTotal).toBe(false);
   });
 });
+
+import { splitCodes, zoneByFor } from './billing-switches';
+import { websiteTracking } from '../tracking/tracking.module';
+
+describe('zone switches', () => {
+  it('picks where the destination zone comes from', () => {
+    expect(zoneByFor('CUSTOMER', {}, {})).toBe('COUNTRY');
+    expect(zoneByFor('CUSTOMER', { switches: { fetch_pincode_zone: true } }, {})).toBe('PINCODE');
+    expect(zoneByFor('VENDOR', { switches: { fetch_zone_from_state: true } }, {})).toBe('STATE');
+    const sv = { customerDestZoneBy: 'STATE', vendorDestZoneBy: 'PINCODE', switches: { fetch_customer_dest_zone: true, fetch_pincode_zone: true } };
+    expect(zoneByFor('CUSTOMER', sv, {})).toBe('STATE');
+    expect(zoneByFor('VENDOR', sv, {})).toBe('PINCODE'); // service pincode switch
+    expect(zoneByFor('VENDOR', {}, { vendorDestZoneBy: 'STATE', switches: { fetch_vendor_dest_zone: true } })).toBe('STATE');
+    expect(splitCodes('z1, Z2;z3')).toEqual(['Z1', 'Z2', 'Z3']);
+    expect(splitCodes(['a'])).toEqual(['A']);
+  });
+});
+
+describe('tracking website switches', () => {
+  const s = { forwardingNo: '7777', forwardingNo2: '8888', hasPod: true };
+  it('forwarding no., link and POD', () => {
+    expect(websiteTracking(s, {}, { trackingUrl: 'https://t.example/?n={no}' }, {})).toEqual({ forwardingNo: '7777', forwardingLink: 'https://t.example/?n=7777', showPod: false });
+    expect(websiteTracking(s, {}, { switches: { send_forwarding_no_2_in_website: true, dont_show_link_on_click: true }, trackingUrl: 'https://t.example/' }, {})).toMatchObject({ forwardingNo: '8888', forwardingLink: null });
+    expect(websiteTracking(s, {}, { switches: { hide_forwarding_no_from_website: true } }, {}).forwardingNo).toBeNull();
+    expect(websiteTracking(s, {}, {}, { trackingUrl: 'https://v.example/' }).forwardingLink).toBe('https://v.example/7777');
+    expect(websiteTracking(s, { switches: { show_pod_on_website: true } }, {}, {}).showPod).toBe(true);
+    expect(websiteTracking(s, { switches: { show_pod_on_website: true } }, {}, { switches: { hide_pod_image_from_website: true } }).showPod).toBe(false);
+  });
+});

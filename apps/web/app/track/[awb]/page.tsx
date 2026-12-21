@@ -21,6 +21,8 @@ export default function Track() {
       {s && (
         <div className="panel">
           <p><span className={`badge ${s.status}`}>{s.status.replace(/_/g, ' ')}</span> · {s.originCountry} → {s.destCity ?? ''} {s.destCountry} · {s.pieces} pcs · booked {fmt.date(s.bookingDate)}</p>
+          {s.forwardingNo && <p>Forwarding no.: {s.forwardingLink ? <a href={s.forwardingLink} target="_blank" rel="noopener noreferrer">{s.forwardingNo}</a> : <b>{s.forwardingNo}</b>}</p>}
+          {s.podUrl && <p><a href={s.podUrl} target="_blank" rel="noopener noreferrer">View proof of delivery</a></p>}
           <ul className="timeline">
             {s.events.map((e: any, i: number) => (
               <li key={i}><b>{e.description}</b>{e.location ? ` · ${e.location}` : ''}<br /><span className="muted">{fmt.dateTime(e.eventAt)}</span></li>

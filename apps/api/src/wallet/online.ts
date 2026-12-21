@@ -1,3 +1,4 @@
+import { swOn } from '../notifications/switch-map';
 import { BadRequestException, Controller, ForbiddenException, Get, Headers, HttpCode, Injectable, Logger, NotFoundException, Param, Post, Req, ServiceUnavailableException } from '@nestjs/common';
 import type { RawBodyRequest } from '@nestjs/common';
 import type { Request } from 'express';
@@ -35,6 +36,11 @@ export class OnlinePaymentsService {
     return { enabled: !!g, gateway: g?.name ?? null, testMode: g?.name === 'test', min: MIN, max: MAX };
   }
 
+  async gatewayOff(customerId: string) {
+    const c = await this.prisma.customer.findUnique({ where: { id: customerId }, select: { settings: true } });
+    return swOn(c?.settings, 'disable_payment_gateway');
+  }
+
   private need() {
     if (!this.gateway) throw new ServiceUnavailableException('Online payment is not set up yet. Please pay by UPI / NEFT and share the UTR with our office.');
     return this.gateway;
@@ -45,6 +51,7 @@ export class OnlinePaymentsService {
     const c = await this.prisma.customer.findUnique({ where: { id: user.customerId! }, include: { billingCompany: { select: { name: true } } } });
     if (!c || !c.active) throw new NotFoundException('Customer not found');
     if (!c.walletEnabled) throw new BadRequestException('Wallet is not switched on for your account. Please contact our office.');
+    if (swOn(c.settings, 'disable_payment_gateway')) throw new BadRequestException('Online payment is not available for your account. Please pay by UPI / NEFT and share the UTR with our office.');
     const paise = Math.round(money(amount).mul(100).toNumber());
     const receipt = `W-${c.code}-${Date.now().toString(36)}`.slice(0, 40);
     let order;
@@ -153,9 +160,11 @@ export class PortalTopupController {
   }
 
   @Get() @RequirePermission('portal:use')
-  info(@CurrentUser() u: AuthUser) {
+  async info(@CurrentUser() u: AuthUser) {
     this.own(u);
-    return this.svc.status();
+    const st = this.svc.status();
+    // Customer switch "Disable payment gateway".
+    return (await this.svc.gatewayOff(u.customerId!)) ? { ...st, enabled: false, disabledForCustomer: true } : st;
   }
 
   @Get('history') @RequirePermission('portal:use')
