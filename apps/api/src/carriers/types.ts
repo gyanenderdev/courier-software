@@ -120,6 +120,8 @@ export interface CarrierAdapter {
   createShipment(ctx: CarrierContext, shipment: CarrierShipment): Promise<BookingResult>;
   track(ctx: CarrierContext, forwardingNos: string[]): Promise<TrackingResult[]>;
   cancel?(ctx: CarrierContext, forwardingNo: string): Promise<void>;
+  /** Checks the API answers and the credentials work (usually a login). Books nothing. */
+  testConnection?(ctx: CarrierContext): Promise<string>;
 }
 
 export class CarrierError extends Error {

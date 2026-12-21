@@ -35,4 +35,8 @@ export class MockAdapter implements CarrierAdapter {
   }
 
   async cancel() {}
+
+  async testConnection() {
+    return 'Mock carrier is enabled';
+  }
 }
