@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import FieldRules from '@/components/FieldRules';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { api, can, session, SessionUser } from '@/lib/api';
@@ -204,6 +205,7 @@ export default function Shell({ children, title }: { children: React.ReactNode; 
         </div>
       </nav>
       <main className="main">{children}</main>
+      <FieldRules />
     </div>
   );
 }

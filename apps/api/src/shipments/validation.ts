@@ -6,7 +6,7 @@ export const KYC_TYPES = ['GSTIN', 'AADHAAR', 'PAN', 'PASSPORT', 'VOTER_ID', 'EO
 export type KycType = (typeof KYC_TYPES)[number];
 
 const KYC_RULES: Record<Exclude<KycType, 'OTHER'>, [RegExp, string]> = {
-  GSTIN: [/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/, 'GSTIN must be 15 characters like 07ABCDE1234F1Z5'],
+  GSTIN: [/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/, 'GSTIN must be 15 characters like 07ABCDE1234F1Z2'],
   AADHAAR: [/^\d{12}$/, 'Aadhaar must be 12 digits'],
   PAN: [/^[A-Z]{5}\d{4}[A-Z]$/, 'PAN must look like ABCDE1234F'],
   PASSPORT: [/^[A-Z][0-9]{7}$/, 'Passport no. must be 8 characters like K1234567'],

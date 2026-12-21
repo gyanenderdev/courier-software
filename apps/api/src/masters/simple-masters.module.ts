@@ -1,3 +1,4 @@
+import { check, RuleName } from '../common/validators';
 import { BadRequestException, Controller, Delete, Get, Injectable, Module, NotFoundException, Param, Patch, Post, Res, UseGuards } from '@nestjs/common';
 import type { Response } from 'express';
 import { z } from 'zod';
@@ -9,7 +10,7 @@ import { PageQuery } from '../common/pagination';
 import { ZodBody, ZodQuery, patchOf } from '../common/zod';
 import { PortalGuard } from '../portal/portal.module';
 import { PrismaService } from '../prisma/prisma.service';
-import { dependentsOf, LINK_KINDS, MASTER_TYPES, MasterField, MasterType, masterType } from './master-types';
+import { dependentsOf, LINK_KINDS, MASTER_TYPES, CODE_FORMAT, MasterField, MasterType, masterType } from './master-types';
 
 const isLink = (f: MasterField) => (LINK_KINDS as readonly string[]).includes(f.kind);
 
@@ -32,6 +33,10 @@ function cleanField(f: MasterField, raw: unknown): { value?: unknown; error?: st
   if (f.kind === 'list') {
     const items = (Array.isArray(raw) ? raw : String(raw ?? '').split(/[,\n;]/)).map((x) => String(x).trim().toUpperCase()).filter(Boolean);
     if (!items.length) return f.required ? { error: `${f.label} is required` } : { value: undefined };
+    if (f.format) {
+      const bad = items.find((x) => check(f.format as RuleName, x));
+      if (bad) return { error: `${f.label}: "${bad}" - ${check(f.format as RuleName, bad)}` };
+    }
     return items.length > 5000 ? { error: `${f.label}: at most 5000 entries` } : { value: [...new Set(items)] };
   }
   const empty = raw === undefined || raw === null || (typeof raw === 'string' && raw.trim() === '');
@@ -62,6 +67,9 @@ function cleanField(f: MasterField, raw: unknown): { value?: unknown; error?: st
     }
     default: {
       const s = String(raw).trim();
+      const bad = f.format ? check(f.format as RuleName, s) : null;
+      if (bad) return { error: `${f.label}: ${bad}` };
+      if (f.format && ['gstin', 'pan', 'ifsc', 'iec', 'country', 'hsCode'].includes(f.format)) return { value: s.toUpperCase().replace(/\s+/g, '') };
       return s.length > 2000 ? { error: `${f.label} is too long` } : { value: s };
     }
   }
@@ -127,6 +135,8 @@ export class SimpleMastersService {
     let code: string | null = b.code === undefined ? (existing?.code ?? null) : b.code?.trim() ? b.code.trim().toUpperCase() : null;
     if (codeMode === 'none') code = null;
     if (codeMode === 'required' && !code) errors.push(`${d.codeLabel ?? 'Code'} is required`);
+    const codeRule = CODE_FORMAT[d.type] as RuleName | undefined;
+    if (code && codeRule && check(codeRule, code)) errors.push(`${d.codeLabel ?? 'Code'}: ${check(codeRule, code)}`);
     const prev = (existing?.data ?? {}) as Record<string, unknown>;
     const given = b.data ?? {};
     const data: Record<string, unknown> = {};

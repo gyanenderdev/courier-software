@@ -1,3 +1,4 @@
+import { fmtRequired } from '../common/validators';
 import { BadRequestException, Controller, ForbiddenException, Get, Injectable, Module, NotFoundException, Param, Patch, Post } from '@nestjs/common';
 import { ci } from '../common/db';
 import { istEnd, istStart } from '../common/dates';
@@ -14,7 +15,7 @@ const PickupSchema = z.object({
   customerId: z.string(),
   hubId: z.string(),
   contactName: z.string().trim().min(1).max(120),
-  phone: z.string().trim().min(5).max(30),
+  phone: fmtRequired('phone'),
   address: z.object({
     line1: z.string().trim().min(1).max(200),
     line2: z.string().trim().max(200).optional(),

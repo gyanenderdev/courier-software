@@ -62,7 +62,7 @@ async function main() {
 async function demo() {
   const company = await prisma.company.upsert({
     where: { code: 'DEMO' },
-    create: { code: 'DEMO', name: 'Demo Cargo Pvt Ltd', state: 'Delhi', gstin: '07AAAAA0000A1Z5', address: 'New Delhi' },
+    create: { code: 'DEMO', name: 'Demo Cargo Pvt Ltd', state: 'Delhi', gstin: '07AAAAA0000A1Z4', address: 'New Delhi' },
     update: {},
   });
   await prisma.invoiceSeries.upsert({

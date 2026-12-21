@@ -1,3 +1,4 @@
+import { fmtU, pincodeIssue } from '../common/validators';
 /**
  * ITD booking: the Inventory / Material grid and the smaller header fields
  * (appointment delivery, token / job / entry / run no., shipping bill, USPS no. ...).
@@ -42,13 +43,16 @@ const str = (n: number) => z.string().trim().max(n).optional();
 const date = z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD').optional();
 export const SideAddressSchema = z.object({
   code: str(20), company: str(120), name: str(120), line1: str(60), line2: str(60), line3: str(60), city: str(80), state: str(80), pincode: str(20),
-  country: z.string().trim().length(2).transform((x) => x.toUpperCase()).optional(), dialCode: str(6), phone: str(30), email: z.string().trim().email().optional().or(z.literal('').transform(() => undefined)),
-  gstinType: str(30), gstin: str(20),
+  country: fmtU('country'), dialCode: str(6), phone: fmtU('phone'), email: z.string().trim().email('Email is not valid').optional().or(z.literal('').transform(() => undefined)),
+  gstinType: str(30), gstin: fmtU('gstin'),
+}).superRefine((a, ctx) => {
+  const pin = pincodeIssue(a.country ?? 'IN', a.pincode);
+  if (pin) ctx.addIssue({ code: 'custom', path: ['pincode'], message: pin });
 });
 export const CsbvSchema = z.object({
   isEcommerce: z.boolean().optional(), isScheme: z.boolean().optional(), bondUt: z.enum(['BOND_UT', 'IGST_PAID']).optional(), igstAmount: z.coerce.number().min(0).optional(),
-  lutNo: str(40), lutFrom: date, lutTill: date, iec: z.string().trim().regex(/^[A-Z0-9]{10}$/i, 'IEC is 10 characters').optional().or(z.literal('').transform(() => undefined)),
-  gstinType: str(30), gstin: str(20), bankAdCode: str(20), bankAccount: str(30), bankIfsc: z.string().trim().regex(/^[A-Z]{4}0[A-Z0-9]{6}$/i, 'IFSC is 11 characters like HDFC0001234').optional().or(z.literal('').transform(() => undefined)),
+  lutNo: str(40), lutFrom: date, lutTill: date, iec: fmtU('iec'),
+  gstinType: str(30), gstin: fmtU('gstin'), bankAdCode: str(20), bankAccount: str(30), bankIfsc: fmtU('ifsc'),
   freightAmount: z.coerce.number().min(0).optional(), insuranceAmount: z.coerce.number().min(0).optional(), govType: z.enum(['GOVERNMENT', 'NON_GOVERNMENT']).optional(),
 });
 export const InvoiceHeaderSchema = z.object({

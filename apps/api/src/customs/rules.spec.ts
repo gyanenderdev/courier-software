@@ -13,7 +13,7 @@ const base: CheckInput = {
   invoiceValueFc: 100,
   iec: 'ABCDE1234F',
   adCode: '0510005',
-  gstin: '07AAAAA0000A1Z5',
+  gstin: '07AAAAA0000A1Z4',
   taxStatus: 'LUT',
   lutNo: 'AD070426000001X',
   igstAmount: 0,

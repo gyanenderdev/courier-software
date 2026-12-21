@@ -1,3 +1,4 @@
+import { fmtRequired, fmtU } from '../common/validators';
 import { istEndOpt, istStartOpt } from '../common/dates';
 import { BadRequestException, CanActivate, Controller, ExecutionContext, ForbiddenException, Get, Injectable, Module, NotFoundException, Param, Patch, Post, Res, UseGuards } from '@nestjs/common';
 import type { Response } from 'express';
@@ -64,7 +65,7 @@ const QuoteSchema = z.object({
 const BookSchema = PortalBookingSchema;
 const PickupSchema = z.object({
   contactName: z.string().trim().min(1).max(120),
-  phone: z.string().trim().min(5).max(30),
+  phone: fmtRequired('phone'),
   address: z.object({ line1: z.string().trim().min(1).max(200), line2: z.string().trim().max(200).optional(), city: z.string().trim().min(1).max(80), state: z.string().trim().max(80).optional(), pincode: z.string().trim().max(20).optional() }),
   pickupDate: z.coerce.date(),
   timeSlot: z.string().trim().max(40).optional(),
@@ -329,7 +330,7 @@ export class PortalController {
 const PortalUserSchema = z.object({
   name: z.string().trim().min(1).max(120),
   email: z.string().trim().toLowerCase().email(),
-  phone: z.string().trim().max(30).optional(),
+  phone: fmtU('phone'),
   password: z.string().min(10, 'Password must be at least 10 characters'),
 });
 

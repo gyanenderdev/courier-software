@@ -17,7 +17,7 @@ run('customs (e2e)', () => {
   const abroad = { name: 'Jo', phone: '+61400000000', line1: '1 St', city: 'Sydney', country: 'AU' };
   const csbV = {
     form: 'CSB_V', invoiceNo: 'EXP/26/001', invoiceDate: '2026-12-20', currency: 'USD', exchangeRate: 85, invoiceValueFc: 100,
-    iec: 'abcde1234f', adCode: '0510005', gstin: '07AAAAA0000A1Z5', taxStatus: 'LUT', lutNo: 'AD0704260000011', igstAmount: 0,
+    iec: 'abcde1234f', adCode: '0510005', gstin: '07AAAAA0000A1Z4', taxStatus: 'LUT', lutNo: 'AD0704260000011', igstAmount: 0,
     stateOfOrigin: 'Delhi', districtOfOrigin: 'New Delhi', ecommerce: true,
     items: [{ description: 'Cotton shirts', hsCode: '6205.20.00', quantity: 4, unit: 'pcs', unitValue: 25 }],
   };

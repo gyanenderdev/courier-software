@@ -3,7 +3,7 @@ import { checkKyc, parseEmailList, pickupSlot } from './validation';
 
 describe('checkKyc', () => {
   it('accepts valid numbers and normalises them', () => {
-    expect(checkKyc('GSTIN', '07abcde1234f1z5')).toEqual({ ok: true, value: '07ABCDE1234F1Z5' });
+    expect(checkKyc('GSTIN', '07abcde1234f1z2')).toEqual({ ok: true, value: '07ABCDE1234F1Z2' });
     expect(checkKyc('AADHAAR', '1234 5678 9012')).toEqual({ ok: true, value: '123456789012' });
     expect(checkKyc('PAN', 'abcde1234f').ok).toBe(true);
     expect(checkKyc('PASSPORT', 'K1234567').ok).toBe(true);

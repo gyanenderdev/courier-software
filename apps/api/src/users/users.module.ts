@@ -1,3 +1,5 @@
+import { fieldErrors, fmt } from '../common/validators';
+import { checkKyc } from '../shipments/validation';
 import { BadRequestException, Controller, Get, Module, NotFoundException, Param, Patch, Post, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
@@ -18,7 +20,7 @@ const dateOnly = z.coerce.date().optional().nullable();
 const UserSchema = z.object({
   email: z.string().email().transform((s) => s.toLowerCase()),
   name: z.string().trim().min(1),
-  phone: z.string().trim().max(20).optional().nullable(),
+  phone: fmt('phone'),
   password,
   roleId: z.string(),
   hubIds: z.array(z.string()).default([]),
@@ -61,6 +63,14 @@ const send = (res: Response, name: string, rows: unknown[][]) => {
   res.setHeader('Content-Disposition', `attachment; filename="${name}"`);
   res.send('\uFEFF' + rows.map((r) => r.map(csvCell).join(',')).join('\r\n'));
 };
+
+/** KYC number must match its type (Aadhaar 12 digits, PAN ABCDE1234F...). Driving licence is free text. */
+function kycIssue(b: { kycType?: string | null; kycNo?: string | null }) {
+  if (!b.kycType || !b.kycNo || b.kycType === 'DL') return;
+  const r = checkKyc(b.kycType === 'VOTER' ? 'VOTER_ID' : b.kycType, b.kycNo);
+  if (!r.ok) throw fieldErrors([{ path: 'kycNo', message: r.error }]);
+  b.kycNo = r.value;
+}
 
 @Controller('users')
 export class UsersController {
@@ -116,6 +126,7 @@ export class UsersController {
   @Post() @RequirePermission('users:create')
   async create(@ZodBody(UserSchema) b: z.infer<typeof UserSchema>, @CurrentUser() u: AuthUser) {
     await this.checkRefs(b);
+    kycIssue(b);
     if (await this.prisma.user.findUnique({ where: { email: b.email } })) throw new BadRequestException('A user with this email already exists');
     const { password, hubIds, extraPermissions, deniedPermissions, awbServiceTypes, ...data } = b;
     const user = await this.prisma.user.create({
@@ -134,6 +145,7 @@ export class UsersController {
     if (id === u.id && (b.active === false || b.onLeave)) throw new BadRequestException("You can't disable yourself");
     if (id === u.id && (b.deniedPermissions?.length || b.roleId)) throw new BadRequestException("You can't change your own rights");
     await this.checkRefs(b);
+    kycIssue(b);
     const old = await this.prisma.user.findUnique({ where: { id }, select: userSelect });
     if (!old) throw new NotFoundException('User not found');
     const { password, hubIds, extraPermissions, deniedPermissions, awbServiceTypes, ...data } = b;

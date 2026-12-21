@@ -61,14 +61,22 @@ async function raw(path: string, init: RequestInit = {}): Promise<Response> {
     } catch {
       /* ignore */
     }
+    if (body?.errors?.length && typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('api-field-errors', { detail: body.errors }));
     const msg = body?.errors?.length
-      ? body.errors.map((e: any) => `${e.path ? e.path + ': ' : ''}${e.message}`).join('; ')
+      ? body.errors.map((e: any) => `${e.path ? fieldName(e.path) + ': ' : ''}${e.message}`).join('; ')
       : Array.isArray(body?.message)
         ? body.message.join('; ')
         : body?.message ?? `Request failed (${res.status})`;
     throw new ApiError(msg, res.status, body);
   }
   return res;
+}
+
+/** "consignee.phone" -> "Consignee phone", "items.0.hsCode" -> "Item 1 HS code". */
+export function fieldName(path: string): string {
+  const parts = String(path).split('.').map((p) => (/^\d+$/.test(p) ? `#${Number(p) + 1}` : p.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' ').toLowerCase()));
+  const t = parts.join(' ').replace(/\bhs code\b/, 'HS code').replace(/\bgstin\b/, 'GSTIN').replace(/\bpan\b/, 'PAN').replace(/\bifsc\b/, 'IFSC').replace(/\biec\b/, 'IEC').replace(/\bkyc\b/, 'KYC');
+  return t.charAt(0).toUpperCase() + t.slice(1);
 }
 
 export async function api<T = any>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {

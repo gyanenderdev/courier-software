@@ -26,7 +26,7 @@ run('audit history (e2e)', () => {
     const oldHub = (await h.api('get', '/hubs')).body[0];
     expect((await h.api('patch', `/hubs/${ids.hub}`).send({ phone: '011-1234' })).status).toBe(200);
     await h.api('patch', `/vendors/${ids.vendor}`).send({ name: 'Renamed vendor' });
-    await h.api('patch', `/companies/${ids.company}`).send({ phone: '99999' });
+    await h.api('patch', `/companies/${ids.company}`).send({ phone: '9999912345' });
     await h.api('patch', `/customers/${ids.customer}`).send({ city: 'Mumbai' });
 
     const hub = await h.api('get', `/audit/hub/${ids.hub}`);
@@ -34,7 +34,7 @@ run('audit history (e2e)', () => {
     expect(field(hub.body.rows, 'phone')).toEqual({ field: 'phone', from: oldHub.phone ?? null, to: '011-1234' });
     expect(hub.body.rows[0].by).toBeTruthy();
     expect(field((await h.api('get', `/audit/vendor/${ids.vendor}`)).body.rows, 'name').to).toBe('Renamed vendor');
-    expect(field((await h.api('get', `/audit/company/${ids.company}`)).body.rows, 'phone').to).toBe('99999');
+    expect(field((await h.api('get', `/audit/company/${ids.company}`)).body.rows, 'phone').to).toBe('9999912345');
     const cust = (await h.api('get', `/audit/customer/${ids.customer}`)).body.rows;
     expect(field(cust, 'city')).toEqual({ field: 'city', from: 'Delhi', to: 'Mumbai' });
     expect(cust.find((r: any) => r.action === 'create').created.code).toBe('AUD01');
