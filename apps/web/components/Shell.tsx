@@ -7,15 +7,22 @@ import { api, can, session, SessionUser } from '@/lib/api';
 import { isPortalUser } from '@/lib/portal';
 import { isFieldUser } from '@/lib/field';
 
+/** Always on top, outside the groups. */
+const QUICK = [
+  { href: '/', label: 'Dashboard', perm: 'awb:view' },
+  { href: '/shipments/new', label: 'New booking', perm: 'awb:create' },
+  { href: '/shipments', label: 'All AWBs', perm: 'awb:view' },
+];
+const OPEN_KEY = 'courier.navOpen';
+
 const NAV: { group: string; items: { href: string; label: string; perm: string }[] }[] = [
-  { group: 'Operations', items: [
-    { href: '/', label: 'Dashboard', perm: 'awb:view' },
+  { group: 'AWB entries', items: [
     { href: '/pickups', label: 'Pickups', perm: 'pickup:view' },
-    { href: '/shipments/new', label: 'New booking', perm: 'awb:create' },
     { href: '/spot-rates', label: 'Spot rate requests', perm: 'awb:view' },
     { href: '/shipments/import', label: 'Bulk import', perm: 'awb:import' },
-    { href: '/shipments', label: 'All AWBs', perm: 'awb:view' },
     { href: '/inscan', label: 'In-scan', perm: 'awb:inscan' },
+  ] },
+  { group: 'Hub operations', items: [
     { href: '/transfers', label: 'Hub transfers', perm: 'transfer:view' },
     { href: '/customer-manifests', label: 'Customer incoming manifests', perm: 'transfer:view' },
     { href: '/bags', label: 'Bagging', perm: 'manifest:view' },
@@ -110,6 +117,14 @@ export default function Shell({ children, title }: { children: React.ReactNode; 
     if (title) document.title = `${title} · Courier Admin`;
   }, [title]);
 
+  const [openGroup, setOpenGroup] = useState<string | null>(null);
+  const [q, setQ] = useState('');
+  // open the group of the page you are on (one group open at a time)
+  useEffect(() => {
+    const g = NAV.find((x) => x.items.some((i) => path === i.href || path.startsWith(i.href + '/')));
+    setOpenGroup(g?.group ?? localStorage.getItem(OPEN_KEY));
+  }, [path]);
+
   if (!user) return null;
   const active = (href: string) => (href === '/' ? path === '/' : path === href || (path.startsWith(href + '/') && href !== '/shipments' && href !== '/reports' && href !== '/alerts' && href !== '/customs' && href !== '/tally' && href !== '/einvoice' && !(href === '/purchase' && path.startsWith('/purchase/vendor-costs'))) || (href === '/shipments' && /^\/shipments\/(?!new|import)/.test(path)));
 
@@ -117,13 +132,28 @@ export default function Shell({ children, title }: { children: React.ReactNode; 
     <div className="shell">
       <nav className="side">
         <div className="brand">Courier Admin</div>
+        <input className="nav-search" placeholder="Find a menu…" value={q} onChange={(e) => setQ(e.target.value)} />
+        {!q && QUICK.filter((i) => can(i.perm)).map((i) => (
+          <Link key={i.href} href={i.href} className={`quick ${active(i.href) ? 'on' : ''}`}>{i.label}</Link>
+        ))}
         {NAV.map((g) => {
-          const items = g.items.filter((i) => can(i.perm));
+          const needle = q.trim().toLowerCase();
+          const items = g.items.filter((i) => can(i.perm) && (!needle || i.label.toLowerCase().includes(needle) || g.group.toLowerCase().includes(needle)));
           if (!items.length) return null;
+          const here = items.some((i) => active(i.href));
+          // one group open at a time: the searched ones, else the one picked, else the current page's
+          const open = !!needle || openGroup === g.group;
+          const toggle = () => {
+            const next = openGroup === g.group ? '' : g.group;
+            setOpenGroup(next);
+            localStorage.setItem(OPEN_KEY, next);
+          };
           return (
-            <div key={g.group}>
-              <div className="group">{g.group}</div>
-              {items.map((i) => (
+            <div key={g.group} className={`nav-group${open ? ' open' : ''}${here ? ' here' : ''}`}>
+              <button type="button" className="group" onClick={toggle} aria-expanded={open}>
+                <span>{g.group}</span><span className="count">{items.length}</span><span className="chev">{open ? '▾' : '▸'}</span>
+              </button>
+              {open && items.map((i) => (
                 <Link key={i.href} href={i.href} className={active(i.href) ? 'on' : ''}>
                   {i.label}
                 </Link>
