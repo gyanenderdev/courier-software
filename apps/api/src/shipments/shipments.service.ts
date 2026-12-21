@@ -155,7 +155,7 @@ export class ShipmentsService {
    * extra forwarding numbers, destination pincode (ODA / not serviceable).
    * Returns the Shipment columns to save. `prev` is the AWB being edited.
    */
-  private async header(input: Partial<CreateShipmentInput>, customer: { id: string; billingCompanyId: string | null }, user: AuthUser, consignee: { country: string; pincode?: string | null } | null, origin: string, declaredValue: number, prev?: { ewayBillNo: string | null; companyId: string | null }) {
+  private async header(input: Partial<CreateShipmentInput>, customer: { id: string; billingCompanyId: string | null }, user: AuthUser, consignee: { country: string; pincode?: string | null } | null, origin: string, declaredValue: number, prev?: { ewayBillNo: string | null; companyId: string | null; serviceId?: string }) {
     const data: Record<string, unknown> = {};
     const pick = ['exportType', 'csbForm', 'incoterm', 'exportReason', 'igstPaid', 'forwardingNo2', 'forwardingNo3', 'mawbNo', 'commercialInvoiceNo', 'commercialInvoiceDate', 'ewayBillNo', 'poNumber', 'projectCode', 'remarks', 'codAmount', 'insuredValue', 'alertEmails'] as const;
     for (const k of pick) if (input[k] !== undefined) data[k] = input[k];
@@ -201,7 +201,7 @@ export class ShipmentsService {
     if (input.pickupAt) data.pickupAt = pickupSlot(input.pickupAt).at;
     // GST rule: goods moving inside India worth Rs 50,000 or more need an e-way bill.
     const eway = input.ewayBillNo !== undefined ? input.ewayBillNo : prev?.ewayBillNo;
-    if (consignee && origin === 'IN' && consignee.country === 'IN' && declaredValue >= EWAY_LIMIT && !eway) {
+    if (consignee && origin === 'IN' && consignee.country === 'IN' && declaredValue >= EWAY_LIMIT && !eway && !(await this.ewayExempt(input.serviceId ?? prev?.serviceId))) {
       throw new BadRequestException(`E-way bill no. is needed for goods worth Rs ${EWAY_LIMIT.toLocaleString('en-IN')} or more inside India`);
     }
     if (consignee?.pincode) {
@@ -336,7 +336,7 @@ export class ShipmentsService {
       referenceNo: input.referenceNo, contents: input.contents, docType: input.docType, declaredValue: exp.declared,
       pieces, actualWeight: Number(priced.data.actualWeight), chargeableWeight: Number(priced.data.chargeableWeight), consigneeLine1: input.consignee.line1,
       volumetricWeight: Number(priced.data.volumetricWeight), boxes: input.boxes, volumetricDivisor: service.volumetricDivisor,
-      poNumber: input.poNumber, consigneeState: input.consignee.state, items: input.items,
+      poNumber: input.poNumber, consigneeState: input.consignee.state, items: input.items, csbForm: exp.csbForm ?? input.csbForm,
     });
     // Salesman 1 of the customer is the AWB's salesman unless one was picked.
     if (!header.salesmanId && customer.salesmanId) header.salesmanId = customer.salesmanId;
@@ -495,6 +495,13 @@ export class ShipmentsService {
     return { ...created, clonedFromId: src.id, cloneReason: opts.reason };
   }
 
+  /** Service / vendor switch "Do not check e-way bill validations". */
+  private async ewayExempt(serviceId: string | undefined | null) {
+    if (!serviceId) return false;
+    const sv = await this.prisma.service.findUnique({ where: { id: serviceId }, select: { settings: true, vendor: { select: { settings: true } } } });
+    return !!sv && (switchOn(sv.settings, 'do_not_check_eway_bill_validations') || switchOn(sv.vendor.settings, 'do_not_check_eway_bill_validations'));
+  }
+
   /**
    * Credit limit (CREDIT bookings; 0 = no limit) and aging limit (oldest unpaid
    * invoice). Crossing either blocks the booking, or books it on hold when the
@@ -518,9 +525,16 @@ export class ShipmentsService {
       if (oldest && age > cfg.agingLimitDays) problems.push(`Unpaid invoice ${age} days old for ${customer.code} (limit ${cfg.agingLimitDays} days)`);
     }
     if (!problems.length) return null;
-    if (cfg.limitAction === 'HOLD') return problems.join('; ');
+    // Customer switches win over the billing setting: block > admin hold > allow.
+    const st = customer.settings;
+    const action = switchOn(st, 'dont_allow_booking_if_credit_limit_breached_cust') ? 'BLOCK'
+      : switchOn(st, 'auto_admin_hold_on_credit_limit_breach') ? 'HOLD'
+      : switchOn(st, 'add_docket_credit_breached') ? 'ALLOW'
+      : cfg.limitAction;
+    if (action === 'ALLOW') return null;
+    if (action === 'HOLD') return problems.join('; ');
     // "Ask": the booking form shows the problem and books only when the user confirms.
-    if (cfg.limitAction === 'CONFIRM') {
+    if (action === 'CONFIRM') {
       if (confirmed) return null;
       throw new ConflictException({ statusCode: 409, code: 'CONFIRM_OVER_LIMIT', message: `${problems.join('; ')}. Book anyway?` });
     }
@@ -605,7 +619,10 @@ export class ShipmentsService {
     if (!s) throw new NotFoundException('Shipment not found');
     if (user.customerId && s.customerId !== user.customerId) throw new NotFoundException('Shipment not found');
     const { settings, ...customer } = s.customer;
-    const out: Record<string, any> = { ...this.redact({ ...s, customer }, user), manualPdfEmail: !user.customerId && switchOn(settings, 'manual_docket_pdf_email') };
+    const out: Record<string, any> = { ...this.redact({ ...s, customer }, user), manualPdfEmail: !user.customerId && switchOn(settings, 'manual_docket_pdf_email'),
+      // customer switches for the AWB page
+      editAwbNo: !user.customerId && switchOn(settings, 'enable_edited_awb_no') && !s.carrierStatus && !s.invoiceId && !s.bagId,
+      hideLabelPrint: switchOn(settings, 'hide_label_print_in_awb_entry') && !switchOn(settings, 'ignore_all_setting_and_allow_cust_to_print_label') };
     if (!hasPermission(user.permissions, 'awb.vendor:view')) {
       out.service = { id: s.service.id, code: s.service.code, name: s.service.name };
     }
@@ -645,6 +662,14 @@ export class ShipmentsService {
       throw new ForbiddenException('Weight can not be changed after in-scan');
     }
 
+    let awbNo: string | undefined;
+    if (input.awbNo && input.awbNo !== s.awbNo) {
+      const c = await this.prisma.customer.findUniqueOrThrow({ where: { id: s.customerId }, select: { code: true, settings: true } });
+      if (!switchOn(c.settings, 'enable_edited_awb_no')) throw new BadRequestException(`AWB no. cannot be changed for ${c.code} (switch "Enable edited AWB no." is off)`);
+      if (s.carrierStatus || s.labelData || s.invoiceId || s.bagId) throw new BadRequestException('AWB no. cannot be changed once it is booked with the carrier, bagged or invoiced');
+      if (await this.prisma.shipment.count({ where: { awbNo: input.awbNo } })) throw new BadRequestException(`AWB no. ${input.awbNo} is already used`);
+      awbNo = input.awbNo;
+    }
     const serviceId = input.serviceId ?? s.serviceId;
     const consignee = (input.consignee ?? s.consignee) as unknown as Address;
     const boxes = input.boxes ?? s.boxes.map((b) => ({ length: b.length.toNumber(), breadth: b.breadth.toNumber(), height: b.height.toNumber(), weight: b.weight.toNumber(), count: b.count }));
@@ -715,6 +740,7 @@ export class ShipmentsService {
       const u = await tx.shipment.update({
         where: { id },
         data: {
+          awbNo,
           serviceId,
           hubId: input.hubId,
           docType: input.docType,
@@ -761,6 +787,12 @@ export class ShipmentsService {
     if (!s) throw new NotFoundException('Shipment not found');
     if (s.status === 'CANCELLED') throw new BadRequestException('Shipment is cancelled');
     if (s.inScannedAt) throw new BadRequestException(`Already in-scanned at ${s.inScannedAt.toISOString()}`);
+    // Customer switch "Check credit limit while in-scan": over the limit, the hub cannot receive it.
+    const c = await this.prisma.customer.findUniqueOrThrow({ where: { id: s.customerId }, select: { code: true, creditLimit: true, settings: true } });
+    if (switchOn(c.settings, 'check_credit_limit_while_inscan') && s.paymentMode === 'CREDIT' && D(c.creditLimit as any).gt(0) && !hasPermission(user.permissions, 'accounts:credit_override')) {
+      const { exposure } = await customerExposure(this.prisma, s.customerId);
+      if (exposure.gt(c.creditLimit as any)) throw new BadRequestException(`Credit limit crossed for ${c.code} (limit ${money(D(c.creditLimit as any))}, outstanding + unbilled ${money(exposure)}). In-scan after payment or a higher limit.`);
+    }
     await this.prisma.shipment.update({
       where: { id: s.id },
       data: {

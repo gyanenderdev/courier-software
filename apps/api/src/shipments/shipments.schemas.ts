@@ -157,6 +157,8 @@ export const PortalBookingSchema = ShipmentFields.omit({ customerId: true, hubId
 export type CreateShipmentInput = z.infer<typeof CreateShipmentSchema>;
 
 export const UpdateShipmentSchema = z.object({
+  /** New AWB no.: only for customers with the switch "Enable edited AWB no. in AWB". */
+  awbNo: z.string().trim().toUpperCase().regex(/^[A-Z0-9-]{4,30}$/, 'AWB no.: 4 to 30 letters / digits').optional(),
   serviceId: z.string().optional(),
   hubId: z.string().optional(),
   docType: z.enum(['DOX', 'NDOX']).optional(),

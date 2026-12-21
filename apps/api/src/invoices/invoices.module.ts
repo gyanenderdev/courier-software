@@ -1,3 +1,5 @@
+import { swOn, switchesSaved, applies } from '../notifications/switch-map';
+import { customerSection } from '../masters/party-settings';
 import { CustomInvoicesController, customInvoiceHtml, layoutFor } from './custom-invoice';
 import { istEnd, istStart, istToday } from '../common/dates';
 import { BadRequestException, Controller, Get, Injectable, Module, NotFoundException, Param, Post, Res } from '@nestjs/common';
@@ -5,7 +7,7 @@ import type { Response } from 'express';
 import { z } from 'zod';
 import { AuthUser, CurrentUser, RequirePermission } from '../auth/decorators';
 import { audit } from '../common/audit';
-import { D, money } from '../common/money';
+import { D, Decimal, money } from '../common/money';
 import { ZodBody, ZodQuery } from '../common/zod';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -44,36 +46,39 @@ export class InvoicesService {
     };
   }
 
-  private totals(ships: { freight: any; fuelSurcharge: any; otherCharges: any; discount: any; nonTaxableAmount: any; taxableAmount: any }[], gstRate: number, sameState: boolean) {
+  private totals(ships: { freight: any; fuelSurcharge: any; otherCharges: any; discount: any; nonTaxableAmount: any; taxableAmount: any }[], gstRate: number, sameState: boolean, tax: TaxMode = { taxMode: 'GST', roundTotal: false }) {
     const sum = (k: 'freight' | 'fuelSurcharge' | 'otherCharges' | 'discount' | 'nonTaxableAmount' | 'taxableAmount') => money(ships.reduce((s, x) => s.add(x[k] ?? 0), D(0)));
     const taxable = sum('taxableAmount');
     const nonTaxable = sum('nonTaxableAmount');
     const gst = computeGst(taxable, gstRate, sameState);
-    // Charges outside GST (duty, reimbursements) are added after tax.
-    return { freight: sum('freight'), fuelSurcharge: sum('fuelSurcharge'), otherCharges: sum('otherCharges'), discount: sum('discount'), nonTaxableAmount: nonTaxable, taxableAmount: taxable, gstRate: D(gstRate), ...gst, total: money(gst.total.add(nonTaxable)) };
+    // Charges outside GST (duty, reimbursements) are added after tax. Reverse charge: the customer pays the tax to the government.
+    const exact = money((tax.taxMode === 'RCM' ? taxable : gst.total).add(nonTaxable));
+    const total = tax.roundTotal ? exact.toDecimalPlaces(0, Decimal.ROUND_HALF_UP) : exact;
+    return { freight: sum('freight'), fuelSurcharge: sum('fuelSurcharge'), otherCharges: sum('otherCharges'), discount: sum('discount'), nonTaxableAmount: nonTaxable, taxableAmount: taxable, gstRate: D(gstRate), ...gst, taxMode: tax.taxMode, roundOff: money(total.sub(exact)), total: money(total) };
   }
 
   private async context(customerId: string) {
     const customer = await this.prisma.customer.findUnique({ where: { id: customerId }, include: { billingCompany: true } });
     if (!customer) throw new NotFoundException('Customer not found');
     if (!customer.billingCompany) throw new BadRequestException('Set a billing company on the customer first');
-    const gstRate = Number(process.env.GST_RATE ?? 18);
-    const sameState = !!customer.state && norm(customer.state) === norm(customer.billingCompany.state);
-    return { customer, company: customer.billingCompany, gstRate, sameState };
+    const tax = taxModeOf(customer.settings);
+    const gstRate = tax.taxMode === 'LUT' || tax.taxMode === 'NONE' ? 0 : Number(process.env.GST_RATE ?? 18);
+    const sameState = tax.taxMode !== 'SEZ_IGST' && !!customer.state && norm(customer.state) === norm(customer.billingCompany.state);
+    return { customer, company: customer.billingCompany, gstRate, sameState, tax };
   }
 
   async preview(p: z.infer<typeof PeriodSchema>) {
-    const { customer, company, gstRate, sameState } = await this.context(p.customerId);
+    const { customer, company, gstRate, sameState, tax } = await this.context(p.customerId);
     const shipments = await this.prisma.shipment.findMany({
       where: this.unbilledWhere(p),
       orderBy: { bookingDate: 'asc' },
       select: { id: true, awbNo: true, bookingDate: true, forwardingNo: true, destCountry: true, pieces: true, chargeableWeight: true, freight: true, fuelSurcharge: true, otherCharges: true, discount: true, nonTaxableAmount: true, taxableAmount: true, service: { select: { code: true } } },
     });
-    return { customer: { id: customer.id, name: customer.name, state: customer.state }, company: { id: company.id, name: company.name, state: company.state }, shipments, ...this.totals(shipments, gstRate, sameState) };
+    return { customer: { id: customer.id, name: customer.name, state: customer.state }, company: { id: company.id, name: company.name, state: company.state }, shipments, ...this.totals(shipments, gstRate, sameState, tax) };
   }
 
   async create(p: z.infer<typeof CreateSchema>, user: AuthUser) {
-    const { customer, company, gstRate, sameState } = await this.context(p.customerId);
+    const { customer, company, gstRate, sameState, tax } = await this.context(p.customerId);
     const invoice = await this.prisma.$transaction(async (tx) => {
       const series = await tx.invoiceSeries.findUnique({ where: { id: p.seriesId } });
       if (!series || !series.active || series.companyId !== company.id) throw new BadRequestException("Invoice series doesn't belong to the customer's billing company");
@@ -89,7 +94,7 @@ export class InvoicesService {
       const rows = await tx.$queryRaw<{ no: number }[]>`
         UPDATE "InvoiceSeries" SET "nextNo" = "nextNo" + 1 WHERE "id" = ${series.id} RETURNING "nextNo" - 1 AS no`;
       const invoiceNo = series.prefix + String(Number(rows[0].no)).padStart(series.width, '0') + (series.suffix ?? '');
-      const t = this.totals(ships, gstRate, sameState);
+      const t = this.totals(ships, gstRate, sameState, tax);
       const inv = await tx.invoice.create({
         data: {
           invoiceNo,
@@ -182,10 +187,33 @@ const inr = (v: unknown) => Number(v ?? 0).toLocaleString('en-IN', { minimumFrac
 
 export type IrnBlock = { irn: string; ackNo: string; ackDate: Date; qrSvg: string; sandbox: boolean } | null;
 
+type TaxMode = { taxMode: 'GST' | 'LUT' | 'SEZ_IGST' | 'RCM' | 'NONE'; roundTotal: boolean };
+
+/**
+ * Customer switches for tax on invoices. "GST applicable" off (once switches are
+ * saved) means no GST; SEZ without GST (LUT) and SEZ with IGST win over it.
+ */
+export function taxModeOf(settings: unknown): TaxMode {
+  const saved = switchesSaved(settings);
+  const on = (k: string) => swOn(settings, k);
+  const taxMode = on('is_lut_apply') ? 'LUT' : on('sez_igst') ? 'SEZ_IGST' : !applies(settings, 'is_gst_apply') ? 'NONE' : on('reverse_charge_mechanism_gst') ? 'RCM' : 'GST';
+  return { taxMode, roundTotal: saved && !on('dont_round_invoice_total') };
+}
+
 export function invoiceHtml(inv: Awaited<ReturnType<InvoicesService['get']>>, irn: IrnBlock = null) {
+  // Customer switches for the invoice PDF.
+  const st = inv.customer.settings;
+  const hideFreight = swOn(st, 'hide_freight_in_invoice_pdf');
+  const hideRef = swOn(st, 'hide_ref_in_invoice_pdf');
+  const fwdForRef = swOn(st, 'show_forwarding_no_instead_of_reference_no_in_invoice_pdf');
+  const refOf = (s: { referenceNo: string | null; forwardingNo: string | null }) => (fwdForRef ? s.forwardingNo : s.referenceNo) ?? '';
+  const opts = customerSection(st, 'options');
+  const custom = swOn(st, 'display_custom_billing_details_in_invoice') && opts.placeOfSupplyName
+    ? `<br><b>Place of supply</b><br>${esc(opts.placeOfSupplyName)}<br>${esc(opts.placeOfSupplyAddress ?? '')} ${esc(opts.placeOfSupplyState ?? '')}` : '';
+  const taxNote = inv.taxMode === 'LUT' ? 'Supply meant for SEZ / export under LUT without payment of IGST' : inv.taxMode === 'SEZ_IGST' ? 'Supply to SEZ with payment of IGST' : inv.taxMode === 'RCM' ? 'Tax payable on reverse charge: Yes' : inv.taxMode === 'NONE' ? 'GST not charged' : '';
   const rows = inv.shipments
     .map(
-      (s, i) => `<tr><td>${i + 1}</td><td>${esc(s.awbNo)}</td><td>${s.bookingDate.toISOString().slice(0, 10)}</td><td>${esc(s.service.code)}</td><td>${esc(s.destCity ?? '')} ${esc(s.destCountry)}</td><td class=r>${s.pieces}</td><td class=r>${esc(s.chargeableWeight)}</td><td class=r>${inr(s.freight)}</td><td class=r>${inr(s.fuelSurcharge)}</td><td class=r>${inr(s.otherCharges)}</td><td class=r>${Number(s.discount) ? inr(s.discount) : ''}</td><td class=r>${inr(s.taxableAmount)}</td></tr>`,
+      (s, i) => `<tr><td>${i + 1}</td><td>${esc(s.awbNo)}</td>${hideRef ? '' : `<td>${esc(refOf(s))}</td>`}<td>${s.bookingDate.toISOString().slice(0, 10)}</td><td>${esc(s.service.code)}</td><td>${esc(s.destCity ?? '')} ${esc(s.destCountry)}</td><td class=r>${s.pieces}</td><td class=r>${esc(s.chargeableWeight)}</td>${hideFreight ? '' : `<td class=r>${inr(s.freight)}</td>`}<td class=r>${inr(s.fuelSurcharge)}</td><td class=r>${inr(s.otherCharges)}</td><td class=r>${Number(s.discount) ? inr(s.discount) : ''}</td><td class=r>${inr(s.taxableAmount)}</td></tr>`,
     )
     .join('');
   const c = inv.company;
@@ -196,14 +224,15 @@ th,td{border:1px solid #bbb;padding:4px 6px;text-align:left}th{background:#f2f2f
 .cancel{color:#b00;font-weight:700;font-size:16px}.irn{display:flex;gap:10px;align-items:flex-start;font-size:11px;max-width:420px;word-break:break-all}.irn .cancel{font-size:11px}.qr svg{width:110px;height:110px}@media print{body{margin:8mm}}</style></head><body>
 <h1>${esc(c.name)}</h1><div>${esc(c.address ?? '')}<br>GSTIN: ${esc(c.gstin ?? '-')} · State: ${esc(c.state)}</div>
 ${inv.status === 'CANCELLED' ? '<p class=cancel>CANCELLED</p>' : ''}
-<div class=grid><div><b>Bill to</b><br>${esc(cu.name)} (${esc(cu.code)})<br>${esc(cu.address ?? '')} ${esc(cu.city ?? '')}<br>GSTIN: ${esc(cu.gstin ?? '-')} · State: ${esc(cu.state ?? '-')}</div>
+<div class=grid><div><b>Bill to</b><br>${esc(cu.name)} (${esc(cu.code)})<br>${esc(cu.address ?? '')} ${esc(cu.city ?? '')}<br>GSTIN: ${esc(cu.gstin ?? '-')} · State: ${esc(cu.state ?? '-')}${custom}</div>
 ${irn ? `<div class=irn><div class=qr>${irn.qrSvg}</div><div>IRN: <b>${esc(irn.irn)}</b><br>Ack no.: ${esc(irn.ackNo)} · Ack date: ${irn.ackDate.toISOString().slice(0, 10)}${irn.sandbox ? '<br><b class=cancel>SANDBOX IRN: test only, not reported to GST</b>' : ''}</div></div>` : ''}
 <div><b>Tax Invoice</b><br>No: ${esc(inv.invoiceNo)}<br>Date: ${inv.invoiceDate.toISOString().slice(0, 10)}<br>Period: ${inv.periodFrom.toISOString().slice(0, 10)} to ${inv.periodTo.toISOString().slice(0, 10)}<br>SAC: 996812 (courier services)</div></div>
-<table><thead><tr><th>#</th><th>AWB</th><th>Date</th><th>Service</th><th>Destination</th><th class=r>Pcs</th><th class=r>Chg Wt</th><th class=r>Freight</th><th class=r>FSC</th><th class=r>Other</th><th class=r>Disc.</th><th class=r>Taxable</th></tr></thead><tbody>${rows}</tbody></table>
+<table><thead><tr><th>#</th><th>AWB</th>${hideRef ? '' : `<th>${fwdForRef ? 'Forwarding no.' : 'Ref no.'}</th>`}<th>Date</th><th>Service</th><th>Destination</th><th class=r>Pcs</th><th class=r>Chg Wt</th>${hideFreight ? '' : '<th class=r>Freight</th>'}<th class=r>FSC</th><th class=r>Other</th><th class=r>Disc.</th><th class=r>Taxable</th></tr></thead><tbody>${rows}</tbody></table>
 <table style="width:40%;margin-left:auto"><tr><td>Taxable value</td><td class=r>${inr(inv.taxableAmount)}</td></tr>
 ${Number(inv.igst) > 0 ? `<tr><td>IGST @ ${esc(inv.gstRate)}%</td><td class=r>${inr(inv.igst)}</td></tr>` : `<tr><td>CGST @ ${Number(inv.gstRate) / 2}%</td><td class=r>${inr(inv.cgst)}</td></tr><tr><td>SGST @ ${Number(inv.gstRate) / 2}%</td><td class=r>${inr(inv.sgst)}</td></tr>`}
 ${Number(inv.nonTaxableAmount) > 0 ? `<tr><td>Non-taxable charges (duty / reimbursements)</td><td class=r>${inr(inv.nonTaxableAmount)}</td></tr>` : ''}
-<tr><th>Total</th><th class=r>₹ ${inr(inv.total)}</th></tr></table>
+${Number(inv.roundOff) ? `<tr><td>Round off</td><td class=r>${inr(inv.roundOff)}</td></tr>` : ''}
+<tr><th>Total</th><th class=r>₹ ${inr(inv.total)}</th></tr></table>${taxNote ? `<p><b>${taxNote}</b></p>` : ''}
 ${c.bankName ? `<p>Bank: ${esc(c.bankName)} · A/c ${esc(c.bankAccNo)} · IFSC ${esc(c.bankIfsc)}</p>` : ''}
 <p style="margin-top:40px;text-align:right">For ${esc(c.name)}<br><br>Authorised signatory</p></body></html>`;
 }

@@ -21,6 +21,18 @@ import { ci, jsonNameContains } from '../common/db';
 import { switchOn, customerSection } from '../masters/party-settings';
 
 /**
+ * Portal label print: service / vendor switches "Hide label print option / label
+ * PDF in portal" and the customer's "Hide label print" switch stop it; the customer
+ * switch "Ignore all settings and allow customer to print label" wins over them.
+ */
+export async function portalLabelAllowed(prisma: PrismaService, shipmentId: string) {
+  const s = await prisma.shipment.findUniqueOrThrow({ where: { id: shipmentId }, select: { customer: { select: { settings: true } }, service: { select: { settings: true, vendor: { select: { settings: true } } } } } });
+  if (switchOn(s.customer.settings, 'ignore_all_setting_and_allow_cust_to_print_label')) return true;
+  const hidden = (st: unknown) => switchOn(st, 'hide_label_print_option_portal') || switchOn(st, 'hide_label_pdf_portal');
+  return !(hidden(s.service.settings) || hidden(s.service.vendor.settings) || switchOn(s.customer.settings, 'hide_label_print_in_awb_entry'));
+}
+
+/**
  * Customer portal API. Every route here is for a login tied to one customer
  * (User.customerId) with the `portal:use` permission, and only ever reads or
  * writes that customer's data. Staff routes stay closed to these users because
@@ -124,7 +136,7 @@ export class PortalService {
     });
     if (!s) throw new NotFoundException('AWB not found');
     const { podPath, ...rest } = s;
-    return { ...rest, hasPod: !!podPath };
+    return { ...rest, hasPod: !!podPath, labelAllowed: await portalLabelAllowed(this.prisma, s.id) };
   }
 }
 
@@ -232,6 +244,7 @@ export class PortalController {
   @Get('shipments/:awb/label') @RequirePermission('portal:use')
   async label(@Param('awb') awb: string, @CurrentUser() u: AuthUser, @Res() res: Response) {
     const l = await this.shipments.label(awb, u); // checks the customer
+    if (!(await portalLabelAllowed(this.prisma, l.id))) throw new ForbiddenException('Label print is not available for this service. Please contact us for the label.');
     await this.prisma.auditLog.create({ data: { userId: u.id, entity: 'shipment', entityId: l.id, action: 'label_print', data: { kind: 'carrier', portal: true } } });
     res.setHeader('Content-Type', l.format === 'PDF' ? 'application/pdf' : 'application/octet-stream');
     res.setHeader('Content-Disposition', `inline; filename="${l.awbNo}.${l.format.toLowerCase()}"`);

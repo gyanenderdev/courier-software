@@ -8,8 +8,22 @@ import { csvCell } from '../common/csv';
 import { ZodBody, ZodQuery } from '../common/zod';
 import { InvoicesModule, InvoicesService } from '../invoices/invoices.module';
 import { PrismaService } from '../prisma/prisma.service';
-import { BillingSettingsSchema, billingSettings, lastClosedPeriod, todayIst } from './billing';
-import { isSqlite, settingOn } from '../common/db';
+import { BillingSettings, BillingSettingsSchema, billingSettings, lastClosedPeriod, todayIst } from './billing';
+import { settingOn } from '../common/db';
+import { swOn } from '../notifications/switch-map';
+import { customerSection } from '../masters/party-settings';
+
+/**
+ * Billing cycle for auto invoice: the billing setting, else (for the customer
+ * switch "Create auto invoice") the billing schedule or invoice cycle of the customer form.
+ */
+export function autoCycle(settings: unknown): BillingSettings['invoiceCycle'] {
+  const cfg = billingSettings(settings);
+  if (cfg.invoiceCycle !== 'NONE') return cfg.invoiceCycle;
+  const map: Record<string, BillingSettings['invoiceCycle']> = { WEEKLY: 'WEEKLY', FORTNIGHT: 'FORTNIGHTLY', FORTNIGHTLY: 'FORTNIGHTLY', MONTHLY: 'MONTHLY' };
+  const c = customerSection(settings, 'schedules').billing?.cycle ?? customerSection(settings, 'options').invoiceCycle;
+  return (c && map[c]) || 'NONE';
+}
 
 type AutoResult = { customer: string; period?: string; invoiceNo?: string; skipped?: string; error?: string };
 
@@ -42,15 +56,15 @@ export class AutoInvoiceService implements OnModuleInit, OnModuleDestroy {
     try {
       const customers = (
         await this.prisma.customer.findMany({
-          where: { active: true, ...(isSqlite() ? {} : ({ settings: { path: ['billing', 'autoInvoice'], equals: true } } as any)) },
+          where: { active: true },
           select: { id: true, code: true, settings: true, billingCompanyId: true },
           orderBy: { code: 'asc' },
         })
-      ).filter((c) => settingOn(c.settings, ['billing', 'autoInvoice']));
+      ).filter((c) => settingOn(c.settings, ['billing', 'autoInvoice']) || swOn(c.settings, 'create_auto_invoice'));
       const out: AutoResult[] = [];
       for (const c of customers) {
         const cfg = billingSettings(c.settings);
-        const period = lastClosedPeriod(cfg.invoiceCycle, today);
+        const period = lastClosedPeriod(autoCycle(c.settings), today);
         if (!period) continue;
         const label = `${period.from} to ${period.to}`;
         const done = (c.settings as { billing?: { lastAutoPeriod?: string } } | null)?.billing?.lastAutoPeriod;

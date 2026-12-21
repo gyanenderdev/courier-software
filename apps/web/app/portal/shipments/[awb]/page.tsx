@@ -60,7 +60,7 @@ function Detail() {
         <h1 style={{ margin: 0 }}>AWB {s.awbNo}</h1>
         <Badge value={s.status} />
         <div className="spacer" />
-        {s.status !== 'CANCELLED' && <button onClick={() => act.run(() => openFile(`/portal/shipments/${s.awbNo}/label`))}>Print label</button>}
+        {s.status !== 'CANCELLED' && s.labelAllowed !== false && <button onClick={() => act.run(() => openFile(`/portal/shipments/${s.awbNo}/label`))}>Print label</button>}
         <Link href={`/portal/complaints?awb=${s.awbNo}`} className="btn">Raise complaint</Link>
         {s.status === 'BOOKED' && <button className="danger" disabled={act.busy} onClick={cancel}>Cancel booking</button>}
       </div>
