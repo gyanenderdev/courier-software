@@ -12,7 +12,7 @@ import { ZodBody } from '../common/zod';
 import { PrismaService } from '../prisma/prisma.service';
 import { CUSTOMER_SWITCHES, SERVICE_SWITCHES, Switch, VENDOR_SWITCHES } from './itd-switches';
 import { switchStatus } from './switch-status';
-import { APPLIES_SWITCHES, SWITCHES_REV, switchesRev } from '../notifications/switch-map';
+import { APPLIES_SWITCHES, SERVICE_APPLIES_SWITCHES, SWITCHES_REV, switchesRev } from '../notifications/switch-map';
 
 const s = (n = 200) => z.string().trim().max(n).optional().nullable().or(z.literal('').transform(() => null));
 const email = z.string().trim().email().optional().nullable().or(z.literal('').transform(() => null));
@@ -25,7 +25,7 @@ const id = z.string().optional().nullable().or(z.literal('').transform(() => nul
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM').optional().nullable().or(z.literal('').transform(() => null));
 
 /** On/off switches keyed by the ITD field name; unknown keys are dropped. */
-const switchesOf = (list: readonly Switch[]) => z.object(Object.fromEntries(list.map(([, k]) => [k, z.boolean().default(false)]))).default({} as any);
+const switchesOf = (list: readonly Switch[]) => z.object({ ...Object.fromEntries(list.map(([, k]) => [k, z.boolean().default(false)])), _rev: z.coerce.number().int().min(1).max(99).optional() }).default({} as any);
 export const switchOn = (settings: unknown, key: string, section = 'switches') =>
   !!(settings && typeof settings === 'object' && ((settings as any)[section] ?? {})[key] === true);
 const cycle = z.enum(['MANUALLY', 'DAILY', 'WEEKLY', 'MONTHLY', 'TWICE_A_DAY']).optional().nullable();
@@ -400,7 +400,10 @@ export class ServiceSettingsController {
   async get(@Param('id') id: string) {
     const x = await this.prisma.service.findUnique({ where: { id } });
     if (!x) throw new NotFoundException('Service not found');
-    return serviceSettings(x.settings);
+    const st = serviceSettings(x.settings);
+    // Older saves: the "applicable / show" switches still work as on, so the form shows them ticked.
+    if (switchesRev(x.settings) < SWITCHES_REV) for (const k of SERVICE_APPLIES_SWITCHES) (st.switches as Record<string, boolean>)[k] = true;
+    return st;
   }
   @Put(':id/settings') @RequirePermission('services:update')
   async put(@Param('id') id: string, @ZodBody(ServiceSettingsSchema) b: z.infer<typeof ServiceSettingsSchema>, @CurrentUser() u: AuthUser, @Body() raw?: Record<string, unknown>) {
@@ -418,6 +421,7 @@ export class ServiceSettingsController {
   async switches(@Param('id') id: string, @Body() raw: unknown, @CurrentUser() u: AuthUser) {
     const old = await this.get(id);
     const sw = ServiceSettingsSchema.shape.switches.parse(raw ?? {});
+    sw._rev = SWITCHES_REV;
     await this.prisma.service.update({ where: { id }, data: { settings: { ...old, switches: sw } as any } });
     await auditChange(this.prisma, u.id, 'service', id, { switches: old.switches }, { switches: sw }, 'switches');
     return { ...old, switches: sw };
@@ -449,6 +453,7 @@ export class VendorSettingsController {
   async switches(@Param('id') id: string, @Body() raw: unknown, @CurrentUser() u: AuthUser) {
     const old = await this.get(id);
     const sw = VendorSettingsSchema.shape.switches.parse(raw ?? {});
+    sw._rev = SWITCHES_REV;
     await this.prisma.vendor.update({ where: { id }, data: { settings: { ...old, switches: sw } as any } });
     await auditChange(this.prisma, u.id, 'vendor', id, { switches: old.switches }, { switches: sw }, 'switches');
     return { ...old, switches: sw };

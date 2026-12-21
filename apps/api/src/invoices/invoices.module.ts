@@ -46,15 +46,24 @@ export class InvoicesService {
     };
   }
 
-  private totals(ships: { freight: any; fuelSurcharge: any; otherCharges: any; discount: any; nonTaxableAmount: any; taxableAmount: any }[], gstRate: number, sameState: boolean, tax: TaxMode = { taxMode: 'GST', roundTotal: false }) {
-    const sum = (k: 'freight' | 'fuelSurcharge' | 'otherCharges' | 'discount' | 'nonTaxableAmount' | 'taxableAmount') => money(ships.reduce((s, x) => s.add(x[k] ?? 0), D(0)));
+  private totals(ships: { freight: any; fuelSurcharge: any; otherCharges: any; discount: any; nonTaxableAmount: any; taxableAmount: any; noGst?: boolean }[], gstRate: number, sameState: boolean, tax: TaxMode = { taxMode: 'GST', roundTotal: false }) {
+    const sum = (k: 'freight' | 'fuelSurcharge' | 'otherCharges' | 'discount' | 'nonTaxableAmount' | 'taxableAmount', list = ships) => money(list.reduce((s, x) => s.add(x[k] ?? 0), D(0)));
     const taxable = sum('taxableAmount');
     const nonTaxable = sum('nonTaxableAmount');
-    const gst = computeGst(taxable, gstRate, sameState);
+    // Service switch "GST applicable" off: those AWBs carry no GST.
+    const exempt = sum('taxableAmount', ships.filter((x) => x.noGst));
+    const gst = computeGst(taxable.sub(exempt), gstRate, sameState);
     // Charges outside GST (duty, reimbursements) are added after tax. Reverse charge: the customer pays the tax to the government.
-    const exact = money((tax.taxMode === 'RCM' ? taxable : gst.total).add(nonTaxable));
+    const exact = money((tax.taxMode === 'RCM' ? taxable : gst.total.add(exempt)).add(nonTaxable));
     const total = tax.roundTotal ? exact.toDecimalPlaces(0, Decimal.ROUND_HALF_UP) : exact;
     return { freight: sum('freight'), fuelSurcharge: sum('fuelSurcharge'), otherCharges: sum('otherCharges'), discount: sum('discount'), nonTaxableAmount: nonTaxable, taxableAmount: taxable, gstRate: D(gstRate), ...gst, taxMode: tax.taxMode, roundOff: money(total.sub(exact)), total: money(total) };
+  }
+
+  /** Marks AWBs whose service has "GST applicable" off. */
+  private async withNoGst<T extends { id: string }>(ships: T[], db: { shipment: PrismaService['shipment'] } = this.prisma): Promise<(T & { noGst: boolean })[]> {
+    const rows = await db.shipment.findMany({ where: { id: { in: ships.map((s) => s.id) } }, select: { id: true, service: { select: { settings: true } } } });
+    const off = new Set(rows.filter((r) => !applies(r.service.settings, 'is_gst_apply')).map((r) => r.id));
+    return ships.map((s) => ({ ...s, noGst: off.has(s.id) }));
   }
 
   private async context(customerId: string) {
@@ -74,7 +83,7 @@ export class InvoicesService {
       orderBy: { bookingDate: 'asc' },
       select: { id: true, awbNo: true, bookingDate: true, forwardingNo: true, destCountry: true, pieces: true, chargeableWeight: true, freight: true, fuelSurcharge: true, otherCharges: true, discount: true, nonTaxableAmount: true, taxableAmount: true, service: { select: { code: true } } },
     });
-    return { customer: { id: customer.id, name: customer.name, state: customer.state }, company: { id: company.id, name: company.name, state: company.state }, shipments, ...this.totals(shipments, gstRate, sameState, tax) };
+    return { customer: { id: customer.id, name: customer.name, state: customer.state }, company: { id: company.id, name: company.name, state: company.state }, shipments, ...this.totals(await this.withNoGst(shipments), gstRate, sameState, tax) };
   }
 
   async create(p: z.infer<typeof CreateSchema>, user: AuthUser) {
@@ -94,7 +103,7 @@ export class InvoicesService {
       const rows = await tx.$queryRaw<{ no: number }[]>`
         UPDATE "InvoiceSeries" SET "nextNo" = "nextNo" + 1 WHERE "id" = ${series.id} RETURNING "nextNo" - 1 AS no`;
       const invoiceNo = series.prefix + String(Number(rows[0].no)).padStart(series.width, '0') + (series.suffix ?? '');
-      const t = this.totals(ships, gstRate, sameState, tax);
+      const t = this.totals(await this.withNoGst(ships, tx), gstRate, sameState, tax);
       const inv = await tx.invoice.create({
         data: {
           invoiceNo,

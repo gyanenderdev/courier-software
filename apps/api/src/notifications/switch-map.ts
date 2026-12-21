@@ -162,7 +162,9 @@ export const SWITCHES_REV = 2;
 export const APPLIES_SWITCHES = ['is_gst_apply', 'is_fsc_apply'] as const;
 export const switchesRev = (settings: unknown) => (switchesSaved(settings) ? Number((settings as { switches: Record<string, unknown> }).switches._rev ?? 1) || 1 : 0);
 /** "Applicable" switch: on unless this customer's current switches turn it off. */
-export const applies = (settings: unknown, key: (typeof APPLIES_SWITCHES)[number]) => switchesRev(settings) < SWITCHES_REV || swOn(settings, key);
+export const applies = (settings: unknown, key: string) => switchesRev(settings) < SWITCHES_REV || swOn(settings, key);
+/** Service switches that say something "applies" / "shows" (same rule as the customer's). */
+export const SERVICE_APPLIES_SWITCHES = ['is_gst_apply', 'show_service_field_from_portal', 'show_in_rate_cal_rate_api'] as const;
 
 /**
  * null: no switch decides it (use the template's own on / off).
