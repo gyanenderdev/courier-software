@@ -49,3 +49,30 @@ export function billingSwitches(customer: unknown, service: unknown, vendor: unk
 
 /** True when a side's switches change the weights worked out without them. */
 export const changesWeights = (r: SideRules) => Object.values(r).some((x) => x !== undefined);
+
+export type ZoneBy = 'COUNTRY' | 'STATE' | 'PINCODE';
+
+/**
+ * Destination zone source for a side (service switches, then vendor switches):
+ *  - "Customer / vendor destination zones by state / pincode" with the chosen basis on the form
+ *  - "Zones from shipper and consignee pincode" (pincode master) and "Zones from state master"
+ * Otherwise zones come from the country (zone master).
+ */
+export function zoneByFor(side: 'CUSTOMER' | 'VENDOR', service: unknown, vendor: unknown): ZoneBy {
+  const pick = (settings: unknown, sw: string, field: string): ZoneBy | null => {
+    if (!switchOn(settings, sw)) return null;
+    const by = (settings as Record<string, unknown> | null)?.[field];
+    return by === 'STATE' || by === 'PINCODE' ? by : null;
+  };
+  const own = side === 'CUSTOMER'
+    ? pick(service, 'fetch_customer_dest_zone', 'customerDestZoneBy')
+    : pick(service, 'fetch_vendor_dest_zone', 'vendorDestZoneBy') ?? pick(vendor, 'fetch_vendor_dest_zone', 'vendorDestZoneBy');
+  if (own) return own;
+  if (switchOn(service, 'fetch_pincode_zone')) return 'PINCODE';
+  if (switchOn(service, 'fetch_zone_from_state')) return 'STATE';
+  return 'COUNTRY';
+}
+
+/** Zone codes from a list field or a comma separated string. */
+export const splitCodes = (v: unknown): string[] =>
+  (Array.isArray(v) ? v.map(String) : typeof v === 'string' ? v.split(/[,;\s]+/) : []).map((x) => x.trim().toUpperCase()).filter(Boolean);

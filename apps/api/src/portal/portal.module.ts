@@ -132,11 +132,14 @@ export class PortalService {
         items: { select: { description: true, hsCode: true, quantity: true, unitValue: true } },
         events: { orderBy: { eventAt: 'desc' }, select: { code: true, description: true, location: true, eventAt: true } },
         podPath: true,
+        service: { select: { code: true, name: true, settings: true, vendor: { select: { settings: true } } } },
       },
     });
     if (!s) throw new NotFoundException('AWB not found');
-    const { podPath, ...rest } = s;
-    return { ...rest, hasPod: !!podPath, labelAllowed: await portalLabelAllowed(this.prisma, s.id) };
+    const { podPath, service: { settings: svSettings, vendor, ...service }, ...rest } = s;
+    // Service / vendor switch "Hide API POD image from portal".
+    const podHidden = switchOn(svSettings, 'hide_pod_image_from_portal') || switchOn(vendor.settings, 'hide_pod_image_from_portal');
+    return { ...rest, service, hasPod: !!podPath && !podHidden, labelAllowed: await portalLabelAllowed(this.prisma, s.id) };
   }
 }
 

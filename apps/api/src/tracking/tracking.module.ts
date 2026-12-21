@@ -6,6 +6,28 @@ import { CarrierEvent } from '../carriers/types';
 import { ZodBody } from '../common/zod';
 import { PrismaService } from '../prisma/prisma.service';
 import { advanceStatus, eventToStatus, FINAL_STATUSES } from '../shipments/status';
+import { docUrl } from '../common/doc-link';
+import { serviceSettings, switchOn } from '../masters/party-settings';
+import { swOn } from '../notifications/switch-map';
+
+/**
+ * Tracking website switches (service, then vendor):
+ *  - hide forwarding no.; show forwarding no. 2 instead of 1; no link on the forwarding no.
+ *  - POD on the website: customer switch "Show POD on website", unless the service / vendor hides it
+ * The link is the service (else vendor) tracking URL; "{no}" in it is replaced, else the no. is added at the end.
+ */
+export function websiteTracking(s: { forwardingNo: string | null; forwardingNo2: string | null; hasPod: boolean }, customer: unknown, service: unknown, vendor: unknown) {
+  const sv = serviceSettings(service);
+  const vOn = (k: string) => switchOn(vendor, k);
+  const hide = sv.hideForwardingNoOnWebsite || switchOn(sv, 'hide_forwarding_no_from_website');
+  const second = sv.sendForwardingNo2 || switchOn(sv, 'send_forwarding_no_2_in_website') || vOn('send_forwarding_no_2_in_website');
+  const no = hide ? null : (second ? s.forwardingNo2 : s.forwardingNo) || null;
+  const noLink = switchOn(sv, 'dont_show_link_on_click') || vOn('dont_show_click_link');
+  const url = sv.trackingUrl || ((vendor as { trackingUrl?: string } | null)?.trackingUrl ?? null);
+  const forwardingLink = no && url && !noLink ? (url.includes('{no}') ? url.replace('{no}', encodeURIComponent(no)) : url + encodeURIComponent(no)) : null;
+  const showPod = s.hasPod && swOn(customer, 'show_pod_on_website') && !switchOn(sv, 'hide_pod_image_from_website') && !vOn('hide_pod_image_from_website');
+  return { forwardingNo: no, forwardingLink, showPod };
+}
 
 const ManualEventSchema = z.object({
   code: z.enum(['PICKED_UP', 'IN_TRANSIT', 'CUSTOMS', 'ARRIVED', 'OUT_FOR_DELIVERY', 'DELIVERED', 'ON_HOLD', 'RTO', 'OTHER']),
@@ -125,13 +147,14 @@ export class TrackingController {
     return this.tracking.syncAll();
   }
 
-  /** Public tracking page data: no prices, no vendor, no addresses. */
+  /** Public tracking page data: no prices, no vendor, no addresses; forwarding no. and POD as the switches allow. */
   @Public()
   @Get('public/:awbNo')
   async publicTrack(@Param('awbNo') awbNo: string) {
     const s = await this.prisma.shipment.findUnique({
       where: { awbNo: awbNo.toUpperCase() },
       select: {
+        id: true,
         awbNo: true,
         bookingDate: true,
         status: true,
@@ -140,11 +163,18 @@ export class TrackingController {
         destCity: true,
         pieces: true,
         deliveredAt: true,
+        forwardingNo: true,
+        forwardingNo2: true,
+        podPath: true,
+        customer: { select: { settings: true } },
+        service: { select: { settings: true, vendor: { select: { settings: true } } } },
         events: { orderBy: { eventAt: 'desc' }, select: { code: true, description: true, location: true, eventAt: true } },
       },
     });
     if (!s || s.status === 'CANCELLED') throw new NotFoundException('AWB not found');
-    return s;
+    const { id, forwardingNo, forwardingNo2, podPath, customer, service, ...rest } = s;
+    const w = websiteTracking({ forwardingNo, forwardingNo2, hasPod: !!podPath }, customer.settings, service.settings, service.vendor.settings);
+    return { ...rest, forwardingNo: w.forwardingNo, forwardingLink: w.forwardingLink, podUrl: w.showPod ? docUrl({ k: 'pod', i: id }) : null };
   }
 }
 
