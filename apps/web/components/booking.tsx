@@ -15,9 +15,11 @@ export type BoxRow = { length: string; breadth: string; height: string; weight: 
 export type ItemRow = { description: string; hsCode: string; quantity: string; unitValue: string; boxNo?: string; commodityCode?: string; countryOfOrigin?: string; weight?: string; gstRate?: string };
 
 /** Shipper / consignee block. With `customerId` it suggests from the customer's address book and fills city/state from the pincode master. */
-export function AddressFields({ title, value, onChange, tone, customerId, kind, saveAs, onSaveAs }: {
+export function AddressFields({ title, value, onChange, tone, customerId, kind, saveAs, onSaveAs, hideMore }: {
   title: string; value: Addr; onChange: (a: Addr) => void; tone?: string;
   customerId?: string; kind?: 'SHIPPER' | 'CONSIGNEE'; saveAs?: string; onSaveAs?: (code: string) => void;
+  /** Booking layout hides "More details" (it still shows when something in it is filled). */
+  hideMore?: boolean;
 }) {
   const [q, setQ] = useState('');
   const [hits, setHits] = useState<any[]>([]);
@@ -71,7 +73,7 @@ export function AddressFields({ title, value, onChange, tone, customerId, kind, 
         {f('state', 'State')}
         {f('country', 'Country *', { required: true, maxLength: 2, minLength: 2, placeholder: '2-letter code', title: '2-letter country code, e.g. AU, US, GB' })}
         <div className="span2">{f('taxId', 'GSTIN / KYC / VAT no.', { 'data-rule': value.country === 'IN' && value.taxId.trim().length === 15 ? 'gstin' : 'none' })}</div>
-        <details className="addr-more span2">
+        {(!hideMore || ADDR_EXTRA.some(([k]) => !!(value as Record<string, unknown>)[k])) && <details className="addr-more span2">
           <summary>More details</summary>
           <div className="addr-grid dense-grid">
             {ADDR_EXTRA.map(([k, label]) =>
@@ -82,7 +84,7 @@ export function AddressFields({ title, value, onChange, tone, customerId, kind, 
               ),
             )}
           </div>
-        </details>
+        </details>}
         {onSaveAs && <label title="Saves this address to the customer's address book under this code">Save to address book as<input value={saveAs ?? ''} maxLength={20} placeholder="code, optional" onChange={(e) => onSaveAs(e.target.value.toUpperCase())} /></label>}
       </div>
     </div>

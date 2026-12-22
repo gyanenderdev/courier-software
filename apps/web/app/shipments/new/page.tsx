@@ -6,13 +6,14 @@ import Shell from '@/components/Shell';
 import { ErrorBox, useAction, useApi } from '@/components/ui';
 import { api, ApiError, can, fmt, openFile } from '@/lib/api';
 import { Addr, AddressFields, BoxRow, clean, emptyAddr, ItemRow, volKg } from '@/components/booking';
-import BookingExtras, { Extra, extraBody } from '@/components/BookingExtras';
+import BookingExtras, { Catalog, Extra, extraBody, sectionShown } from '@/components/BookingExtras';
 import { BookingSalesBilling, emptySalesForm, SalesForm, salesFormUsed, toOverride } from '@/components/SalesBilling';
 
 export default function NewBooking() {
   const router = useRouter();
   const customers = useApi<{ items: any[] }>('/customers?pageSize=500&active=true');
   const services = useApi<any[]>('/services');
+  const catalog = useApi<Catalog>('/shipments/booking-fields');
   const hubs = useApi<any[]>('/hubs');
   const [customerId, setCustomerId] = useState('');
   const [serviceId, setServiceId] = useState('');
@@ -70,6 +71,11 @@ export default function NewBooking() {
     if (sv?.settings?.switches?.label_print_create_update) setPrintLabel(true);
   }, [serviceId, services.data]);
   const x = (k: string, label: string, props: Record<string, unknown> = {}) => h(`x.${k}`, label, props);
+  const svc = services.data?.find((s: any) => s.id === serviceId);
+  // Words that tell which carrier the service goes through (FedEx / DHL / UPS sections).
+  const serviceText = svc ? [svc.code, svc.name, svc.carrierServiceCode, svc.vendor?.code, svc.vendor?.name].filter(Boolean).join(' ') : '';
+  const OTHER_KEYS = ['poNumber', 'projectCode', 'ewayBillNo', 'codAmount', 'insuredValue', 'pickupAt', 'mawbNo', 'forwardingNo2', 'forwardingNo3', 'appointmentAt', 'alertEmails', 'remarks'];
+  const otherFilled = Object.entries(hdr).some(([k, v]) => !!v && (k.startsWith('x.') || OTHER_KEYS.includes(k)));
   const info = useApi<any>(customerId && can('awb:create') ? `/customers/${customerId}/booking-info` : null);
   const pickups = useApi<any[]>(customerId && can('pickup:view') ? `/pickups?customerId=${customerId}` : null);
   // Weight extras
@@ -258,8 +264,8 @@ export default function NewBooking() {
             <label>Payment<select value={paymentMode} onChange={(e) => setPaymentMode(e.target.value)}><option>CREDIT</option><option>CASH</option><option>TOPAY</option><option>WALLET</option></select></label>
           </div>
         </div>
-          <AddressFields title="Shipper" value={shipper} onChange={setShipper} tone="tone-teal" customerId={customerId || undefined} kind="SHIPPER" saveAs={saveShipperAs} onSaveAs={setSaveShipperAs} />
-          <AddressFields title="Consignee" value={consignee} onChange={setConsignee} tone="tone-violet" customerId={customerId || undefined} kind="CONSIGNEE" saveAs={saveConsigneeAs} onSaveAs={setSaveConsigneeAs} />
+          <AddressFields title="Shipper" value={shipper} onChange={setShipper} tone="tone-teal" customerId={customerId || undefined} kind="SHIPPER" saveAs={saveShipperAs} onSaveAs={setSaveShipperAs} hideMore={!sectionShown(catalog.data, 'Shipper / consignee more details', false)} />
+          <AddressFields title="Consignee" value={consignee} onChange={setConsignee} tone="tone-violet" customerId={customerId || undefined} kind="CONSIGNEE" saveAs={saveConsigneeAs} onSaveAs={setSaveConsigneeAs} hideMore={!sectionShown(catalog.data, 'Shipper / consignee more details', false)} />
         <div className="panel sec tone-orange a-w">
           <h2>Weight & boxes</h2>
           <div className="dim-summary">
@@ -373,7 +379,7 @@ export default function NewBooking() {
           </div>
         )}
         <div className="bk-more">
-          <div className="panel sec tone-blue">
+          {sectionShown(catalog.data, 'Other details', otherFilled) && <div className="panel sec tone-blue">
             <h2>Other details</h2>
             <div className="addr-grid dense-grid">
               {h('poNumber', 'PO no.')}
@@ -406,8 +412,8 @@ export default function NewBooking() {
               <div className="span2">{h('alertEmails', 'Alert emails (comma separated)')}</div>
               <div className="span2">{h('remarks', 'Remarks')}</div>
             </div>
-          </div>
-          <BookingExtras value={ext} onChange={setExt} exporting={shipper.country === 'IN' && consignee.country.length === 2 && consignee.country !== 'IN'} />
+          </div>}
+          <BookingExtras value={ext} onChange={setExt} exporting={shipper.country === 'IN' && consignee.country.length === 2 && consignee.country !== 'IN'} serviceText={serviceText} catalog={catalog} />
           {shipper.country === 'IN' && consignee.country.length === 2 && consignee.country !== 'IN' && (
             <div className="panel sec tone-green">
               <h2>Export & customs</h2>
