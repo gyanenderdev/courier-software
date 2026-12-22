@@ -14,7 +14,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { RatesModule } from '../rates/rates.module';
 import { commercialInvoiceHtml } from './commercial-invoice';
 import { awbLabelHtml } from './awb-label';
-import { bookingFieldCatalog } from './booking-fields';
+import { bookingFieldCatalog, bookingSections } from './booking-fields';
+import { auditChange } from '../common/audit';
 import { CreateShipmentInput, CreateShipmentSchema, ListShipmentsSchema, UpdateShipmentInput, UpdateShipmentSchema, SalesBillingInput, SalesBillingSchema } from './shipments.schemas';
 import { ShipmentsService } from './shipments.service';
 import { ci, jsonKeyContains, jsonNameContains } from '../common/db';
@@ -157,8 +158,26 @@ export class ShipmentsController {
   /** ITD booking form sections (extra fields and carrier API blocks) for the web form. */
   @Get('booking-fields')
   @RequirePermission('awb:view')
-  bookingFields() {
-    return bookingFieldCatalog();
+  async bookingFields() {
+    const layout = await this.prisma.masterRecord.findUnique({ where: { type_code: { type: 'app-setting', code: 'BOOKING_FORM' } }, select: { data: true } });
+    const hidden = ((layout?.data as { hidden?: string[] } | null)?.hidden ?? []).filter((g) => bookingSections().includes(g));
+    return { ...bookingFieldCatalog(), sections: bookingSections(), hidden };
+  }
+
+  /** Booking form layout: sections hidden for everyone (a hidden section still shows when an AWB has data in it). */
+  @Put('booking-fields/layout')
+  @RequirePermission('masters:update')
+  async bookingLayout(@ZodBody(z.object({ hidden: z.array(z.string().max(60)).max(50) })) b: { hidden: string[] }, @CurrentUser() u: AuthUser) {
+    const bad = b.hidden.filter((g) => !bookingSections().includes(g));
+    if (bad.length) throw new BadRequestException(`Unknown section: ${bad.join(', ')}`);
+    const key = { type: 'app-setting', code: 'BOOKING_FORM' };
+    const old = await this.prisma.masterRecord.findUnique({ where: { type_code: key } });
+    const data = { hidden: [...new Set(b.hidden)] };
+    const rec = old
+      ? await this.prisma.masterRecord.update({ where: { id: old.id }, data: { data } })
+      : await this.prisma.masterRecord.create({ data: { ...key, name: 'Booking form layout', data, createdById: u.id } });
+    await auditChange(this.prisma, u.id, 'master', rec.id, { hidden: (old?.data as { hidden?: string[] } | null)?.hidden ?? [] }, data, 'booking_layout');
+    return this.bookingFields();
   }
 
   /** Own AWB labels, one 4x6 page each (ITD bulk label print). ids: AWB nos. or ids, comma separated. */

@@ -1,10 +1,47 @@
 'use client';
 
-import { Fragment } from 'react';
-import { useApi } from '@/components/ui';
+import { Fragment, useState } from 'react';
+import { ErrorBox, useAction, useApi } from '@/components/ui';
+import { api, can } from '@/lib/api';
 
 type F = { group: string; key: string; label: string; type: 'text' | 'textarea' | 'date' | 'time' | 'number' | 'bool' | 'select'; options: string[] | string | null };
-type Catalog = { fields: F[]; carriers: Record<string, { label: string; fields: F[] }> };
+export type Catalog = { fields: F[]; carriers: Record<string, { label: string; fields: F[] }>; sections: string[]; hidden: string[] };
+
+/** Is a section shown? Hidden in the layout = no, unless it already has data. */
+export function sectionShown(cat: Pick<Catalog, 'hidden'> | null | undefined, name: string, hasData: boolean) {
+  return hasData || !cat?.hidden.includes(name);
+}
+
+/** Carrier API blocks that fit the chosen service: its code, name or vendor names the carrier (FedEx, DHL, UPS...). */
+export function carriersFor(carriers: Catalog['carriers'], serviceText: string): string[] {
+  const words = serviceText.toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean);
+  const pairs = words.slice(1).map((w, i) => words[i] + w);
+  const has = (w: string) => words.includes(w) || pairs.includes(w);
+  const alias: Record<string, string[]> = { fedex: ['FDX'] };
+  return Object.entries(carriers)
+    .filter(([k, c]) => [k.toUpperCase(), c.label.toUpperCase().replace(/[^A-Z0-9]/g, ''), ...(alias[k] ?? [])].some(has))
+    .map(([k]) => k);
+}
+
+/** Pick which booking sections show for everyone (needs masters:update). */
+export function SectionPicker({ cat, onSaved }: { cat: Catalog; onSaved: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [hidden, setHidden] = useState<string[]>(cat.hidden);
+  const act = useAction();
+  if (!can('masters:update')) return null;
+  if (!open) return <button type="button" className="link" onClick={() => { setHidden(cat.hidden); setOpen(true); }}>Choose sections</button>;
+  const save = async () => { if (await act.run(() => api('/shipments/booking-fields/layout', { method: 'PUT', body: { hidden } }))) { setOpen(false); onSaved(); } };
+  return (
+    <div className="sub-block">
+      <b>Sections on the booking form</b> <span className="muted">Untick a section to hide it for everyone. A hidden section still shows on an AWB that has data in it. Carrier API details (FedEx, DHL, UPS...) show only for that carrier's services.</span>
+      <div className="addr-grid dense-grid">
+        {cat.sections.map((s) => <label key={s} className="inline-check"><input type="checkbox" checked={!hidden.includes(s)} onChange={(e) => setHidden(e.target.checked ? hidden.filter((x) => x !== s) : [...hidden, s])} /> {s}</label>)}
+      </div>
+      <ErrorBox error={act.error} />
+      <div className="row"><button type="button" className="primary" disabled={act.busy} onClick={save}>Save sections</button><button type="button" onClick={() => setOpen(false)}>Cancel</button></div>
+    </div>
+  );
+}
 export type Extra = Record<string, any>;
 
 const SIDE = [['code', 'Code'], ['company', 'Company'], ['name', 'Name'], ['line1', 'Address 1'], ['line2', 'Address 2'], ['line3', 'Address 3'], ['city', 'City'], ['state', 'State'], ['pincode', 'Pincode'], ['country', 'Country (2 letters)'], ['phone', 'Contact no.'], ['email', 'Email'], ['gstinType', 'GSTIN type'], ['gstin', 'GSTIN no.']] as const;
@@ -29,8 +66,9 @@ const filled = (o: Extra | undefined, keys: string[]) => keys.filter((k) => o?.[
  * invoice remarks, pickup request, pickup / billing addresses, CSB V, carrier API blocks and the
  * shipment invoice header. Everything is saved in the AWB's bookingExtra.
  */
-export default function BookingExtras({ value, onChange, exporting }: { value: Extra; onChange: (v: Extra) => void; exporting: boolean }) {
-  const cat = useApi<Catalog>('/shipments/booking-fields');
+export default function BookingExtras({ value, onChange, exporting, serviceText = '', catalog }: { value: Extra; onChange: (v: Extra) => void; exporting: boolean; serviceText?: string; catalog?: { data: Catalog | null; reload: () => unknown } }) {
+  const own = useApi<Catalog>(catalog ? null : '/shipments/booking-fields');
+  const cat = catalog ?? own;
   const staff = useApi<any[]>('/staff');
   const hubs = useApi<any[]>('/hubs');
   const vendors = useApi<any[]>('/vendors');
@@ -46,15 +84,21 @@ export default function BookingExtras({ value, onChange, exporting }: { value: E
   ));
   if (!cat.data) return null;
   const groups = [...new Set(cat.data.fields.map((f) => f.group))];
-  const carrier: string = value._carrier ?? Object.keys(value.carrier ?? {})[0] ?? '';
+  // Only the carriers of the chosen service (plus one already filled); the only fit is picked by itself.
+  const fits = carriersFor(cat.data.carriers, serviceText);
+  const saved = Object.keys(value.carrier ?? {})[0];
+  const carrier: string = value._carrier ?? saved ?? (fits.length === 1 ? fits[0] : '');
   const cf = carrier ? cat.data.carriers[carrier] : null;
+  const carrierOpts = [...new Set([...fits, ...(saved ? [saved] : []), ...(value._carrier ? [value._carrier] : [])])];
+  const shown = (name: string, has: boolean) => sectionShown(cat.data, name, has);
 
   return (
     <div className="panel sec tone-blue itd-extras">
-      <h2>More booking details</h2>
+      <div className="row"><h2 style={{ margin: 0 }}>More booking details</h2><div className="spacer" /><SectionPicker cat={cat.data} onSaved={() => void cat.reload()} /></div>
       {groups.map((g) => {
         const fs = cat.data!.fields.filter((f) => f.group === g);
         const n = filled(value, fs.map((f) => f.key));
+        if (!sectionShown(cat.data, g, n > 0 || (g === 'Pickup & dispatch' && !!value.pickupRequest))) return null;
         return (
           <details key={g} open={g === 'Pickup & dispatch' || n > 0}>
             <summary>{g}{n > 0 && <span className="pill">{n}</span>}</summary>
@@ -71,18 +115,18 @@ export default function BookingExtras({ value, onChange, exporting }: { value: E
           </details>
         );
       })}
-      <details open={!!value.pickupAddress}>
+      {shown('Pickup address', !!value.pickupAddress) && <details open={!!value.pickupAddress}>
         <summary>Pickup address (seller and pickup location are different){value.pickupAddress && <span className="pill">on</span>}</summary>
         <div className="addr-grid dense-grid">{sub('pickupAddress', SIDE)}</div>
-      </details>
-      <details open={!!value.billingAddress}>
+      </details>}
+      {shown('Billing address', !!value.billingAddress) && <details open={!!value.billingAddress}>
         <summary>Billing address (bill to){value.billingAddress && <span className="pill">on</span>}</summary>
         <div className="addr-grid dense-grid">
           {sub('billingAddress', SIDE)}
           {sub('billingAddress', [['billingChargeableWeight', 'Billing chargeable wt', 'number'], ['billingActualWeight', 'Billing actual wt', 'number']])}
         </div>
-      </details>
-      {exporting && (
+      </details>}
+      {exporting && shown('CSB V', !!value.csbv) && (
         <details open={!!value.csbv}>
           <summary>CSB V shipment details{value.csbv && <span className="pill">on</span>}</summary>
           <p className="muted small">Filled values are used instead of the customer's IEC, GST, LUT and bank details for this AWB.</p>
@@ -95,21 +139,21 @@ export default function BookingExtras({ value, onChange, exporting }: { value: E
           </div>
         </details>
       )}
-      <details open={!!cf}>
+      {(carrierOpts.length > 0 || !!saved) && shown('Carrier API details', !!saved) && <details open={!!saved}>
         <summary>Carrier API details{cf && <span className="pill">{cf.label}</span>}</summary>
         <div className="addr-grid dense-grid">
-          <label>Carrier<select value={carrier} onChange={(e) => onChange({ ...value, _carrier: e.target.value || undefined })}><option value="">–</option>{Object.entries(cat.data.carriers).map(([k, c]) => <option key={k} value={k}>{c.label}</option>)}</select></label>
+          <label>Carrier<select value={carrier} onChange={(e) => onChange({ ...value, _carrier: e.target.value || undefined })}><option value="">–</option>{carrierOpts.map((k) => <option key={k} value={k}>{cat.data!.carriers[k]?.label ?? k}</option>)}</select></label>
           {cf?.fields.map((f) => <Input key={f.key} f={f} value={value.carrier?.[carrier]?.[f.key]} onChange={(v) => onChange({ ...value, carrier: { ...(value.carrier ?? {}), [carrier]: { ...(value.carrier?.[carrier] ?? {}), [f.key]: v } } })} lists={lists} />)}
         </div>
-      </details>
-      <details open={!!value.invoice}>
+      </details>}
+      {shown('Shipment invoice', !!value.invoice) && <details open={!!value.invoice}>
         <summary>Shipment invoice{value.invoice?.create && <span className="pill">create</span>}</summary>
         <div className="addr-grid dense-grid">
           <label className="inline-check"><input type="checkbox" checked={!!value.invoice?.create} onChange={(e) => setIn('invoice', 'create', e.target.checked || undefined)} /> Create shipment invoice</label>
           <label className="inline-check"><input type="checkbox" checked={!!value.invoice?.useOwnInvoice} onChange={(e) => setIn('invoice', 'useOwnInvoice', e.target.checked || undefined)} /> Use own invoice</label>
           {sub('invoice', [['invoiceType', 'Invoice type'], ['currency', 'Currency (3 letters)'], ['note', 'Note'], ['noteDescription', 'Note description'], ['discount', 'Discount', 'number'], ['totalWeight', 'Total weight', 'number']])}
         </div>
-      </details>
+      </details>}
     </div>
   );
 }

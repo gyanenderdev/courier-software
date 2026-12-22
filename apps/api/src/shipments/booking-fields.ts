@@ -272,3 +272,11 @@ export function bookingFieldCatalog() {
   const shape = (list: readonly BookingField[]) => list.map(([group, key, label, type, options]) => ({ group, key, label, type, options: options ?? null }));
   return { fields: shape(BOOKING_FIELDS), carriers: Object.fromEntries(Object.entries(CARRIER_FIELDS).map(([k, v]) => [k, { label: v[0]?.[0] ?? k, fields: shape(v) }])) };
 }
+
+/** Booking form sections that are not catalog groups (they can be hidden too). */
+export const FIXED_SECTIONS = ['Other details', 'Shipper / consignee more details', 'Pickup address', 'Billing address', 'CSB V', 'Carrier API details', 'Shipment invoice'] as const;
+/** All section names a company can show or hide on the booking form. */
+export function bookingSections(): string[] {
+  return [...new Set([...BOOKING_FIELDS.map(([g]) => g), ...FIXED_SECTIONS])];
+}
+
